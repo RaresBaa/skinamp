@@ -2,14 +2,16 @@
 
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
-**Windows Media Player `.wmz` skins**. Planned: video in every skin, importers for Winamp 2/3,
-VLC and K-Jöfol skins, and a built-in, skinnable YouTube Music client.
+**Windows Media Player `.wmz` skins** and **Winamp 2 classic `.wsz` skins**. Planned: importers
+for Winamp 3/5, VLC and K-Jöfol skins, and a built-in, skinnable YouTube Music client.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
 - **Native skins**, written in HTML/CSS/JS against a small SDK and run sandboxed.
   [`skins/aurora`](skins/aurora) is a working example.
 - **Imported WMP skins.** A `.wmz` is converted into a `.skinamp` package automatically.
+- **Imported Winamp classic skins.** A `.wsz` becomes a native skin: its sprites are converted
+  to PNG and run by a built-in classic runtime with the main window, equalizer and playlist.
 
 ## Running
 
@@ -20,8 +22,9 @@ npm start                # build + launch
 ```
 
 - Drop audio/video files on the window, or right-click → **Open files…**
-- **Loading a skin:** drop a `.skinamp` or `.wmz` on the window, or right-click → **Load skin…**. The skin is remembered, and a `.wmz` is also added to your skin library.
-- **Bulk import:** right-click → **Skins → Import WMP skins into library…** converts many `.wmz` files at once.
+- **Loading a skin:** drop a `.skinamp`, `.wmz` or `.wsz` on the window, or right-click → **Load skin…**. The skin is remembered, and a `.wmz` / `.wsz` is also added to your skin library.
+- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` files at once.
+- **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance, the EQ preamp, Auto and the playlist's REM / SEL / MISC / LIST menus are drawn but do nothing yet.
 - **Switching:** pick any library skin from right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
@@ -40,6 +43,7 @@ npm start                # build + launch
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
+| `npm run test-wsz` | Generate `samples/ClassicTest.wsz`, a synthetic Winamp classic skin with every sprite in a distinct colour |
 | `npm run test-video` | Record `samples/test-video.webm` (6 s, 640×360, with a tone) using Electron's MediaRecorder. Like other MediaRecorder files it stores no duration, which the player works out itself. |
 | `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
 | `npm run corpus -- <folder>` | Static compatibility scan of a folder of `.wmz` files. It reports elements, attributes, `res://` references and script syntax errors, and never runs skin code. |
@@ -58,6 +62,7 @@ src/main/        Electron main: frameless transparent windows, IPC, media:// and
 src/preload/     The only bridge to the renderer (window.api). It also handles file drops.
 src/shared/      .skinamp manifest + package read/write, the player↔skin message types
 src/skin-sdk/    window.skinamp, injected into native skins
+src/skin-runtimes/winampClassic.ts  Runtime embedded in imported .wsz skins (main window, EQ, playlist)
 src/renderer/
   core/player.ts        Playback core: playlist, <video> engine, 10-band EQ, analyser. Skins only talk to this.
   core/videoFullscreen.ts  Fullscreen video overlay, shared by every skin engine
@@ -65,6 +70,7 @@ src/renderer/
   shell/windowShell.ts  Window dragging, plus click-through on transparent pixels.
   skins/html/           Host for native skins (sandboxed iframe + SDK protocol)
   skins/import/wmz.ts   .wmz → .skinamp importer (never runs skin code)
+  skins/import/wsz.ts   .wsz → .skinamp importer (html engine + the classic runtime)
   skins/defaultSkin.ts  The built-in round skin.
   skins/wmp/            Windows Media Player skin importer and runtime:
     wmsParser.ts    Tolerant .wms parser (UTF-16, case-insensitive, sloppy XML)
@@ -142,7 +148,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - ✅ Formats Chromium can't play (AVI, WMV, MPEG-2, AC3/DTS…) fall back to a bundled ffmpeg that remuxes or transcodes to fragmented MP4 through `media://stream/`. Seeking restarts the stream at the nearest keyframe, or re-encodes when keyframes are far apart.
    - Later: full ASS rendering (libass-wasm), bitmap subtitles (PGS/VobSub), hardware-accelerated transcoding.
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
-   - **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference.
+   - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, playlist editing menus, resizable playlist, balance and preamp.
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
    - **K-Jöfol `.kjofol` / zip**: bitmaps, an `.rc` config with control coordinates, and region masks.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.

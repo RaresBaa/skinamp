@@ -91,9 +91,9 @@ export interface PlayerApi {
   platform: NodeJS.Platform;
   /** Shows an open dialog and returns the picked tracks. */
   openFiles(): Promise<Track[]>;
-  /** Shows an open dialog for a skin (.skinamp or .wmz); null if cancelled. */
+  /** Shows an open dialog for a skin (.skinamp, .wmz or .wsz); null if cancelled. */
   pickSkin(): Promise<SkinFile | null>;
-  /** Multi-select dialog of .wmz files to convert into the library. */
+  /** Multi-select dialog of .wmz / .wsz files to convert into the library. */
   pickSkinsToImport(): Promise<SkinFile[]>;
   /** Saves a .skinamp package into the skin library; `remember` makes it the startup skin. */
   saveToLibrary(fileName: string, bytes: Uint8Array, remember: boolean): Promise<string>;
@@ -114,7 +114,7 @@ export interface PlayerApi {
   onTracksAdded(cb: (tracks: Track[]) => void): void;
   /** While a window is click-through: the pointer position over it (window coords). */
   onPointer(cb: (target: string | null, x: number, y: number) => void): void;
-  /** Called when the user drops a .wmz skin on a window. */
+  /** Called when the user drops a skin (.skinamp, .wmz, .wsz) on a window. */
   onSkinDropped(cb: (skin: SkinFile) => void): void;
   /** Called when a context-menu entry is chosen (renderer-handled actions). */
   onMenuAction(cb: (action: ContextAction) => void): void;

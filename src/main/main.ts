@@ -25,7 +25,7 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 
 let win: BrowserWindow | null = null;
 
-const isSkinPath = (p: string) => ['.wmz', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
+const isSkinPath = (p: string) => ['.wmz', '.wsz', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
 
 const libraryDir = () => join(app.getPath('userData'), 'skins');
 
@@ -289,9 +289,10 @@ function registerIpc(): void {
   });
 
   const skinFilters: Electron.FileFilter[] = [
-    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz'] },
+    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz'] },
     { name: 'Skinamp skin', extensions: [SKIN_EXTENSION] },
     { name: 'Windows Media Player skin', extensions: ['wmz'] },
+    { name: 'Winamp classic skin', extensions: ['wsz'] },
   ];
 
   ipcMain.handle('skin:pick', async (e) => {
@@ -309,7 +310,11 @@ function registerIpc(): void {
     const opts: Electron.OpenDialogOptions = {
       title: 'Import skins into the library',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Windows Media Player skin', extensions: ['wmz'] }],
+      filters: [
+        { name: 'WMP and Winamp skins', extensions: ['wmz', 'wsz'] },
+        { name: 'Windows Media Player skin', extensions: ['wmz'] },
+        { name: 'Winamp classic skin', extensions: ['wsz'] },
+      ],
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
     if (res.canceled) return [];
@@ -447,7 +452,7 @@ function registerIpc(): void {
         ],
       },
       { type: 'separator' },
-      { label: 'Load skin (.skinamp / .wmz)…', click: send('load-skin') },
+      { label: 'Load skin (.skinamp / .wmz / .wsz)…', click: send('load-skin') },
       {
         label: 'Skins',
         submenu: (() => {
@@ -458,7 +463,7 @@ function registerIpc(): void {
           return [
             ...entries,
             { type: 'separator' as const },
-            { label: 'Import WMP skins into library…', click: send('import-skins') },
+            { label: 'Import WMP / Winamp skins into library…', click: send('import-skins') },
             { label: 'Open library folder', click: () => void shell.openPath(libraryDir()) },
           ];
         })(),

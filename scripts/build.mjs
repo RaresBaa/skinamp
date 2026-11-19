@@ -1,12 +1,26 @@
 // Bundles main, preload and renderer with esbuild and copies static renderer files.
 import * as esbuild from 'esbuild';
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const watch = process.argv.includes('--watch');
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/renderer', { recursive: true });
 
-const common = { bundle: true, sourcemap: true, logLevel: 'info', target: 'es2022' };
+// `import text from './file.ts?bundle'` gives the bundled, minified source of that module as a
+// string. Importers use it to embed runtimes into the skin packages they generate.
+const bundleText = {
+  name: 'bundle-text',
+  setup(b) {
+    b.onResolve({ filter: /\?bundle$/ }, (a) => ({ path: resolve(a.resolveDir, a.path.replace(/\?bundle$/, '')), namespace: 'bundle-text' }));
+    b.onLoad({ filter: /.*/, namespace: 'bundle-text' }, async (a) => {
+      const r = await esbuild.build({ entryPoints: [a.path], bundle: true, write: false, format: 'iife', target: 'es2022', minify: true, metafile: true });
+      return { contents: r.outputFiles[0].text, loader: 'text', watchFiles: Object.keys(r.metafile.inputs).map((f) => resolve(f)) };
+    });
+  },
+};
+
+const common = { bundle: true, sourcemap: true, logLevel: 'info', target: 'es2022', plugins: [bundleText] };
 
 const builds = [
   { ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main/main.js', platform: 'node', format: 'cjs', external: ['electron', 'ffmpeg-static'] },

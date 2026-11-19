@@ -4,7 +4,8 @@
 // names an *engine* that knows how to run the rest of the package:
 //   - "html": a skin written for this player (HTML/CSS/JS + the skinamp SDK)
 //   - "wmp":  an imported Windows Media Player skin, stored pre-parsed (JSON + UTF-8 + PNG)
-// Importers for other formats (e.g. Winamp .wsz) add engines without changing the container.
+// Importers for other formats add engines, or produce html skins (Winamp .wsz), without
+// changing the container.
 
 export const SKIN_EXTENSION = 'skinamp';
 export const SKIN_FORMAT_ID = 'skinamp-skin';

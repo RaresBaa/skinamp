@@ -8,9 +8,9 @@ manifest names an **engine** that runs the rest of the package:
 | `html` | A skin written for this player in HTML, CSS and JS, using the `skinamp` SDK |
 | `wmp` | An imported Windows Media Player skin, stored pre-parsed |
 
-Importers convert other formats into packages. A Winamp `.wsz` importer, for example,
-would add a `winamp` engine without changing the container. Players reject
-`formatVersion`s newer than they understand.
+Importers convert other formats into packages, either into an engine of their own (`wmp`)
+or into an ordinary `html` skin (Winamp classic `.wsz`). Players reject `formatVersion`s newer
+than they understand.
 
 ## `skin.json`
 
@@ -169,3 +169,19 @@ user-data folder, under `skins/`.
 to package paths, so skin scripts that build image names at runtime keep working.
 Preferences and window positions are keyed by the original file name, so they survive the
 import. Importing never runs skin code.
+
+## Imported Winamp classic skins (`html` engine)
+
+A `.wsz` needs no engine of its own: the importer writes a normal native skin.
+
+| In the `.wsz` | In the `.skinamp` |
+|---|---|
+| `main.bmp`, `cbuttons.bmp`, `titlebar.bmp`, `eqmain.bmp`, `pledit.bmp`… | `html/img/*.png`, lossless |
+| `viscolor.txt`, `pledit.txt`, `region.txt` | `html/config.js` (`window.WSZ`: colours, playlist font, window-shape polygons) |
+| — | `html/classic.js`: the classic runtime (`src/skin-runtimes/winampClassic.ts`), which draws the main window, equalizer and playlist from the sprites through the SDK |
+| — | `html/index.html`, `html/style.css`, and `preview.png` composed from the main window's sprites |
+| The first other `.txt` (usually the readme) | `readme.txt` |
+
+File names are matched case-insensitively and may sit in a sub-folder. Only `main.bmp` is
+required: missing sprites are left blank, and without `eqmain.bmp` / `pledit.bmp` the EQ or
+playlist is not shown. Classic skins contain no code, so importing runs nothing from the skin.

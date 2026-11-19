@@ -141,7 +141,7 @@ export async function importWmz(fileName: string, wmz: Uint8Array): Promise<Impo
   return { bytes: writeSkinPackage({ manifest, files }), manifest, warnings };
 }
 
-async function encodePng(bmp: Bitmap | ImageData): Promise<Uint8Array> {
+export async function encodePng(bmp: Bitmap | ImageData): Promise<Uint8Array> {
   const c = new OffscreenCanvas(bmp.width, bmp.height);
   c.getContext('2d')!.putImageData(bmp instanceof ImageData ? bmp : new ImageData(bmp.data, bmp.width, bmp.height), 0, 0);
   const blob = await c.convertToBlob({ type: 'image/png' });

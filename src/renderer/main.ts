@@ -6,6 +6,7 @@ import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShel
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
 import { importWmz } from './skins/import/wmz';
+import { importWsz, isWsz } from './skins/import/wsz';
 import type { SkinInstance } from './skins/skin';
 import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
 
@@ -42,9 +43,9 @@ const wmpOptions: WmpSkinOptions = {
 };
 
 /**
- * Loads any supported skin file: a .skinamp package (html or wmp engine) or a raw .wmz.
- * A .wmz is also converted into the library (unless `importIt` is false), so next time
- * the player starts from its own format.
+ * Loads any supported skin file: a .skinamp package (html or wmp engine), a raw .wmz or a
+ * Winamp classic .wsz. Raw skins are also converted into the library (unless `importIt` is
+ * false), so next time the player starts from its own format.
  */
 async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
   try {
@@ -62,6 +63,13 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
         next = w;
         kind = 'wmp';
       }
+    } else if (isWsz(file.bytes)) {
+      // A .wsz always runs from its converted package (the html engine).
+      const { bytes, manifest, warnings } = await importWsz(`${file.name}.wsz`, file.bytes);
+      next = await loadHtmlSkin(bytes, manifest, player, stage);
+      kind = 'html';
+      report = warnings;
+      if (importIt) void saveImported(file.name, bytes, !dev.screenshot);
     } else {
       const w = await loadWmpSkin(file, player, stage, wmpOptions);
       report = w.report;
@@ -89,10 +97,20 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
   }
 }
 
-/** Converts a .wmz into a .skinamp package and saves it in the skin library. */
+async function saveImported(name: string, bytes: Uint8Array, remember: boolean): Promise<void> {
+  try {
+    await window.api.saveToLibrary(name, bytes, remember);
+  } catch (err) {
+    console.error(`[import] could not save ${name}`, err);
+  }
+}
+
+/** Converts a .wmz or .wsz into a .skinamp package and saves it in the skin library. */
 async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean> {
   try {
-    const { bytes, warnings } = await importWmz(`${file.name}.wmz`, file.bytes);
+    const { bytes, warnings } = isWsz(file.bytes)
+      ? await importWsz(`${file.name}.wsz`, file.bytes)
+      : await importWmz(`${file.name}.wmz`, file.bytes);
     await window.api.saveToLibrary(file.name, bytes, remember);
     if (warnings.length) console.warn(`[import] ${file.name}:`, warnings);
     return true;
