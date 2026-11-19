@@ -1,0 +1,229 @@
+// The skinamp SDK: injected into every native ("html" engine) skin as window.skinamp.
+// Skins run in a sandboxed iframe on their own origin; this is their only link to the
+// player, via postMessage. See SKIN_FORMAT.md for the documented API.
+import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
+
+type Listener = (state: PlayerSnapshot) => void;
+type SpectrumListener = (bands: number[]) => void;
+
+const listeners = new Map<string, Set<Listener>>();
+const spectrumListeners = new Set<{ bands: number; cb: SpectrumListener }>();
+let state: PlayerSnapshot | null = null;
+let solid = true;
+
+const post = (msg: Record<string, unknown>) => parent.postMessage({ __skinamp: 1, ...msg }, '*');
+const cmd = (name: string, ...args: unknown[]) => post({ type: 'cmd', name, args });
+
+function emit(event: string, s: PlayerSnapshot): void {
+  listeners.get(event)?.forEach((cb) => {
+    try {
+      cb(s);
+    } catch (err) {
+      console.error(`[skinamp] '${event}' listener failed`, err);
+    }
+  });
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== parent) return;
+  const m = e.data as { __skinamp?: number; type?: string; state?: PlayerSnapshot; data?: number[] };
+  if (!m || m.__skinamp !== 1) return;
+  if (m.type === 'state' && m.state) {
+    const prev = state;
+    state = m.state;
+    // The player sends cover art only once per track.
+    if (state.track && !state.track.cover && prev?.track?.url === state.track.url) state.track.cover = prev.track.cover;
+    emit('state', state);
+    if (!prev || prev.track?.url !== state.track?.url) emit('track', state);
+    if (!prev || prev.playState !== state.playState) emit('playstate', state);
+    if (!prev || prev.position !== state.position || prev.duration !== state.duration) emit('time', state);
+    if (!prev || prev.volume !== state.volume || prev.muted !== state.muted) emit('volume', state);
+    if (!prev || prev.playlist.length !== state.playlist.length || prev.index !== state.index) emit('playlist', state);
+    if (!prev || prev.shuffle !== state.shuffle || prev.repeat !== state.repeat) emit('mode', state);
+    if (!prev || prev.eq.enabled !== state.eq.enabled || prev.eq.gains.join() !== state.eq.gains.join()) emit('eq', state);
+  } else if (m.type === 'probe') {
+    // The window is click-through and polling the pointer: is it over something painted?
+    const p = m as unknown as { x: number; y: number };
+    const s = isSolidAt(p.x, p.y);
+    if (s !== solid) {
+      solid = s;
+      post({ type: 'solid', value: s });
+    }
+  } else if (m.type === 'spectrum' && m.data) {
+    const data = m.data;
+    spectrumListeners.forEach(({ bands, cb }) => cb(resample(data, bands)));
+  }
+});
+
+function resample(data: number[], bands: number): number[] {
+  if (data.length === bands) return data;
+  const out = new Array<number>(bands);
+  for (let i = 0; i < bands; i++) {
+    const a = Math.floor((i * data.length) / bands);
+    const b = Math.max(a + 1, Math.floor(((i + 1) * data.length) / bands));
+    let s = 0;
+    for (let j = a; j < b; j++) s += data[j];
+    out[i] = s / (b - a);
+  }
+  return out;
+}
+
+// ── shape-aware click-through ──
+// Painted pixels catch the mouse; everything else lets clicks fall through to the desktop.
+// Elements count by their box (clip-path / border-radius are respected); add
+// data-shape="alpha" to an <img> or <canvas> to use its per-pixel alpha instead.
+const alphaCache = new WeakMap<HTMLImageElement, ImageData>();
+function alphaHit(el: Element, x: number, y: number): boolean {
+  const r = el.getBoundingClientRect();
+  if (el instanceof HTMLCanvasElement) {
+    try {
+      const px = el.getContext('2d')?.getImageData(Math.floor(((x - r.left) * el.width) / r.width), Math.floor(((y - r.top) * el.height) / r.height), 1, 1).data;
+      return !px || px[3] > 0;
+    } catch {
+      return true;
+    }
+  }
+  if (el instanceof HTMLImageElement && el.complete && el.naturalWidth) {
+    let data = alphaCache.get(el);
+    if (!data) {
+      const c = document.createElement('canvas');
+      c.width = el.naturalWidth;
+      c.height = el.naturalHeight;
+      const g = c.getContext('2d')!;
+      g.drawImage(el, 0, 0);
+      try {
+        data = g.getImageData(0, 0, c.width, c.height);
+      } catch {
+        return true;
+      }
+      alphaCache.set(el, data);
+    }
+    const ix = Math.floor(((x - r.left) * data.width) / r.width);
+    const iy = Math.floor(((y - r.top) * data.height) / r.height);
+    if (ix < 0 || iy < 0 || ix >= data.width || iy >= data.height) return false;
+    return data.data[(iy * data.width + ix) * 4 + 3] > 0;
+  }
+  return true;
+}
+function isSolidAt(x: number, y: number): boolean {
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (el === document.documentElement || el === document.body) continue;
+    if (el.closest('[data-passthrough]')) continue;
+    if (el.getAttribute('data-shape') === 'alpha' && !alphaHit(el, x, y)) continue;
+    return true;
+  }
+  return false;
+}
+let dragging = false;
+document.addEventListener('mousemove', (e) => {
+  if (dragging) return;
+  const s = isSolidAt(e.clientX, e.clientY);
+  if (s !== solid) {
+    solid = s;
+    post({ type: 'solid', value: s });
+  }
+});
+
+// ── window dragging: mousedown on anything with data-drag moves the window ──
+function startDrag(e: MouseEvent): void {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  dragging = true;
+  post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY });
+  const move = (ev: MouseEvent) => post({ type: 'drag-move', screenX: ev.screenX, screenY: ev.screenY });
+  const up = () => {
+    dragging = false;
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    post({ type: 'drag-end' });
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
+document.addEventListener('mousedown', (e) => {
+  const t = e.target as Element | null;
+  if (t?.closest?.('[data-drag]') && !t.closest('[data-no-drag], button, input, select, textarea, a')) startDrag(e);
+});
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  post({ type: 'menu' });
+});
+
+const formatTime = (sec: number): string => {
+  if (!Number.isFinite(sec) || sec < 0) sec = 0;
+  const s = Math.floor(sec % 60);
+  const m = Math.floor(sec / 60) % 60;
+  const h = Math.floor(sec / 3600);
+  return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s).padStart(2, '0')}`;
+};
+
+const api = {
+  version: 1,
+  /** Latest player snapshot (null until the first update arrives). */
+  get state(): PlayerSnapshot | null {
+    return state;
+  },
+  /**
+   * Subscribe to player changes: 'state' (anything), 'track', 'playstate', 'time',
+   * 'volume', 'playlist', 'mode', 'eq'. Returns an unsubscribe function.
+   * If a snapshot already exists, the callback runs once immediately.
+   */
+  on(event: string, cb: Listener): () => void {
+    let set = listeners.get(event);
+    if (!set) listeners.set(event, (set = new Set()));
+    set.add(cb);
+    if (state) queueMicrotask(() => set.has(cb) && cb(state!));
+    return () => set.delete(cb);
+  },
+  player: {
+    play: () => cmd('play'),
+    pause: () => cmd('pause'),
+    toggle: () => cmd('toggle'),
+    stop: () => cmd('stop'),
+    next: () => cmd('next'),
+    previous: () => cmd('previous'),
+    /** Seconds. */
+    seek: (seconds: number) => cmd('seek', seconds),
+    /** 0…1 */
+    setVolume: (v: number) => cmd('setVolume', v),
+    setMuted: (m: boolean) => cmd('setMuted', m),
+    setShuffle: (on: boolean) => cmd('setShuffle', on),
+    setRepeat: (on: boolean) => cmd('setRepeat', on),
+    playIndex: (i: number) => cmd('playIndex', i),
+    openFiles: () => cmd('openFiles'),
+    /** Equalizer band 0–9 (31 Hz … 16 kHz), −14…+14 dB. */
+    setEqGain: (band: number, db: number) => cmd('setEqGain', band, db),
+    setEqEnabled: (on: boolean) => cmd('setEqEnabled', on),
+  },
+  window: {
+    setSize: (width: number, height: number) => cmd('setSize', width, height),
+    close: () => cmd('close'),
+    minimize: () => cmd('minimize'),
+    menu: () => post({ type: 'menu' }),
+    /** Start moving the window from a mousedown event (same as data-drag). */
+    startDrag,
+  },
+  /** Frequency bands 0…1 (log-spaced, bass first) every animation frame. Returns unsubscribe. */
+  spectrum(bands: number, cb: SpectrumListener): () => void {
+    const entry = { bands: Math.max(1, Math.min(256, Math.round(bands))), cb };
+    spectrumListeners.add(entry);
+    post({ type: 'spectrum', on: true });
+    return () => {
+      spectrumListeners.delete(entry);
+      if (!spectrumListeners.size) post({ type: 'spectrum', on: false });
+    };
+  },
+  formatTime,
+};
+
+declare global {
+  interface Window {
+    skinamp: typeof api;
+  }
+}
+Object.defineProperty(window, 'skinamp', { value: Object.freeze(api), enumerable: true });
+
+// The window is shown once the skin's first frame is ready, so startup animations play in full.
+const ready = () => post({ type: 'ready' });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(ready));
+else requestAnimationFrame(ready);

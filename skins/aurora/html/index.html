@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Aurora</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Everything outside .capsule and .disc is transparent and click-through. -->
+    <div class="capsule" data-drag>
+      <canvas class="aurora"></canvas>
+      <div class="glass"></div>
+      <div class="info" data-drag>
+        <div class="title"><span id="title">Drop music on me</span></div>
+        <div class="meta" id="meta">right-click for the menu</div>
+      </div>
+      <div class="seek" id="seek" data-no-drag><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div>
+      <div class="time" id="time">0:00 / 0:00</div>
+      <div class="controls">
+        <button id="prev" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg></button>
+        <button id="play" class="big" title="Play / Pause"><svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4v16l13-8z" /></svg></button>
+        <button id="next" title="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg></button>
+        <button id="open" title="Open files"><svg viewBox="0 0 24 24"><path d="M12 3l7 8h-4v6H9v-6H5zM5 19h14v2H5z" /></svg></button>
+      </div>
+      <div class="win">
+        <button id="min" title="Minimize"></button>
+        <button id="close" title="Close"></button>
+      </div>
+    </div>
+    <div class="disc" data-drag>
+      <div class="cover" id="cover"></div>
+      <div class="hole"></div>
+    </div>
+    <script src="skin.js"></script>
+  </body>
+</html>

@@ -1,0 +1,211 @@
+// The built-in skin: a round "disc" player with a radial visualizer.
+import { formatTime, type PlayerCore } from '../core/player';
+import { elementHitTest, setHitTest, startWindowDrag } from '../shell/windowShell';
+import type { SkinInstance } from './skin';
+
+const SIZE = 380;
+const RING_R = 144;
+const RING_LEN = 2 * Math.PI * RING_R;
+
+const icons = {
+  prev: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>',
+  open: '<svg viewBox="0 0 24 24"><path d="M12 3l7 8h-4v6H9v-6H5zM5 19h14v2H5z"/></svg>',
+  shuffle:
+    '<svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8h-2.6l-3 4 3 4H17v-3l4 4-4 4v-3h-3.6l-3.4-4.5L6.6 18H3v-2h2.6l3-4-3-4H3V6h3.6l3.4 4.5L13.4 6H17z"/></svg>',
+};
+
+export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinInstance {
+  window.api.window.setSize(SIZE, SIZE);
+
+  const root = document.createElement('div');
+  root.className = 'ds-root';
+  root.innerHTML = `
+    <canvas class="ds-viz" width="${SIZE * 2}" height="${SIZE * 2}"></canvas>
+    <div class="ds-disc">
+      <svg class="ds-ring" viewBox="0 0 300 300">
+        <defs>
+          <linearGradient id="ds-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#5ad1ff"/><stop offset="1" stop-color="#b26bff"/>
+          </linearGradient>
+        </defs>
+        <circle class="track" cx="150" cy="150" r="${RING_R}"/>
+        <circle class="fill" cx="150" cy="150" r="${RING_R}" stroke-dasharray="${RING_LEN}" stroke-dashoffset="${RING_LEN}"/>
+        <circle class="intro" cx="150" cy="150" r="${RING_R}"/>
+        <circle class="hit" cx="150" cy="150" r="${RING_R}"/>
+      </svg>
+      <div class="ds-orbs">
+        <button class="ds-orb menu" title="Menu"></button>
+        <button class="ds-orb min" title="Minimize"></button>
+        <button class="ds-orb close" title="Close"></button>
+      </div>
+      <div class="ds-time">0:00 / 0:00</div>
+      <div class="ds-art"></div>
+      <div class="ds-title"><span>Drop music or a .wmz skin here</span></div>
+      <div class="ds-sub">right-click for the menu</div>
+      <div class="ds-controls">
+        <button class="ds-btn" data-a="shuffle" title="Shuffle">${icons.shuffle}</button>
+        <button class="ds-btn" data-a="prev" title="Previous">${icons.prev}</button>
+        <button class="ds-btn big" data-a="toggle" title="Play / Pause">${icons.play}</button>
+        <button class="ds-btn" data-a="next" title="Next">${icons.next}</button>
+        <button class="ds-btn" data-a="open" title="Open files">${icons.open}</button>
+      </div>
+      <div class="ds-vol"></div>
+    </div>`;
+  stage.appendChild(root);
+
+  const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T;
+  const disc = $<HTMLDivElement>('.ds-disc');
+  const fill = $<SVGCircleElement>('.fill');
+  const hit = $<SVGCircleElement>('.hit');
+  const time = $<HTMLDivElement>('.ds-time');
+  const art = $<HTMLDivElement>('.ds-art');
+  const title = $<HTMLDivElement>('.ds-title');
+  const sub = $<HTMLDivElement>('.ds-sub');
+  const toggleBtn = $<HTMLButtonElement>('[data-a="toggle"]');
+  const shuffleBtn = $<HTMLButtonElement>('[data-a="shuffle"]');
+  const vol = $<HTMLDivElement>('.ds-vol');
+  const viz = $<HTMLCanvasElement>('.ds-viz');
+
+  setHitTest(elementHitTest(root));
+
+  disc.addEventListener('mousedown', (e) => {
+    if (e.target === disc || (e.target as Element).closest('.ds-art, .ds-title, .ds-sub, .ds-time')) startWindowDrag(e);
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('.ds-btn').forEach((b) =>
+    b.addEventListener('click', () => {
+      switch (b.dataset.a) {
+        case 'toggle':
+          player.toggle();
+          break;
+        case 'prev':
+          player.previous();
+          break;
+        case 'next':
+          player.next();
+          break;
+        case 'open':
+          void window.api.openFiles().then((t) => player.add(t));
+          break;
+        case 'shuffle':
+          player.shuffle = !player.shuffle;
+          shuffleBtn.classList.toggle('on', player.shuffle);
+          break;
+      }
+    }),
+  );
+
+  $<HTMLButtonElement>('.ds-orb.menu').addEventListener('click', () => window.api.showContextMenu());
+  $<HTMLButtonElement>('.ds-orb.min').addEventListener('click', () => window.api.window.minimize());
+  $<HTMLButtonElement>('.ds-orb.close').addEventListener('click', () => {
+    root.classList.add('closing');
+    setTimeout(() => window.api.window.close(), 450);
+  });
+
+  // Click anywhere on the ring to seek.
+  hit.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    const r = disc.getBoundingClientRect();
+    const angle = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+    const frac = ((angle + Math.PI / 2 + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI);
+    if (player.duration) player.seek(frac * player.duration);
+  });
+
+  // Mouse wheel = volume.
+  let volTimer = 0;
+  root.addEventListener('wheel', (e) => {
+    player.setVolume(player.volume + (e.deltaY < 0 ? 0.05 : -0.05));
+    vol.textContent = `volume ${Math.round(player.volume * 100)}%`;
+    vol.classList.add('show');
+    clearTimeout(volTimer);
+    volTimer = window.setTimeout(() => vol.classList.remove('show'), 900);
+  });
+
+  const renderTrack = () => {
+    const t = player.current;
+    const text = t ? t.title : 'Drop music or a .wmz skin here';
+    title.innerHTML = '';
+    const span = document.createElement('span');
+    span.textContent = text;
+    title.appendChild(span);
+    title.classList.remove('scroll');
+    requestAnimationFrame(() => {
+      if (span.scrollWidth > title.clientWidth) {
+        title.style.setProperty('--ds-marquee-dur', `${Math.max(6, text.length / 4)}s`);
+        title.classList.add('scroll');
+      }
+    });
+    sub.textContent = t ? [t.artist, t.album].filter(Boolean).join(' — ') || t.fileName : 'right-click for the menu';
+    art.style.backgroundImage = t?.cover ? `url("${t.cover}")` : '';
+  };
+
+  const renderState = () => {
+    const playing = player.state === 'playing' || player.state === 'buffering';
+    root.classList.toggle('playing', playing);
+    toggleBtn.innerHTML = playing ? icons.pause : icons.play;
+  };
+
+  const renderTime = () => {
+    const d = player.duration;
+    const p = player.position;
+    time.textContent = `${formatTime(p)} / ${formatTime(d)}`;
+    fill.style.strokeDashoffset = String(RING_LEN * (1 - (d ? Math.min(1, p / d) : 0)));
+  };
+
+  const offs = [
+    player.on('track', renderTrack),
+    player.on('state', renderState),
+    player.on('time', renderTime),
+    player.on('error', () => (sub.textContent = player.lastError)),
+  ];
+  renderTrack();
+  renderState();
+  renderTime();
+
+  // Radial spectrum around the disc.
+  const ctx = viz.getContext('2d')!;
+  const bins = new Uint8Array(player.analyserBins);
+  const BARS = 96;
+  const smooth = new Float32Array(BARS);
+  let raf = 0;
+  const draw = () => {
+    raf = requestAnimationFrame(draw);
+    const scale = 2;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    const has = player.frequencies(bins);
+    const cx = SIZE / 2;
+    const cy = SIZE / 2;
+    const base = 152;
+    for (let i = 0; i < BARS; i++) {
+      // Mirror the spectrum around the circle: bass at the top, treble at the bottom.
+      const half = i < BARS / 2 ? i : BARS - 1 - i;
+      const bin = player.bandBin(half, BARS / 2);
+      const v = has ? bins[bin] / 255 : 0;
+      smooth[i] += (v - smooth[i]) * 0.35;
+      const len = 2 + smooth[i] * 34;
+      const a = (i / BARS) * Math.PI * 2 - Math.PI / 2;
+      const hue = 195 + (i / BARS) * 90;
+      ctx.strokeStyle = `hsla(${hue}, 90%, 65%, ${0.25 + smooth[i] * 0.75})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * base, cy + Math.sin(a) * base);
+      ctx.lineTo(cx + Math.cos(a) * (base + len), cy + Math.sin(a) * (base + len));
+      ctx.stroke();
+    }
+  };
+  draw();
+
+  return {
+    destroy() {
+      cancelAnimationFrame(raf);
+      offs.forEach((off) => off());
+      root.remove();
+    },
+  };
+}

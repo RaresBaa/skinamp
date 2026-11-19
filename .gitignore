@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+*.png.tmp
+screenshot*.png
+samples/*.wmz
+samples/*.skinamp
+samples/*.png

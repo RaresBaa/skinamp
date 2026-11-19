@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- 'unsafe-eval' is required to run WMP skin JScript. No network access at all. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' media: blob: data:; font-src 'self' data:; connect-src 'self' media: blob: data:; frame-src skin:"
+    />
+    <title>Skinamp</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div class="toast" id="toast"></div>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

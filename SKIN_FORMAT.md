@@ -1,0 +1,135 @@
+# The `.skinamp` skin format
+
+A `.skinamp` file is a **zip archive** with a `skin.json` manifest at its root. The
+manifest names an **engine** that runs the rest of the package:
+
+| Engine | What it is |
+|---|---|
+| `html` | A skin written for this player in HTML, CSS and JS, using the `skinamp` SDK |
+| `wmp` | An imported Windows Media Player skin, stored pre-parsed |
+
+Importers convert other formats into packages. A Winamp `.wsz` importer, for example,
+would add a `winamp` engine without changing the container. Players reject
+`formatVersion`s newer than they understand.
+
+## `skin.json`
+
+```json
+{
+  "format": "skinamp-skin",
+  "formatVersion": 1,
+  "name": "Aurora",
+  "author": "You",
+  "description": "Optional",
+  "version": "1.0",
+  "engine": "html",
+  "entry": "html/index.html",
+  "window": { "width": 400, "height": 160 },
+  "preview": "preview.png"
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `format` | yes | Always `"skinamp-skin"` |
+| `formatVersion` | yes | `1` |
+| `name` | yes | Display name |
+| `engine` | yes | `"html"` or `"wmp"` |
+| `entry` | yes | Engine entry point inside the package |
+| `author`, `copyright`, `description`, `version` | no | Shown in the library |
+| `preview` | no | An image inside the package, used for previews |
+| `window` | html | Initial window size in CSS pixels. The skin can change it at runtime. |
+| `assets`, `scripts` | wmp | Maps each original WMP file name to its path in the package |
+| `source` | no | Where an imported skin came from: `{type, file, importer, importedAt}` |
+
+## Making a native skin (`html` engine)
+
+```
+my-skin/
+  skin.json
+  preview.png          (optional)
+  html/index.html      the entry
+  html/style.css
+  html/skin.js
+  html/…images, fonts
+```
+
+Pack it with `npm run pack-skin -- my-skin my-skin.skinamp`, then drop the file on the
+player. [`skins/aurora`](skins/aurora) is a complete example.
+
+### The window and its shape
+
+The window is frameless and **transparent**. Whatever your page doesn't paint is see-through,
+and clicks there go through to the desktop. Hit-testing follows elements, including their
+`border-radius` and `clip-path`. Put `data-shape="alpha"` on an `<img>` or `<canvas>` to
+hit-test by its pixel alpha instead.
+
+- `data-drag` on an element: dragging it moves the window. Buttons, inputs and links inside
+  it still work normally, and so do elements marked `data-no-drag`.
+- `data-passthrough`: an element that is visible but never catches the mouse.
+- The window is shown once your page's first frame is ready, so startup animations play
+  from the start. To animate closing, run the animation and then call `skinamp.window.close()`.
+- Right-clicking opens the player menu.
+
+### The SDK: `window.skinamp`
+
+It's injected before your scripts run.
+
+```js
+skinamp.on('track', (s) => { /* s.track: {title, artist, album, duration, cover?} */ });
+skinamp.on('playstate', (s) => { /* s.playState: 'stopped'|'paused'|'playing'|'buffering'|'ended' */ });
+skinamp.on('time', (s) => { /* s.position, s.duration (seconds) */ });
+skinamp.on('volume', (s) => { /* s.volume 0…1, s.muted */ });
+// also: 'state' (any change), 'playlist', 'mode' (shuffle/repeat), 'eq'
+const off = skinamp.on('state', cb); off(); // unsubscribe
+
+skinamp.state; // latest snapshot, or null before the first update
+
+skinamp.player.play() / pause() / toggle() / stop() / next() / previous();
+skinamp.player.seek(seconds);
+skinamp.player.setVolume(0.8); skinamp.player.setMuted(true);
+skinamp.player.setShuffle(true); skinamp.player.setRepeat(true);
+skinamp.player.playIndex(2); skinamp.player.openFiles();
+skinamp.player.setEqGain(band /* 0–9: 31 Hz…16 kHz */, db /* −14…14 */);
+skinamp.player.setEqEnabled(true);
+
+skinamp.window.setSize(w, h); skinamp.window.close(); skinamp.window.minimize();
+skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent);
+
+skinamp.spectrum(32, (bands) => { /* 32 values 0…1, bass first, every frame */ });
+skinamp.formatTime(125); // "2:05"
+```
+
+The full snapshot looks like this:
+`{playState, position, duration, volume, muted, shuffle, repeat, track, playlist[{title, artist, duration}], index, eq{enabled, gains[10]}}`.
+
+### Sandbox
+
+A native skin runs in its own origin (`skin://<random id>`), in a sandboxed frame, under this
+Content Security Policy:
+
+- Scripts, styles, images, fonts and media must come from inside the package.
+- `data:` and `blob:` URLs are allowed for images and media.
+- No network access, no frames, no forms, no plugins.
+
+It can't reach the player app or the file system. Everything goes through the SDK, and the
+player only accepts the listed commands with the documented argument types.
+
+## Imported WMP skins (`wmp` engine)
+
+Loading a `.wmz` converts it automatically. You can also convert many at once with
+right-click → **Skins → Import WMP skins into library…**. The library lives in the app's
+user-data folder, under `skins/`.
+
+| In the `.wmz` | In the `.skinamp` |
+|---|---|
+| `*.wms` (often UTF-16, loose XML) | `wmp/theme.json`: the parsed element tree |
+| Script files | `wmp/scripts/*.js` in UTF-8 |
+| BMP / GIF art | Lossless PNG. Exact colours are kept, because colour keys and mapping images depend on them. |
+| PNG, JPEG, sounds… | Copied unchanged |
+| — | `preview.png`, drawn statically from the layout |
+
+`assets` and `scripts` in the manifest map the original names (lower-cased, `/`-separated)
+to package paths, so skin scripts that build image names at runtime keep working.
+Preferences and window positions are keyed by the original file name, so they survive the
+import. Importing never runs skin code.

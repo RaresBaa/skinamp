@@ -1,0 +1,95 @@
+// Serves local media to the renderer through `media://track/<id>`.
+// Only files the user explicitly opened or dropped are registered, so skin
+// scripts running in the renderer cannot read arbitrary files.
+import { protocol } from 'electron';
+import { createReadStream, statSync } from 'node:fs';
+import { extname } from 'node:path';
+import { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+
+export const MEDIA_SCHEME = 'media';
+
+export const MEDIA_EXTENSIONS = [
+  'mp3', 'flac', 'ogg', 'oga', 'opus', 'wav', 'm4a', 'aac', 'weba', 'webm', 'mp4', 'm4v', 'mkv', 'mov',
+];
+
+const MIME: Record<string, string> = {
+  mp3: 'audio/mpeg', flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
+  wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', weba: 'audio/webm', webm: 'video/webm',
+  mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', mov: 'video/quicktime',
+};
+
+const registered = new Map<string, string>(); // id -> absolute path
+const byPath = new Map<string, string>(); // path -> id
+
+export function isMediaPath(path: string): boolean {
+  return MEDIA_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
+}
+
+/** Registers a file and returns the URL the renderer may use for it. */
+export function registerMedia(path: string): string {
+  let id = byPath.get(path);
+  if (!id) {
+    id = randomUUID();
+    registered.set(id, path);
+    byPath.set(path, id);
+  }
+  return `${MEDIA_SCHEME}://track/${id}`;
+}
+
+/** Privileges for the media scheme (registered together with the others in main.ts). */
+export function mediaScheme(): Electron.CustomScheme {
+  return { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } };
+}
+
+export function handleMediaProtocol(): void {
+  protocol.handle(MEDIA_SCHEME, (request) => {
+    const url = new URL(request.url);
+    const id = url.pathname.replace(/^\//, '');
+    const path = url.hostname === 'track' ? registered.get(id) : undefined;
+    if (!path) return new Response('not found', { status: 404 });
+
+    let size: number;
+    try {
+      size = statSync(path).size;
+    } catch {
+      return new Response('not found', { status: 404 });
+    }
+    const type = MIME[extname(path).slice(1).toLowerCase()] ?? 'application/octet-stream';
+
+    // Range support is required for seeking in <audio>/<video>.
+    const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '');
+    if (range && (range[1] || range[2])) {
+      let start: number;
+      let end: number;
+      if (range[1]) {
+        start = Number(range[1]);
+        end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      } else {
+        // Suffix range: last N bytes.
+        start = Math.max(0, size - Number(range[2]));
+        end = size - 1;
+      }
+      if (start > end || start >= size) {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      }
+      const stream = Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream;
+      return new Response(stream, {
+        status: 206,
+        headers: {
+          'Content-Type': type,
+          'Content-Length': String(end - start + 1),
+          'Content-Range': `bytes ${start}-${end}/${size}`,
+          'Accept-Ranges': 'bytes',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+
+    const stream = Readable.toWeb(createReadStream(path)) as ReadableStream;
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' },
+    });
+  });
+}

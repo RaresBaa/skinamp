@@ -1,0 +1,172 @@
+import type { SkinFile } from '../shared/api';
+import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
+import { PlayerCore } from './core/player';
+import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
+import { createDefaultSkin } from './skins/defaultSkin';
+import { loadHtmlSkin } from './skins/html/htmlSkin';
+import { importWmz } from './skins/import/wmz';
+import type { SkinInstance } from './skins/skin';
+import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
+
+const stage = document.getElementById('stage')!;
+const toastEl = document.getElementById('toast')!;
+const player = new PlayerCore();
+let skin: SkinInstance | null = null;
+let skinKind: 'default' | 'wmp' | 'html' = 'default';
+const dev = window.api.devOptions();
+
+let toastTimer = 0;
+function toast(msg: string, ms = 3500): void {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+function useDefaultSkin(): void {
+  skin?.destroy();
+  window.api.window.setSkipTaskbar(false);
+  getMainShell().onMoved = undefined;
+  skin = createDefaultSkin(stage, player);
+  skinKind = 'default';
+}
+
+const wmpOptions: WmpSkinOptions = {
+  onReturnToDefault: () => {
+    void window.api.forgetSkin();
+    useDefaultSkin();
+  },
+};
+
+/**
+ * Loads any supported skin file: a .skinamp package (html or wmp engine) or a raw .wmz.
+ * A .wmz is also converted into the library (unless `importIt` is false), so next time
+ * the player starts from its own format.
+ */
+async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
+  try {
+    let next: SkinInstance;
+    let kind: typeof skinKind;
+    let report: string[] = [];
+    if (isSkinPackage(file.bytes)) {
+      const pkg = readSkinPackage(file.bytes);
+      if (pkg.manifest.engine === 'html') {
+        next = await loadHtmlSkin(file.bytes, pkg.manifest, player, stage);
+        kind = 'html';
+      } else {
+        const w = await loadWmpPackage(pkg, player, stage, wmpOptions);
+        report = w.report;
+        next = w;
+        kind = 'wmp';
+      }
+    } else {
+      const w = await loadWmpSkin(file, player, stage, wmpOptions);
+      report = w.report;
+      next = w;
+      kind = 'wmp';
+      // (Dev/screenshot runs never change the user's startup skin.)
+      if (importIt) void addToLibrary(file, !dev.screenshot);
+    }
+    // Build first, then swap, so a broken skin never leaves an empty window.
+    const prev = skin;
+    skin = next;
+    skinKind = kind;
+    prev?.destroy();
+    if (report.length) {
+      console.groupCollapsed(`[skin] "${file.name}": ${report.length} compatibility notes`);
+      report.forEach((r) => console.log(r));
+      console.groupEnd();
+      toast(`Skin "${file.name}" loaded with ${report.length} compatibility note(s) — see devtools`);
+    }
+    return true;
+  } catch (err) {
+    console.error('[skin] failed to load', err);
+    toast(`Could not load "${file.name}": ${(err as Error).message}`, 6000);
+    return false;
+  }
+}
+
+/** Converts a .wmz into a .skinamp package and saves it in the skin library. */
+async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean> {
+  try {
+    const { bytes, warnings } = await importWmz(`${file.name}.wmz`, file.bytes);
+    await window.api.saveToLibrary(file.name, bytes, remember);
+    if (warnings.length) console.warn(`[import] ${file.name}:`, warnings);
+    return true;
+  } catch (err) {
+    console.error(`[import] ${file.name} failed`, err);
+    return false;
+  }
+}
+
+async function importMany(): Promise<void> {
+  const files = await window.api.pickSkinsToImport();
+  if (!files.length) return;
+  let ok = 0;
+  for (const [i, f] of files.entries()) {
+    toast(`Importing ${i + 1}/${files.length}: ${f.name}…`, 60000);
+    if (await addToLibrary(f, false)) ok++;
+  }
+  toast(`Imported ${ok} of ${files.length} skin(s) into the library — right-click → Skins`, 6000);
+}
+
+async function boot(): Promise<void> {
+  initWindowShell();
+  setInputDebug(!!dev.logInput);
+
+  const last = await window.api.lastSkin();
+  // --skin (dev/testing) and library skins don't need re-importing.
+  if (!last || !(await useSkin(last, !dev.screenshot || !!dev.importSkin))) useDefaultSkin();
+
+  window.api.onTracksAdded((tracks) => player.add(tracks));
+  window.api.onSkinDropped((file) => void useSkin(file));
+  window.api.onLibrarySkinChosen(async (path) => {
+    const file = await window.api.loadLibrarySkin(path);
+    if (file) await useSkin(file, false);
+  });
+  window.api.onMenuAction(async (action) => {
+    if (action === 'open-files') player.add(await window.api.openFiles());
+    if (action === 'load-skin') {
+      const file = await window.api.pickSkin();
+      if (file) await useSkin(file);
+    }
+    if (action === 'import-skins') await importMany();
+    if (action === 'default-skin') {
+      await window.api.forgetSkin();
+      useDefaultSkin();
+    }
+  });
+
+  // Space = play/pause in the built-in skin (other skins bring their own hotkeys).
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && skinKind === 'default') {
+      e.preventDefault();
+      player.toggle();
+    }
+  });
+
+  const initial = await window.api.initialTracks();
+  if (initial.length) player.add(initial, dev.autoplay);
+
+  // Show only once the skin has painted, so the startup animation isn't missed.
+  // (Native skins show themselves when their first frame is ready.)
+  if (skinKind !== 'html') requestAnimationFrame(() => requestAnimationFrame(() => window.api.window.show()));
+
+  if (dev.screenshot) {
+    setTimeout(() => {
+      const t = player.current;
+      const info = {
+        skin: skinKind,
+        state: player.state,
+        position: Number(player.position.toFixed(2)),
+        duration: Number(player.duration.toFixed(2)),
+        track: t ? { title: t.title, artist: t.artist, album: t.album, url: t.url } : null,
+        error: player.lastError,
+        notes: skin && 'report' in skin ? (skin as { report: string[] }).report : [],
+      };
+      void window.api.captureScreenshot(JSON.stringify(info));
+    }, 3500);
+  }
+}
+
+void boot();

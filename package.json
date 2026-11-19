@@ -1,0 +1,30 @@
+{
+  "name": "skinamp",
+  "productName": "Skinamp",
+  "version": "0.1.0",
+  "description": "Cross-platform skinnable media player with Windows Media Player (.wmz) skin support",
+  "main": "dist/main/main.js",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "start": "npm run build && electron .",
+    "test-skin": "node scripts/make-test-skin.mjs",
+    "pack-skin": "node scripts/pack-skin.mjs",
+    "pack-samples": "node scripts/pack-skin.mjs skins/aurora samples/Aurora.skinamp",
+    "test": "node scripts/make-test-skin.mjs && esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=dist/tests/engine.test.mjs --log-level=warning && node dist/tests/engine.test.mjs samples/OrbitTest.wmz",
+    "corpus": "esbuild tests/corpus.ts --bundle --platform=node --format=esm --outfile=dist/tests/corpus.mjs --log-level=warning && node dist/tests/corpus.mjs",
+    "harness": "node scripts/make-test-skin.mjs && esbuild tests/harness/harness.ts --bundle --format=esm --platform=browser --target=es2022 --loader:.wmz=base64 --outfile=dist/harness/harness.js --log-level=warning && node -e \"for (const f of ['tests/harness/harness.html','src/renderer/styles.css']) require('fs').copyFileSync(f, 'dist/harness/' + require('path').basename(f))\"",
+    "screenshot": "npm run build && electron . --screenshot=screenshot.png"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "music-metadata": "^12.7.0"
+  }
+}

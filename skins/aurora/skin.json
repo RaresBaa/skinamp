@@ -1,0 +1,11 @@
+{
+  "format": "skinamp-skin",
+  "formatVersion": 1,
+  "name": "Aurora",
+  "author": "Skinamp",
+  "description": "Glass capsule with a spinning cover disc and an aurora visualizer. The reference native skin.",
+  "version": "1.0",
+  "engine": "html",
+  "entry": "html/index.html",
+  "window": { "width": 400, "height": 160 }
+}

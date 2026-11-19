@@ -1,0 +1,180 @@
+// Host for native ("html" engine) skins.
+//
+// The skin is served by the main process at skin://<random-id>/… and embedded in a
+// sandboxed iframe on that origin, so it can't reach this page or window.api. It talks
+// to the player only through the SDK's postMessage protocol, validated here.
+import type { SkinManifest } from '../../../shared/skinFormat';
+import { SKIN_COMMANDS, type PlayerSnapshot, type SkinCommand } from '../../../shared/skinProtocolTypes';
+import type { PlayerCore } from '../../core/player';
+import { getMainShell } from '../../shell/windowShell';
+import type { SkinInstance } from '../skin';
+
+const SPECTRUM_BANDS = 64;
+
+export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, core: PlayerCore, stage: HTMLElement): Promise<SkinInstance> {
+  const url = await window.api.mountHtmlSkin(bytes);
+  const shell = getMainShell();
+  const frame = document.createElement('iframe');
+  frame.className = 'html-skin-frame';
+  // Own origin (skin://id) + scripts. allow-same-origin keeps that origin (so the skin can
+  // read its own images for shaped hit-testing); it is never the app's origin.
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  frame.setAttribute('allow', '');
+  frame.src = url;
+  stage.appendChild(frame);
+
+  const size = manifest.window ?? { width: 300, height: 200 };
+  window.api.window.setSize(size.width, size.height);
+
+  let solid = true;
+  shell.setHitTest(() => solid);
+  shell.onMoved = undefined;
+  // While click-through, the iframe gets no mouse events: ask it about polled positions.
+  shell.externalProbe = (x, y) => send({ type: 'probe', x, y });
+
+  const send = (msg: Record<string, unknown>) => frame.contentWindow?.postMessage({ __skinamp: 1, ...msg }, new URL(url).origin);
+
+  // Cover art can be megabytes: send it once per track (the SDK keeps it).
+  let coverSentFor = '';
+  const snapshot = (): PlayerSnapshot => {
+    const t = core.current;
+    const cover = t && t.url !== coverSentFor ? t.cover : undefined;
+    if (t) coverSentFor = t.url;
+    return {
+      playState: core.state,
+      position: core.position,
+      duration: core.duration,
+      volume: core.volume,
+      muted: core.muted,
+      shuffle: core.shuffle,
+      repeat: core.repeat,
+      track: t ? { url: t.url, title: t.title, artist: t.artist, album: t.album, duration: core.duration, cover } : null,
+      playlist: core.playlist.map((p) => ({ title: p.title, artist: p.artist, duration: p.duration })),
+      index: core.index,
+      eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)) },
+    };
+  };
+  let queued = 0;
+  const pushState = () => {
+    if (queued) return;
+    queued = requestAnimationFrame(() => {
+      queued = 0;
+      send({ type: 'state', state: snapshot() });
+    });
+  };
+  const offs = [core.onAny(pushState)];
+
+  // Spectrum stream while the skin is subscribed.
+  let spectrumRaf = 0;
+  const bins = new Uint8Array(core.analyserBins);
+  const spectrumLoop = () => {
+    spectrumRaf = requestAnimationFrame(spectrumLoop);
+    const data = new Array<number>(SPECTRUM_BANDS).fill(0);
+    if (core.frequencies(bins)) for (let i = 0; i < SPECTRUM_BANDS; i++) data[i] = bins[core.bandBin(i, SPECTRUM_BANDS)] / 255;
+    send({ type: 'spectrum', data });
+  };
+
+  let drag: { offX: number; offY: number; release: () => void } | null = null;
+  let shown = false;
+  const show = () => {
+    if (shown) return;
+    shown = true;
+    window.api.window.show();
+  };
+  const fallbackShow = setTimeout(show, 1500);
+
+  const run = (name: SkinCommand, args: unknown[]) => {
+    switch (name) {
+      case 'play': return void core.play();
+      case 'pause': return core.pause();
+      case 'toggle': return core.toggle();
+      case 'stop': return core.stop();
+      case 'next': return core.next();
+      case 'previous': return core.previous();
+      case 'seek': return core.seek(args[0] as number);
+      case 'setVolume': return core.setVolume(args[0] as number);
+      case 'setMuted': return core.setMuted(args[0] as boolean);
+      case 'setShuffle': return void (core.shuffle = args[0] as boolean);
+      case 'setRepeat': return void (core.repeat = args[0] as boolean);
+      case 'playIndex': return core.load(Math.round(args[0] as number), true);
+      case 'openFiles': return void window.api.openFiles().then((t) => core.add(t));
+      case 'setEqGain': return core.setEqGain(Math.round(args[0] as number), args[1] as number);
+      case 'setEqEnabled': return void (core.eqEnabled = args[0] as boolean);
+      case 'setSize': {
+        const w = Math.max(16, Math.min(4096, Math.round(args[0] as number)));
+        const h = Math.max(16, Math.min(4096, Math.round(args[1] as number)));
+        return window.api.window.setSize(w, h);
+      }
+      case 'close': return window.api.window.close();
+      case 'minimize': return window.api.window.minimize();
+    }
+  };
+
+  const onMessage = (e: MessageEvent) => {
+    if (e.source !== frame.contentWindow) return;
+    const m = e.data as Record<string, unknown> | null;
+    if (!m || m.__skinamp !== 1) return;
+    switch (m.type) {
+      case 'ready':
+        coverSentFor = '';
+        send({ type: 'state', state: snapshot() });
+        clearTimeout(fallbackShow);
+        show();
+        break;
+      case 'solid':
+        solid = m.value === true;
+        shell.reportSolid(solid);
+        break;
+      case 'menu':
+        window.api.showContextMenu();
+        break;
+      case 'drag-start':
+        drag?.release();
+        drag = { offX: Number(m.clientX) || 0, offY: Number(m.clientY) || 0, release: shell.capture() };
+        break;
+      case 'drag-move':
+        if (drag && Number.isFinite(m.screenX) && Number.isFinite(m.screenY)) {
+          window.api.window.setPosition((m.screenX as number) - drag.offX, (m.screenY as number) - drag.offY);
+        }
+        break;
+      case 'drag-end':
+        drag?.release();
+        drag = null;
+        break;
+      case 'spectrum':
+        if (m.on === true && !spectrumRaf) spectrumLoop();
+        if (m.on === false) {
+          cancelAnimationFrame(spectrumRaf);
+          spectrumRaf = 0;
+        }
+        break;
+      case 'cmd': {
+        const name = m.name as SkinCommand;
+        const spec = (SKIN_COMMANDS as Record<string, readonly string[]>)[name as string];
+        const args = Array.isArray(m.args) ? m.args : [];
+        // Only known commands, with exactly the documented argument types.
+        if (!spec || args.length < spec.length || !spec.every((t, i) => typeof args[i] === t && (t !== 'number' || Number.isFinite(args[i])))) {
+          console.warn('[html skin] rejected command', m.name, args);
+          break;
+        }
+        run(name, args);
+        break;
+      }
+    }
+  };
+  window.addEventListener('message', onMessage);
+
+  return {
+    destroy() {
+      shell.externalProbe = undefined;
+      clearTimeout(fallbackShow);
+      cancelAnimationFrame(spectrumRaf);
+      cancelAnimationFrame(queued);
+      drag?.release();
+      offs.forEach((off) => off());
+      window.removeEventListener('message', onMessage);
+      frame.remove();
+      window.api.unmountHtmlSkin(url);
+    },
+  };
+}

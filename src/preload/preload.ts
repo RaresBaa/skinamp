@@ -1,0 +1,69 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { ContextAction, PlayerApi, SkinFile, Track } from '../shared/api';
+
+const trackListeners: ((t: Track[]) => void)[] = [];
+const skinListeners: ((s: SkinFile) => void)[] = [];
+
+// Drops are handled here, in the isolated preload world, so page scripts
+// (including untrusted skin scripts) never get a "register this path" API.
+window.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+});
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  const paths = files.map((f) => webUtils.getPathForFile(f)).filter(Boolean);
+  const isSkin = (p: string) => /\.(wmz|skinamp)$/i.test(p);
+  const skinPath = paths.find(isSkin);
+  if (skinPath) {
+    const skin = (await ipcRenderer.invoke('skin:dropped', skinPath)) as SkinFile | null;
+    if (skin) skinListeners.forEach((cb) => cb(skin));
+  }
+  const media = paths.filter((p) => !isSkin(p));
+  if (media.length) {
+    const tracks = (await ipcRenderer.invoke('media:dropped', media)) as Track[];
+    if (tracks.length) trackListeners.forEach((cb) => cb(tracks));
+  }
+});
+
+const api: PlayerApi = {
+  platform: process.platform,
+  openFiles: () => ipcRenderer.invoke('media:open'),
+  pickSkin: () => ipcRenderer.invoke('skin:pick'),
+  pickSkinsToImport: () => ipcRenderer.invoke('skin:pick-import'),
+  saveToLibrary: (fileName, bytes, remember) => ipcRenderer.invoke('library:save', fileName, bytes, remember),
+  listLibrary: () => ipcRenderer.invoke('library:list'),
+  loadLibrarySkin: (path) => ipcRenderer.invoke('library:load', path),
+  mountHtmlSkin: (bytes) => ipcRenderer.invoke('skin:mount-html', bytes),
+  unmountHtmlSkin: (url) => ipcRenderer.send('skin:unmount-html', url),
+  onLibrarySkinChosen: (cb) => {
+    ipcRenderer.on('menu:library-skin', (_e, path: string) => cb(path));
+  },
+  lastSkin: () => ipcRenderer.invoke('skin:last'),
+  forgetSkin: () => ipcRenderer.invoke('skin:forget'),
+  initialTracks: () => ipcRenderer.invoke('media:initial'),
+  onTracksAdded: (cb) => void trackListeners.push(cb),
+  onSkinDropped: (cb) => void skinListeners.push(cb),
+  onPointer: (cb) => {
+    ipcRenderer.on('win:pointer', (_e, target: string | null, x: number, y: number) => cb(target, x, y));
+  },
+  onMenuAction: (cb) => {
+    ipcRenderer.on('menu:action', (_e, action: ContextAction) => cb(action));
+  },
+  showContextMenu: (target) => ipcRenderer.send('menu:show', target),
+  window: {
+    setSize: (w, h, target) => ipcRenderer.send('win:set-size', w, h, target),
+    getPosition: (target) => ipcRenderer.invoke('win:get-position', target),
+    setPosition: (x, y, target) => ipcRenderer.send('win:set-position', x, y, target),
+    setClickThrough: (ignore, target) => ipcRenderer.send('win:click-through', ignore, target),
+    setSkipTaskbar: (skip, target) => ipcRenderer.send('win:skip-taskbar', skip, target),
+    minimize: (target) => ipcRenderer.send('win:minimize', target),
+    close: (target) => ipcRenderer.send('win:close', target),
+    show: (target) => ipcRenderer.send('win:show', target),
+  },
+  devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
+  captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),
+};
+
+contextBridge.exposeInMainWorld('api', api);
