@@ -2,7 +2,8 @@
 
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
-**Windows Media Player `.wmz` skins**. YouTube Music support is planned.
+**Windows Media Player `.wmz` skins**. Planned: video in every skin, importers for Winamp 2/3,
+VLC and K-Jöfol skins, and a built-in, skinnable YouTube Music client.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
@@ -121,5 +122,22 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
 4. ✅ Multi-window views, property-change handlers, resizable views, a static scan of real skins
 5. ✅ Tested against 174 real skins. Added a real 10-band equalizer, `POPUP`/`LISTBOX`/`EDITBOX`, and album art (`WMPImage_AlbumArt*`).
 6. ✅ The `.skinamp` format: native HTML skins with an SDK, a `.wmz` importer, and a skin library
-7. A Winamp classic `.wsz` importer, multi-window native skins, and a library browser with previews
-8. YouTube Music: a signed-in music.youtube.com webview in its own session, driven through the player core
+7. **Video, in the player and in skins**
+   - The default skin shows a video window when a video track starts, with fullscreen and auto-hiding controls.
+   - Native `.skinamp` skins mark a `data-video` region. The host places the real `<video>` at that rectangle, so frames are never copied. The SDK adds `videostart` and `videosize` events and `fullscreen` and `aspect` commands.
+   - WMP `VIDEO` already works. Wire up `fullScreen`, zoom and aspect.
+   - Subtitles: `.vtt` and `.srt`, later `.ass` via libass-wasm. Audio and subtitle track selection.
+   - Formats Chromium can't play (AVI, WMV, MPEG-2, AC3/DTS) fall back to a bundled ffmpeg that remuxes or transcodes to fragmented MP4 through `media://`.
+8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
+   - **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference.
+   - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
+   - **K-Jöfol `.kjofol` / zip**: bitmaps, an `.rc` config with control coordinates, and region masks.
+   - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
+   - A library browser with previews, and multi-window native skins.
+9. **YouTube Music inside the player**
+   - **Sign-in**: a music.youtube.com login window in its own persistent session partition. No passwords are stored by us.
+   - **Our own UI**, rendered by the player and skinnable: search (songs, albums, artists, playlists), result lists, album, artist and playlist pages, your library and liked songs, Home and mixes, queue, and "start radio".
+   - **Data** comes from YouTube Music's internal web API (InnerTube, the approach ytmusicapi uses), called with the signed-in session.
+   - **Playback** comes from a hidden music.youtube.com player driven by injected script. It reports position, duration, state and cover art, and receives play, pause, seek, next and volume commands.
+   - **A source abstraction in `PlayerCore`.** Local files and YT Music tracks share one playlist and one `currentMedia`, so every skin works unchanged: WMP (`player.currentMedia`, `controls.*`, playlist elements), native (SDK snapshot plus new `search` and `browse` commands) and the imported formats above. The visualizer and EQ use the hidden player's audio routed into the same analyser where possible.
+   - Caveats: unofficial API, so it can break when YouTube changes it. Respect its terms: no downloading and no ad stripping.
