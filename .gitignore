@@ -13,3 +13,6 @@ samples/*.mkv
 samples/*.avi
 samples/*.wma
 samples/*.srt
+
+# per-machine state of test-skins/wmp/Start-RandomSkin.ps1
+test-skins/wmp/used-skins.txt
