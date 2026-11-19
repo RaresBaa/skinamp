@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:" />
+    <title>Skin Library</title>
+    <link rel="stylesheet" href="library.css" />
+  </head>
+  <body>
+    <header>
+      <input id="search" type="search" placeholder="Search skins" aria-label="Search skins" autocomplete="off" spellcheck="false" />
+      <div class="filters" role="group" aria-label="Filter by type">
+        <button data-kind="all" class="on">All</button>
+        <button data-kind="native">Native</button>
+        <button data-kind="wmp">WMP</button>
+        <button data-kind="winamp">Winamp</button>
+      </div>
+      <span class="spacer"></span>
+      <button id="import" title="Convert .wmz / .wsz files into the library">Import…</button>
+      <button id="folder" title="Show the library folder">Open folder</button>
+    </header>
+    <main id="grid" aria-label="Skins"></main>
+    <p id="empty" hidden></p>
+    <script src="library.js"></script>
+  </body>
+</html>

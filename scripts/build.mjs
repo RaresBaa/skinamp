@@ -26,7 +26,9 @@ const builds = [
   { ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main/main.js', platform: 'node', format: 'cjs', external: ['electron', 'ffmpeg-static'] },
   // Sandboxed preloads must be a single CommonJS file that only requires 'electron'.
   { ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload/preload.js', platform: 'node', format: 'cjs', external: ['electron'] },
+  { ...common, entryPoints: ['src/preload/libraryPreload.ts'], outfile: 'dist/preload/libraryPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/renderer/main.ts'], outfile: 'dist/renderer/main.js', platform: 'browser', format: 'esm' },
+  { ...common, entryPoints: ['src/library/library.ts'], outfile: 'dist/library/library.js', platform: 'browser', format: 'iife' },
   // Injected into native skins (served at skin://<id>/__skinamp/sdk.js).
   { ...common, sourcemap: false, entryPoints: ['src/skin-sdk/sdk.ts'], outfile: 'dist/skin-sdk/skinamp.js', platform: 'browser', format: 'iife' },
 ];
@@ -34,6 +36,9 @@ const builds = [
 const copyStatic = () => {
   cpSync('src/renderer/index.html', 'dist/renderer/index.html');
   cpSync('src/renderer/styles.css', 'dist/renderer/styles.css');
+  mkdirSync('dist/library', { recursive: true });
+  cpSync('src/library/index.html', 'dist/library/index.html');
+  cpSync('src/library/library.css', 'dist/library/library.css');
 };
 
 if (watch) {

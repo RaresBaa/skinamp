@@ -77,6 +77,32 @@ export interface SkinFile {
   bytes: Uint8Array;
 }
 
+/** One skin in the library, as the library browser shows it. */
+export interface LibraryEntry {
+  name: string;
+  path: string;
+  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, or made as a .skinamp. */
+  kind: 'native' | 'wmp' | 'winamp';
+  author?: string;
+  description?: string;
+  /** data: URL of the package's preview image. */
+  preview?: string;
+  /** The package could not be read. */
+  broken: boolean;
+}
+
+/** window.library in the library browser window. */
+export interface LibraryBrowserApi {
+  list(): Promise<{ entries: LibraryEntry[]; current: string | null } | null>;
+  /** Loads a library skin in the player; null = the built-in skin. */
+  apply(path: string | null): void;
+  /** Asks for confirmation, then moves the package to the trash. */
+  remove(path: string): Promise<boolean>;
+  importSkins(): void;
+  openFolder(): void;
+  onChanged(cb: () => void): void;
+}
+
 export type ContextAction =
   | 'open-files'
   | 'load-subtitles'

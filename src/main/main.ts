@@ -9,6 +9,7 @@ import { handleMediaProtocol, MEDIA_EXTENSIONS, mediaScheme, pathForUrl } from '
 import { describeSidecar, findSidecars, isSubtitlePath, languageName, readSubtitle, SUBTITLE_EXTENSIONS } from './subtitles';
 import { handleSkinProtocol, mountSkin, registerSkinScheme, unmountSkin } from './skinProtocol';
 import { loadSettings, saveSettings } from './settings';
+import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
 import { tracksFromPaths } from './tracks';
 
 const argValue = (name: string) =>
@@ -338,6 +339,7 @@ function registerIpc(): void {
     if (typeof fileName !== 'string' || !(bytes instanceof Uint8Array)) throw new Error('bad library save');
     const path = await saveToLibrary(fileName, bytes);
     if (remember === true) saveSettings({ lastSkinPath: path });
+    notifyLibraryChanged();
     return path;
   });
   ipcMain.handle('library:list', () => listLibrary());
@@ -348,6 +350,7 @@ function registerIpc(): void {
     return skin;
   });
   ipcMain.handle('library:open-folder', () => shell.openPath(libraryDir()));
+  registerLibraryBrowser({ mainWindow: () => win, libraryDir, listLibrary, isInLibrary });
 
   // Native html-engine skins are served from memory over skin://.
   ipcMain.handle('skin:mount-html', (e, bytes: unknown) => {
@@ -461,6 +464,8 @@ function registerIpc(): void {
             ? items.map((s) => ({ label: s.name, click: () => owner.webContents.send('menu:library-skin', s.path) }))
             : [{ label: '(library is empty)', enabled: false }];
           return [
+            { label: 'Browse library…', click: () => openLibraryBrowser() },
+            { type: 'separator' as const },
             ...entries,
             { type: 'separator' as const },
             { label: 'Import WMP / Winamp skins into library…', click: send('import-skins') },
@@ -515,6 +520,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   registerIpc();
   createWindow();
+  if (process.argv.includes('--library')) openLibraryBrowser();
 });
 
 app.on('window-all-closed', () => app.quit());

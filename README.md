@@ -25,7 +25,7 @@ npm start                # build + launch
 - **Loading a skin:** drop a `.skinamp`, `.wmz` or `.wsz` on the window, or right-click → **Load skin…**. The skin is remembered, and a `.wmz` / `.wsz` is also added to your skin library.
 - **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` files at once.
 - **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work. The playlist supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons: remove selected, crop, remove all or duplicates, select all / none / invert, sort, reverse, randomize and new list. EQ Auto, Add URL, file info, options and saving or loading lists do nothing yet.
-- **Switching:** pick any library skin from right-click → **Skins**.
+- **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
 - Space = play/pause. Mouse wheel over the default skin = volume.
@@ -59,6 +59,8 @@ npm start                # build + launch
 src/main/        Electron main: frameless transparent windows, IPC, media:// and skin:// protocols, skin library
   ffmpeg.ts      Probing, streaming remux/transcode for unplayable formats, embedded subtitle extraction
   subtitles.ts   Sidecar subtitle discovery and decoding
+  libraryBrowser.ts  The skin library browser window (previews read straight from the packages)
+src/library/     The library browser page (its own preload: src/preload/libraryPreload.ts)
 src/preload/     The only bridge to the renderer (window.api). It also handles file drops.
 src/shared/      .skinamp manifest + package read/write, the player↔skin message types
 src/skin-sdk/    window.skinamp, injected into native skins
@@ -152,7 +154,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
    - **K-Jöfol `.kjofol` / zip**: bitmaps, an `.rc` config with control coordinates, and region masks.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
-   - A library browser with previews, and multi-window native skins.
+   - ✅ A library browser with previews, search and type filters. Later: multi-window native skins.
 9. **YouTube Music inside the player**
    - **Sign-in**: a music.youtube.com login window in its own persistent session partition. No passwords are stored by us.
    - **Our own UI**, rendered by the player and skinnable: search (songs, albums, artists, playlists), result lists, album, artist and playlist pages, your library and liked songs, Home and mixes, queue, and "start radio".

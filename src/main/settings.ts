@@ -18,6 +18,11 @@ export function loadSettings(): Settings {
   }
 }
 
+const listeners = new Set<(s: Settings) => void>();
+export function onSettingsChanged(cb: (s: Settings) => void): void {
+  listeners.add(cb);
+}
+
 export function saveSettings(patch: Partial<Settings>): void {
   const next = { ...loadSettings(), ...patch };
   try {
@@ -25,4 +30,5 @@ export function saveSettings(patch: Partial<Settings>): void {
   } catch (err) {
     console.error('could not save settings', err);
   }
+  listeners.forEach((cb) => cb(next));
 }
