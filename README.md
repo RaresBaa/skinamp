@@ -46,7 +46,7 @@ npm start                # build + launch
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
 | `npm run test-wsz` | Generate `samples/ClassicTest.wsz`, a synthetic Winamp classic skin with every sprite in a distinct colour |
-| `npm run test-kjofol` | Generate `samples/KjofolTest.kjofol`, a synthetic K-Jöfol skin (shaped panel, knob, time font) |
+| `npm run test-kjofol` | Generate `samples/KjofolTest.kjofol`, a synthetic K-Jöfol skin (shaped panel, value maps, knob, bitmap fonts) |
 | `npm run test-video` | Record `samples/test-video.webm` (6 s, 640×360, with a tone) using Electron's MediaRecorder. Like other MediaRecorder files it stores no duration, which the player works out itself. |
 | `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
 | `npm run corpus -- <folder>` | Static compatibility scan of a folder of `.wmz` files. It reports elements, attributes, `res://` references and script syntax errors, and never runs skin code. |
@@ -157,7 +157,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
    - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Balance, preamp and the playlist editing menus work. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, resizable playlist, saving and loading playlists.
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
-   - ✅ **K-Jöfol `.kjofol` / zip**: the main `.rc` window. Buttons with pressed images, seek bar, volume (knob frames or bar), bitmap time font, scrolling title and analyzer; magenta is transparent. Later: the filename bitmap font, equalizer, dock and window-shade modes, playlist window, kbps/kHz.
+   - ✅ **K-Jöfol `.kjofol` / zip**: the main `.rc` window, following Noatun's K-Jöfol loader (GPL, read for reference only). Pressed backgrounds, grey value-map seek bar and volume knob, equalizer sliders, bitmap fonts (title, time, volume), analyzer; magenta is transparent. Tested with the four skins Noatun ships (kjofol, HexoBronx, phong, vibrocentric). Later: dock and window-shade modes, the playlist window, pitch, kbps/kHz, oscilloscope.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
    - ✅ A library browser with previews, search and type filters. Later: multi-window native skins.
 9. **YouTube Music inside the player**

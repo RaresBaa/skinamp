@@ -7,7 +7,7 @@ import { elementScope } from '../src/renderer/skins/wmp/elements';
 import { isSkinPackage, readSkinPackage, readText, textFile, writeSkinPackage } from '../src/shared/skinPackage';
 import { fromJson, toJson } from '../src/renderer/skins/import/wmz';
 import { skinArgOk } from '../src/shared/skinProtocolTypes';
-import { parseRc } from '../src/renderer/skins/import/kjofolRc';
+import { parseRc, rcPressed, rcRect } from '../src/renderer/skins/import/kjofolRc';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -141,12 +141,13 @@ check('numbers arg rejects junk', !skinArgOk('numbers', [1, NaN]) && !skinArgOk(
 check('number arg rejects Infinity', skinArgOk('number', 1) && !skinArgOk('number', Infinity) && !skinArgOk('number', '1'));
 
 // ---- K-Jofol .rc ----
-const rc = parseRc(['# comment', 'About1 Hello', 'about2 world', 'BackgroundImage Skin\\Main.BMP', 'PlayButton 10 20 40 35 BUTTON1 #Play now# play2.bmp', 'AnalyzerColor 1 2 3', 'playbutton 0 0 1 1'].join('\r\n'));
-const play = rc.get('playbutton');
-check('rc: button rect, tooltip and pressed image', !!play && play.nums.join() === '10,20,40,35' && play.tip === 'Play now' && play.files.join() === 'play2.bmp');
-check('rc: first occurrence wins, keys are case-insensitive', play?.nums[0] === 10);
-check('rc: image paths are lower-case base names', rc.get('backgroundimage')?.files[0] === 'main.bmp');
-check('rc: about lines are joined, comments skipped', rc.get('about')?.rest === 'Hello\nworld' && !rc.has('#'));
+const rc = parseRc(['# comment', 'About', 'About Made by Someone.', 'BackgroundImage Main.BMP', 'playbutton 0 0 1 1', 'PlayButton  10 20 40	35 Play BMP2', 'CloseButton 1 1 9 9 Close DARKEN', 'StopButton 5 5 5 9 Stop'].join('\r\n'));
+const play = rc.lines.get('playbutton')!;
+check('rc: a repeated key replaces the earlier one', rcRect(play)?.join() === '10,20,30,15');
+check('rc: pressed image BMPn / DARKEN / none', rcPressed(play) === 2 && rcPressed(rc.lines.get('closebutton')!) === 'darken' && rcPressed(rc.lines.get('stopbutton')!) === undefined);
+check('rc: args are lower-cased words', play.args[4] === 'play' && rc.lines.get('backgroundimage')?.args[0] === 'main.bmp');
+check('rc: empty rects are rejected', rcRect(rc.lines.get('stopbutton')) === undefined);
+check('rc: about lines joined, comments skipped', rc.about === 'Made by Someone.' && rc.lines.size === 4);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

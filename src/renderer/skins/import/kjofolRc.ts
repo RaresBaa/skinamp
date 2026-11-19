@@ -1,48 +1,59 @@
 // Parser for K-Jöfol .rc files (see kjofol.ts). Kept apart so tests can load it without
 // the bundled skin runtime.
+//
+// The format, as K-Jöfol and Noatun's K-Jöfol loader read it: one `Key arg arg…` per line,
+// case-insensitive, `#` starts a comment line, and a repeated key replaces the earlier one
+// (except `About`, whose lines are joined). Controls are `XxxButton x1 y1 x2 y2 Tooltip BMPn`
+// where BMPn picks BackgroundImagePressedN for the pressed look (DARKEN: a brightened copy).
 
 export interface RcLine {
   key: string;
-  /** Every numeric token, in order. */
-  nums: number[];
-  /** Image file names (lower case), in order. */
-  files: string[];
-  /** Text between # marks, if any. */
-  tip?: string;
-  /** Everything after the key. */
-  rest: string;
+  /** The words after the key, lower-cased. */
+  args: string[];
 }
 
-/** Parses an .rc file into lower-cased key → line (the first occurrence wins). */
-export function parseRc(src: string): Map<string, RcLine> {
-  const out = new Map<string, RcLine>();
+export interface Rc {
+  lines: Map<string, RcLine>;
+  about: string;
+}
+
+export function parseRc(src: string): Rc {
+  const lines = new Map<string, RcLine>();
+  const about: string[] = [];
   for (const raw of src.split(/\r?\n/)) {
-    const line = raw.replace(/^﻿/, '').trim();
-    if (!line || line.startsWith('#') || line.startsWith(';') || line.startsWith('//')) continue;
-    const m = /^(\S+)\s*(.*)$/.exec(line);
-    if (!m) continue;
-    const key = m[1].toLowerCase();
-    const rest = m[2];
-    const tip = /#([^#]*)#?/.exec(rest)?.[1]?.trim();
-    const plain = rest.replace(/#[^#]*#?/g, ' ');
-    const tokens = plain.split(/\s+/).filter(Boolean);
-    const entry: RcLine = {
-      key,
-      nums: tokens.filter((t) => /^-?\d+$/.test(t)).map(Number),
-      files: tokens.filter((t) => /\.(bmp|png|jpe?g|gif)$/i.test(t)).map((t) => baseName(t)),
-      tip: tip || undefined,
-      rest,
-    };
-    if (/^about\d*$/.test(key)) {
-      // About lines repeat: keep them all.
-      const prev = out.get('about');
-      if (prev) prev.rest += `\n${rest}`;
-      else out.set('about', { ...entry, key: 'about' });
+    const line = raw.replace(/^﻿/, '').replace(/\s+/g, ' ').trim();
+    if (!line || line.startsWith('#')) continue;
+    const words = line.split(' ');
+    const key = words[0].toLowerCase();
+    if (key === 'about') {
+      about.push(line.slice(6));
       continue;
     }
-    if (!out.has(key)) out.set(key, entry);
+    lines.set(key, { key, args: words.slice(1).map((w) => w.toLowerCase()) });
   }
-  return out;
+  return { lines, about: about.join('\n').trim() };
+}
+
+/** A control's rectangle (x, y, width, height) from its first four arguments. */
+export function rcRect(l: RcLine | undefined): [number, number, number, number] | undefined {
+  if (!l || l.args.length < 4) return undefined;
+  const [x1, y1, x2, y2] = l.args.slice(0, 4).map(Number);
+  if (![x1, y1, x2, y2].every(Number.isFinite)) return undefined;
+  const x = Math.min(x1, x2);
+  const y = Math.min(y1, y2);
+  const w = Math.abs(x2 - x1);
+  const h = Math.abs(y2 - y1);
+  return w > 0 && h > 0 ? [x, y, w, h] : undefined;
+}
+
+/** How a button looks pressed: BackgroundImagePressed<n>, a brightened background, or nothing. */
+export function rcPressed(l: RcLine): number | 'darken' | undefined {
+  for (const a of l.args.slice(4)) {
+    const m = /^bmp(\d+)$/.exec(a);
+    if (m) return Number(m[1]);
+    if (a === 'darken') return 'darken';
+  }
+  return undefined;
 }
 
 export const baseName = (p: string) => p.toLowerCase().replace(/^["']|["']$/g, '').split(/[\\/]/).pop()!;

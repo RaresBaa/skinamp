@@ -195,21 +195,26 @@ playlist is not shown. Classic skins contain no code, so importing runs nothing 
 ## Imported K-Jöfol skins (`html` engine)
 
 A K-Jöfol skin (`.kjofol`, or a `.zip`) is a set of bitmaps plus an `.rc` text file of
-`Key value…` lines. The importer picks the `.rc` with a `BackgroundImage` that is not another
-`.rc`'s `DockModeRCFile` / `WinshadeModeRCFile`, and writes a normal native skin:
+`Key arg arg…` lines: case-insensitive, `#` comment lines, a repeated key replaces the earlier
+one. The importer reads the `.rc` with a `BackgroundImage` (dock and window-shade modes live in
+`.dck` / `.wsh` files) and writes a normal native skin. Behaviour follows K-Jöfol as
+re-implemented by Noatun's K-Jöfol loader.
 
 | In the skin | In the `.skinamp` |
 |---|---|
 | `BackgroundImage` | `html/img/*-background.png`; pure magenta becomes transparent, which shapes the window. Also `preview.png` |
-| `…Button x1 y1 x2 y2 … #tooltip# pressed.bmp` | a button; its pressed image is cropped to the button (or used whole if it is already that size) |
-| `SeekRegion` + `SeekImage` | seek bar, revealing the image up to the position |
-| `VolumeControlButton` + `VolumeControlImage` (`…Nb`, `…XSize`, `…Position`) | volume: a strip of knob frames, or a bar like the seek bar |
-| `TimeWindow` + `TimeFontImage` / `TimeFontSize` / `TimeFontSpacing` | elapsed time (click: remaining) in the bitmap digits `0123456789:-` |
-| `FilenameWindow` + `FontImage` | scrolling title in a system font, coloured like the skin's font bitmap |
+| `XxxButton x1 y1 x2 y2 Tooltip BMPn` | a button; its pressed look is cropped from `BackgroundImagePressedN` (`DARKEN`: a brightened background) |
+| `SeekRegion` + `SeekImage` | seek bar. `SeekImage` is a *value map*: each grey pixel's level (0–255) is the position it stands for. Pixels below the play position show `BackgroundImagePressed1`; clicking a grey pixel seeks there |
+| `VolumeControlButton` + `VolumeControlImage`, `…ImageXSize`, `…ImageNb`, `…ImagePosition` | volume knob: a strip of frames drawn at the control's corner; `…ImagePosition` is the value map for clicks and drags. `VolumeControlType BAR`: the image slides along the control instead |
+| `EqualizerWindow x1 y1 x2 y2 tip bands spacing` + `EqualizerBmp width frames file` | equalizer sliders, one frame per gain step, mapped onto the player's 10 bands |
+| `FontImage`, `TimeFontImage`, `VolumeFontImage` (+ `…Size`, `…Spacing`, `…Transparent`) | bitmap fonts: text rows `abcdefghijklmnopqrstuvwxyz"@`, `0123456789;_:()-'!_+\/[]*&%.=$#`, `åöä?*,`; time `0123456789: `; volume `0123456789% `. Transparent fonts lose their bottom-right pixel's colour |
+| `FilenameWindow`, `MP3TimeWindow`, `VolumeText` | title and length (scrolling when long), elapsed time (click: remaining), volume % |
 | `AnalyzerWindow` + `AnalyzerColor` | spectrum analyzer |
-| `About…` lines | the manifest description; the About button shows it |
+| `About` lines | the manifest description (and author, if it says "by …"); the About button shows it |
 | — | `html/config.js` (`window.KJ`), `html/kjofol.js` (`src/skin-runtimes/kjofol.ts`), `html/index.html`, `html/style.css` |
 
-Buttons map to play, pause, stop, next/previous song, open file, repeat, shuffle, mute,
-volume up/down, minimize, close and about. Other buttons (equalizer, playlist, dock mode…)
-are kept and say "not supported" when clicked; the import notes list them.
+Buttons: play, pause, stop, next/previous song, forward/rewind (5 s), open file, repeat,
+shuffle, equalizer on/off/reset, preferences (the player menu), minimize, close and about.
+Pause, repeat and the EQ on/off buttons stay lit while on. Other buttons (playlist, dock mode,
+equalizer window…) are kept and say "not supported yet" when clicked; the import notes list
+them, along with the dock / window-shade modes, pitch and the kbps / kHz displays.
