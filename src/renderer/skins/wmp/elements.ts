@@ -1474,10 +1474,14 @@ export class VideoElement extends WElement {
   private _bg = 'black';
   maintainAspectRatio = true;
   shrinkToFit = true;
-  stretchToFit = false;
+  // WMP defaults this to false (small videos stay at their native size). We default to
+  // filling the area, which is what people expect today; skins that say false get WMP's look.
+  stretchToFit = true;
+  /** Percent of the native size. Applied only when the video isn't shrunk or stretched to fit. */
   zoom = 100;
   windowless = false;
-  fullScreen = false;
+  get fullScreen(): boolean { return this.ctx.core.fullscreen; }
+  set fullScreen(v: unknown) { this.ctx.core.requestFullscreen(v === true || v === 'true' || v === 1); }
 
   // Skins often have several VIDEO elements (a hidden one in the main view that only
   // fires onvideostart, a real one in a video window), so each one mirrors the single
@@ -1489,6 +1493,8 @@ export class VideoElement extends WElement {
     super(ctx, node, parentEl);
     this.dom.classList.add('wmp-solid');
     this.dom.style.backgroundColor = cssColor(this._bg);
+    // As in WMP: double-clicking the picture goes fullscreen.
+    this.dom.addEventListener('dblclick', () => this.ctx.core.requestFullscreen(true));
   }
   protected override createDom(): HTMLElement {
     const d = this.ctx.doc.createElement('div');
@@ -1518,15 +1524,26 @@ export class VideoElement extends WElement {
       this.canvas.style.height = `${h}px`;
     }
     const g = this.canvas.getContext('2d')!;
-    let dw = w;
-    let dh = h;
-    if (this.maintainAspectRatio) {
-      const s = Math.min(w / m.videoWidth, h / m.videoHeight);
-      dw = m.videoWidth * s;
-      dh = m.videoHeight * s;
+    const vw = m.videoWidth;
+    const vh = m.videoHeight;
+    const z = num(this.zoom) > 0 ? num(this.zoom) / 100 : 1;
+    const tooBig = vw * z > w || vh * z > h;
+    const fits = (tooBig && bool(this.shrinkToFit)) || (!tooBig && bool(this.stretchToFit));
+    let dw = vw * z;
+    let dh = vh * z;
+    if (fits && !bool(this.maintainAspectRatio)) {
+      dw = w;
+      dh = h;
+    } else if (fits) {
+      const s = Math.min(w / vw, h / vh);
+      dw = vw * s;
+      dh = vh * s;
     }
     g.clearRect(0, 0, w, h);
     g.drawImage(m, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    // The picture is copied, so the <video>'s own subtitle rendering isn't: draw them here.
+    const sub = this.ctx.core.subtitleText;
+    if (sub) drawSubtitle(g, sub, w, h);
   };
   override destroy(): void {
     this.ctx.win.cancelAnimationFrame(this.raf);
@@ -2023,4 +2040,23 @@ export class BarsElement extends EffectsElement {
   get levelColor(): string { return this.foregroundColor; }
   set levelColor(v: unknown) { this.foregroundColor = v; }
   peakColor = '';
+}
+
+function drawSubtitle(g: CanvasRenderingContext2D, text: string, w: number, h: number): void {
+  const size = Math.max(11, Math.round(h * 0.055));
+  g.save();
+  g.font = `600 ${size}px 'Segoe UI', system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'bottom';
+  const lines = text.split('\n');
+  let y = h - size * 0.6;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const tw = g.measureText(lines[i]).width;
+    g.fillStyle = 'rgba(0,0,0,0.6)';
+    g.fillRect(w / 2 - tw / 2 - 4, y - size * 1.2, tw + 8, size * 1.25);
+    g.fillStyle = '#fff';
+    g.fillText(lines[i], w / 2, y);
+    y -= size * 1.25;
+  }
+  g.restore();
 }

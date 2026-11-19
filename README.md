@@ -26,6 +26,10 @@ npm start                # build + launch
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
 - Space = play/pause. Mouse wheel over the default skin = volume.
+- **Video:** in the default skin, a video panel slides out beside the disc. Double-click it (or use its ⛶ button) for fullscreen, where Esc or a double-click exits, Space pauses, ←/→ seek, ↑/↓ change the volume, C cycles subtitles and A cycles audio tracks. Native skins show video in a `data-video` region, and WMP skins in their `VIDEO` elements.
+- **Subtitles:** `movie.srt`, `movie.en.srt` and the like (`.srt`, `.vtt`, `.ass`/`.ssa`) next to a video load automatically. Drop a subtitle file on the window, or use right-click → **Subtitles → Load subtitle file…**. Text subtitles embedded in MKV/MP4 are listed too. ASS styling is not rendered; its text, italics and top/bottom placement are.
+- **Audio tracks:** right-click → **Audio track** when a file has more than one.
+- **Formats:** Chromium plays MP3, AAC/M4A, FLAC, Ogg/Opus, WAV, WebM, MP4/MOV and most MKV itself. Everything else (AVI, WMV/WMA, FLV, MPEG/TS/VOB, APE, AC3/DTS audio, …) plays through the bundled ffmpeg ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static)). It remuxes when the codecs are playable and transcodes (H.264 / AAC, or FLAC for audio-only files) when they aren't. Set `SKINAMP_FFMPEG` to use another ffmpeg binary.
 - `electron . --skin=path/to/skin.skinamp song.mp3` loads a skin and files from the command line.
 
 ## Development
@@ -36,6 +40,8 @@ npm start                # build + launch
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
+| `npm run test-video` | Record `samples/test-video.webm` (6 s, 640×360, with a tone) using Electron's MediaRecorder. Like other MediaRecorder files it stores no duration, which the player works out itself. |
+| `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
 | `npm run corpus -- <folder>` | Static compatibility scan of a folder of `.wmz` files. It reports elements, attributes, `res://` references and script syntax errors, and never runs skin code. |
 | `SKINAMP_LOG=1 electron .` | Print renderer logs in the terminal, including click-through decisions |
 | `npm run pack-skin -- <folder> <out.skinamp>` | Validate a skin folder and pack it (`npm run pack-samples` builds Aurora) |
@@ -47,11 +53,15 @@ npm start                # build + launch
 
 ```
 src/main/        Electron main: frameless transparent windows, IPC, media:// and skin:// protocols, skin library
+  ffmpeg.ts      Probing, streaming remux/transcode for unplayable formats, embedded subtitle extraction
+  subtitles.ts   Sidecar subtitle discovery and decoding
 src/preload/     The only bridge to the renderer (window.api). It also handles file drops.
 src/shared/      .skinamp manifest + package read/write, the player↔skin message types
 src/skin-sdk/    window.skinamp, injected into native skins
 src/renderer/
   core/player.ts        Playback core: playlist, <video> engine, 10-band EQ, analyser. Skins only talk to this.
+  core/videoFullscreen.ts  Fullscreen video overlay, shared by every skin engine
+  core/subtitles.ts     SRT / VTT / ASS parsing into cues
   shell/windowShell.ts  Window dragging, plus click-through on transparent pixels.
   skins/html/           Host for native skins (sandboxed iframe + SDK protocol)
   skins/import/wmz.ts   .wmz → .skinamp importer (never runs skin code)
@@ -70,7 +80,8 @@ src/renderer/
 Skins are untrusted code. The renderer runs sandboxed, with context isolation and a
 CSP that blocks all network access. `window.api` exposes only harmless operations:
 dialogs, window moves, the context menu. Local media is served through `media://`
-only for files the user picked or dropped. Skin JScript runs in a scope that hides
+only for files the user picked or dropped. ffmpeg only ever opens those same files, and only
+subtitle files next to them are read. Skin JScript runs in a scope that hides
 browser globals, but **that scope is not a security boundary**. The limits come from
 the sandbox and the small API.
 
@@ -102,7 +113,8 @@ with `npm run corpus`: all 22 parse, and all their scripts compile.
 - `POPUP` menus, `LISTBOX`, `EDITBOX`, `STATUSTEXT`, `TRACKNAMETEXT`, and `NETWORK` / `CURRENTPLAYLIST` / `CURRENTMEDIA` change events
 - `WMPImage_AlbumArtSmall` / `Large`: the current track's cover art
 - WMP's colour-keyed rendering: a pixel in a view's clipping colour is transparent whichever image drew it
-- `VIDEO` / `WMPVIDEO`, including `onvideostart`
+- `VIDEO` / `WMPVIDEO`, including `onvideostart`, `zoom`, `shrinkToFit` / `stretchToFit` / `maintainAspectRatio`, and `fullScreen` (also `player.fullScreen` and double-click). Subtitles are drawn onto the picture.
+- Audio tracks through `controls.audioLanguageCount` / `getAudioLanguageDescription` / `currentAudioLanguageIndex`, and subtitles through `player.closedCaption` (`SAMILangCount`, `getSAMILangName`, `SAMILang`)
 - `PLAYLIST` / `ITEMSPLAYLIST`
 
 **Not yet:**
@@ -122,12 +134,13 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
 4. ✅ Multi-window views, property-change handlers, resizable views, a static scan of real skins
 5. ✅ Tested against 174 real skins. Added a real 10-band equalizer, `POPUP`/`LISTBOX`/`EDITBOX`, and album art (`WMPImage_AlbumArt*`).
 6. ✅ The `.skinamp` format: native HTML skins with an SDK, a `.wmz` importer, and a skin library
-7. **Video, in the player and in skins**
-   - The default skin shows a video window when a video track starts, with fullscreen and auto-hiding controls.
-   - Native `.skinamp` skins mark a `data-video` region. The host places the real `<video>` at that rectangle, so frames are never copied. The SDK adds `videostart` and `videosize` events and `fullscreen` and `aspect` commands.
-   - WMP `VIDEO` already works. Wire up `fullScreen`, zoom and aspect.
-   - Subtitles: `.vtt` and `.srt`, later `.ass` via libass-wasm. Audio and subtitle track selection.
-   - Formats Chromium can't play (AVI, WMV, MPEG-2, AC3/DTS) fall back to a bundled ffmpeg that remuxes or transcodes to fragmented MP4 through `media://`.
+7. ✅ **Video, in the player and in skins**
+   - ✅ The default skin shows a video panel when a video track starts. Fullscreen has auto-hiding controls.
+   - ✅ Native `.skinamp` skins mark a `data-video` region. The host places the real `<video>` under that rectangle, so frames are never copied. The SDK adds the `videostart`, `videosize`, `videoend` and `fullscreen` events, and `video.setFullscreen` and `video.setFit`.
+   - ✅ WMP `VIDEO`: `fullScreen`, `zoom` and the fit/aspect attributes
+   - ✅ Subtitles: `.srt`, `.vtt`, `.ass`/`.ssa` (text only), sidecar, dropped or embedded. Audio and subtitle track selection.
+   - ✅ Formats Chromium can't play (AVI, WMV, MPEG-2, AC3/DTS…) fall back to a bundled ffmpeg that remuxes or transcodes to fragmented MP4 through `media://stream/`. Seeking restarts the stream at the nearest keyframe, or re-encodes when keyframes are far apart.
+   - Later: full ASS rendering (libass-wasm), bitmap subtitles (PGS/VobSub), hardware-accelerated transcoding.
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
    - **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference.
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.

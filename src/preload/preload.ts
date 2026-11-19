@@ -1,8 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { ContextAction, PlayerApi, SkinFile, Track } from '../shared/api';
+import type { ContextAction, PlayerApi, SkinFile, SubtitleFile, Track } from '../shared/api';
 
 const trackListeners: ((t: Track[]) => void)[] = [];
 const skinListeners: ((s: SkinFile) => void)[] = [];
+const subtitleListeners: ((s: SubtitleFile[]) => void)[] = [];
+const isSubtitle = (p: string) => /\.(srt|vtt|ass|ssa)$/i.test(p);
 
 // Drops are handled here, in the isolated preload world, so page scripts
 // (including untrusted skin scripts) never get a "register this path" API.
@@ -20,7 +22,12 @@ window.addEventListener('drop', async (e) => {
     const skin = (await ipcRenderer.invoke('skin:dropped', skinPath)) as SkinFile | null;
     if (skin) skinListeners.forEach((cb) => cb(skin));
   }
-  const media = paths.filter((p) => !isSkin(p));
+  const subs = paths.filter(isSubtitle);
+  if (subs.length) {
+    const files = (await ipcRenderer.invoke('subs:dropped', subs)) as SubtitleFile[];
+    if (files.length) subtitleListeners.forEach((cb) => cb(files));
+  }
+  const media = paths.filter((p) => !isSkin(p) && !isSubtitle(p));
   if (media.length) {
     const tracks = (await ipcRenderer.invoke('media:dropped', media)) as Track[];
     if (tracks.length) trackListeners.forEach((cb) => cb(tracks));
@@ -52,6 +59,20 @@ const api: PlayerApi = {
     ipcRenderer.on('menu:action', (_e, action: ContextAction) => cb(action));
   },
   showContextMenu: (target) => ipcRenderer.send('menu:show', target),
+  media: {
+    details: (url) => ipcRenderer.invoke('media:details', url),
+    streamUrl: (url, start, audio, exact) =>
+      `${url.replace(/^media:\/\/track\//, 'media://stream/')}?t=${Math.max(0, start).toFixed(3)}&a=${audio | 0}${exact ? '&x=1' : ''}&n=${Date.now()}`,
+    streamStart: (url, t) => ipcRenderer.invoke('media:stream-start', url, t),
+    sidecarSubtitle: (url, id) => ipcRenderer.invoke('subs:sidecar', url, id),
+    embeddedSubtitle: (url, index) => ipcRenderer.invoke('subs:embedded', url, index),
+    pickSubtitle: () => ipcRenderer.invoke('subs:pick'),
+    onSubtitlesDropped: (cb) => void subtitleListeners.push(cb),
+    setMenuInfo: (info) => ipcRenderer.send('menu:media-info', info),
+    onTrackChosen: (cb) => {
+      ipcRenderer.on('menu:track', (_e, kind: 'audio' | 'subtitle', index: number) => cb(kind, index));
+    },
+  },
   window: {
     setSize: (w, h, target) => ipcRenderer.send('win:set-size', w, h, target),
     getPosition: (target) => ipcRenderer.invoke('win:get-position', target),
@@ -61,6 +82,7 @@ const api: PlayerApi = {
     minimize: (target) => ipcRenderer.send('win:minimize', target),
     close: (target) => ipcRenderer.send('win:close', target),
     show: (target) => ipcRenderer.send('win:show', target),
+    setFullscreen: (on) => ipcRenderer.send('win:fullscreen', on),
   },
   devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
   captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),

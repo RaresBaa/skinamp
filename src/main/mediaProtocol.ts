@@ -1,4 +1,5 @@
-// Serves local media to the renderer through `media://track/<id>`.
+// Serves local media to the renderer through `media://track/<id>`, and, for formats Chromium
+// can't play, a live ffmpeg remux/transcode through `media://stream/<id>?t=<start>&a=<audio>`.
 // Only files the user explicitly opened or dropped are registered, so skin
 // scripts running in the renderer cannot read arbitrary files.
 import { protocol } from 'electron';
@@ -6,12 +7,23 @@ import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
+import { openStream, probe } from './ffmpeg';
 
 export const MEDIA_SCHEME = 'media';
 
-export const MEDIA_EXTENSIONS = [
+/** Formats Chromium plays itself. */
+export const NATIVE_EXTENSIONS = [
   'mp3', 'flac', 'ogg', 'oga', 'opus', 'wav', 'm4a', 'aac', 'weba', 'webm', 'mp4', 'm4v', 'mkv', 'mov',
 ];
+
+/** Formats that play through ffmpeg (see ffmpeg.ts). */
+export const FFMPEG_EXTENSIONS = [
+  'avi', 'wmv', 'asf', 'flv', 'f4v', 'mpg', 'mpeg', 'm2v', 'vob', 'ts', 'm2ts', 'mts', '3gp', '3g2', 'ogv',
+  'divx', 'xvid', 'rm', 'rmvb', 'mxf', 'wtv', 'dv',
+  'wma', 'ape', 'wv', 'mka', 'ac3', 'eac3', 'dts', 'mpc', 'tta', 'aif', 'aiff', 'aifc', 'amr', 'au', 'caf', 'dsf', 'mp2', 'spx', 'alac',
+];
+
+export const MEDIA_EXTENSIONS = [...NATIVE_EXTENSIONS, ...FFMPEG_EXTENSIONS];
 
 const MIME: Record<string, string> = {
   mp3: 'audio/mpeg', flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
@@ -37,15 +49,31 @@ export function registerMedia(path: string): string {
   return `${MEDIA_SCHEME}://track/${id}`;
 }
 
+/** The file behind a media://track/… URL, if it was registered. */
+export function pathForUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  const m = /^media:\/\/(?:track|stream)\/([\w-]+)/.exec(url);
+  return m ? registered.get(m[1]) : undefined;
+}
+
 /** Privileges for the media scheme (registered together with the others in main.ts). */
 export function mediaScheme(): Electron.CustomScheme {
   return { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } };
 }
 
 export function handleMediaProtocol(): void {
-  protocol.handle(MEDIA_SCHEME, (request) => {
+  protocol.handle(MEDIA_SCHEME, async (request) => {
     const url = new URL(request.url);
     const id = url.pathname.replace(/^\//, '');
+    if (url.hostname === 'stream') {
+      const path = registered.get(id);
+      if (!path) return new Response('not found', { status: 404 });
+      const info = await probe(path);
+      if (!info) return new Response('cannot read this file', { status: 415 });
+      const start = Number(url.searchParams.get('t')) || 0;
+      const audio = Number(url.searchParams.get('a')) || 0;
+      return openStream(path, info, { start: Math.max(0, start), audio: Math.max(0, Math.floor(audio)), exact: url.searchParams.has('x') });
+    }
     const path = url.hostname === 'track' ? registered.get(id) : undefined;
     if (!path) return new Response('not found', { status: 404 });
 

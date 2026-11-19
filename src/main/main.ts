@@ -2,9 +2,11 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, s
 import { readdirSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { ContextAction, SkinFile } from '../shared/api';
+import type { ContextAction, MediaMenuInfo, SkinFile, SubtitleFile, TrackDetails } from '../shared/api';
 import { SKIN_EXTENSION } from '../shared/skinFormat';
-import { handleMediaProtocol, MEDIA_EXTENSIONS, mediaScheme } from './mediaProtocol';
+import { extractSubtitle, ffmpegPath, probe, stopStream, streamStart } from './ffmpeg';
+import { handleMediaProtocol, MEDIA_EXTENSIONS, mediaScheme, pathForUrl } from './mediaProtocol';
+import { describeSidecar, findSidecars, isSubtitlePath, languageName, readSubtitle, SUBTITLE_EXTENSIONS } from './subtitles';
 import { handleSkinProtocol, mountSkin, registerSkinScheme, unmountSkin } from './skinProtocol';
 import { loadSettings, saveSettings } from './settings';
 import { tracksFromPaths } from './tracks';
@@ -18,6 +20,8 @@ const cliMedia = process.argv.slice(1).filter((a) => !a.startsWith('-') && MEDIA
 
 // Must happen before 'ready', in a single call.
 protocol.registerSchemesAsPrivileged([mediaScheme(), registerSkinScheme()]);
+// HTMLMediaElement.audioTracks, for switching between a file's audio tracks without ffmpeg.
+app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 
 let win: BrowserWindow | null = null;
 
@@ -105,7 +109,7 @@ function createWindow(): void {
   }
 
   win.on('moved', () => {
-    if (win) saveSettings({ windowPosition: win.getPosition() as [number, number] });
+    if (win && !isFullscreenSized(win)) saveSettings({ windowPosition: win.getPosition() as [number, number] });
   });
 
   if (screenshotPath || process.env.SKINAMP_LOG === '1') {
@@ -155,6 +159,12 @@ function createWindow(): void {
   });
 
   win.loadFile(join(__dirname, '../renderer/index.html'));
+}
+
+function isFullscreenSized(bw: BrowserWindow): boolean {
+  const b = bw.getBounds();
+  const d = screen.getDisplayMatching(b).bounds;
+  return b.x === d.x && b.y === d.y && b.width === d.width && b.height === d.height;
 }
 
 /**
@@ -207,6 +217,8 @@ function targetWindow(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, ta
   return child && !child.isDestroyed() && own === win ? child : null;
 }
 
+let mediaMenu: MediaMenuInfo = { audio: [], audioIndex: 0, subtitles: [], subtitleIndex: -1, hasTrack: false };
+
 function registerIpc(): void {
   ipcMain.handle('media:open', async (e) => {
     const parent = sender(e);
@@ -217,6 +229,58 @@ function registerIpc(): void {
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
     return res.canceled ? [] : tracksFromPaths(res.filePaths);
+  });
+
+  // ── Track details, subtitles ──
+  ipcMain.handle('media:details', async (_e, url: unknown): Promise<TrackDetails> => {
+    const path = pathForUrl(url);
+    if (!path) return { info: null, ffmpeg: !!ffmpegPath(), sidecars: [] };
+    const info = await probe(path);
+    const sidecars = findSidecars(path).map((p, id) => ({ id, ...describeSidecar(path, p) }));
+    if (info) {
+      for (const s of info.streams) if (s.lang && !s.title) s.title = languageName(s.lang);
+    }
+    return { info, ffmpeg: !!ffmpegPath(), sidecars };
+  });
+  ipcMain.handle('media:stream-start', async (_e, url: unknown, t: unknown) => {
+    const path = pathForUrl(url);
+    const info = path ? await probe(path) : null;
+    if (!path || !info || typeof t !== 'number' || !Number.isFinite(t)) return 0;
+    return streamStart(path, info, t);
+  });
+  ipcMain.handle('subs:sidecar', async (_e, url: unknown, id: unknown) => {
+    const path = pathForUrl(url);
+    if (!path || typeof id !== 'number') return null;
+    const sub = findSidecars(path)[id];
+    return sub ? readSubtitle(sub, path) : null;
+  });
+  ipcMain.handle('subs:embedded', async (_e, url: unknown, index: unknown) => {
+    const path = pathForUrl(url);
+    if (!path || typeof index !== 'number') return null;
+    return extractSubtitle(path, index);
+  });
+  ipcMain.handle('subs:pick', async (e) => {
+    const parent = sender(e);
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Load subtitles',
+      properties: ['openFile'],
+      filters: [{ name: 'Subtitles', extensions: SUBTITLE_EXTENSIONS }],
+    };
+    const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+    return res.canceled || !res.filePaths[0] ? null : readSubtitle(res.filePaths[0], null);
+  });
+  ipcMain.handle('subs:dropped', async (_e, paths: unknown) => {
+    if (!Array.isArray(paths)) return [];
+    const out: SubtitleFile[] = [];
+    for (const p of paths) {
+      if (typeof p !== 'string' || !isSubtitlePath(p)) continue;
+      const s = await readSubtitle(p, null);
+      if (s) out.push(s);
+    }
+    return out;
+  });
+  ipcMain.on('menu:media-info', (e, info: unknown) => {
+    if (sender(e) === win && info && typeof info === 'object') mediaMenu = info as MediaMenuInfo;
   });
 
   ipcMain.handle('media:dropped', async (_e, paths: unknown) => {
@@ -329,6 +393,23 @@ function registerIpc(): void {
     else stopPointerProbe(bw);
   });
 
+  // Fullscreen video. Native fullscreen is unreliable for frameless transparent windows,
+  // so the main window is simply resized to cover its display, then put back.
+  let restoreBounds: Electron.Rectangle | null = null;
+  ipcMain.on('win:fullscreen', (e, on: unknown) => {
+    const bw = sender(e);
+    if (!bw || bw !== win) return;
+    if (on === true && !restoreBounds) {
+      restoreBounds = bw.getBounds();
+      const d = screen.getDisplayMatching(restoreBounds);
+      bw.setBounds(d.bounds);
+      bw.focus();
+    } else if (on !== true && restoreBounds) {
+      bw.setBounds(restoreBounds);
+      restoreBounds = null;
+    }
+  });
+
   ipcMain.on('win:skip-taskbar', (e, skip: unknown, target: unknown) => {
     targetWindow(e, target)?.setSkipTaskbar(skip === true);
   });
@@ -346,8 +427,25 @@ function registerIpc(): void {
     const owner = sender(e);
     if (!bw || !owner) return;
     const send = (action: ContextAction) => () => owner.webContents.send('menu:action', action);
+    const pick = (kind: 'audio' | 'subtitle', index: number) => () => owner.webContents.send('menu:track', kind, index);
+    const m = mediaMenu;
     Menu.buildFromTemplate([
       { label: 'Open files…', click: send('open-files') },
+      {
+        label: 'Audio track',
+        enabled: m.audio.length > 1,
+        submenu: m.audio.map((label, i) => ({ label, type: 'radio' as const, checked: i === m.audioIndex, click: pick('audio', i) })),
+      },
+      {
+        label: 'Subtitles',
+        enabled: m.hasTrack,
+        submenu: [
+          { label: 'Off', type: 'radio' as const, checked: m.subtitleIndex < 0, click: pick('subtitle', -1) },
+          ...m.subtitles.map((label, i) => ({ label, type: 'radio' as const, checked: i === m.subtitleIndex, click: pick('subtitle', i) })),
+          { type: 'separator' as const },
+          { label: 'Load subtitle file…', click: send('load-subtitles') },
+        ],
+      },
       { type: 'separator' },
       { label: 'Load skin (.skinamp / .wmz)…', click: send('load-skin') },
       {
@@ -415,3 +513,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => stopStream());

@@ -48,6 +48,17 @@ const api: PlayerApi = {
   onPointer: () => {},
   onMenuAction: () => {},
   showContextMenu: () => {},
+  media: {
+    details: async () => ({ info: null, ffmpeg: false, sidecars: [] }),
+    streamUrl: (url) => url,
+    streamStart: async (_url, t) => t,
+    sidecarSubtitle: async () => null,
+    embeddedSubtitle: async () => null,
+    pickSubtitle: async () => null,
+    onSubtitlesDropped: () => {},
+    setMenuInfo: () => {},
+    onTrackChosen: () => {},
+  },
   window: {
     setSize: (w, h) => {
       frame.style.width = `${w}px`;
@@ -61,6 +72,7 @@ const api: PlayerApi = {
     minimize: () => {},
     close: () => {},
     show: () => {},
+    setFullscreen: (on) => document.body.classList.toggle('fullscreen', on),
   },
   devOptions: () => ({ screenshot: false, autoplay: params.has('file') && params.has('track') }),
   captureScreenshot: async () => {},

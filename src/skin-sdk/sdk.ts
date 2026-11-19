@@ -1,7 +1,7 @@
 // The skinamp SDK: injected into every native ("html" engine) skin as window.skinamp.
 // Skins run in a sandboxed iframe on their own origin; this is their only link to the
 // player, via postMessage. See SKIN_FORMAT.md for the documented API.
-import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
+import type { PlayerSnapshot, VideoFit } from '../shared/skinProtocolTypes';
 
 type Listener = (state: PlayerSnapshot) => void;
 type SpectrumListener = (bands: number[]) => void;
@@ -41,6 +41,15 @@ window.addEventListener('message', (e) => {
     if (!prev || prev.playlist.length !== state.playlist.length || prev.index !== state.index) emit('playlist', state);
     if (!prev || prev.shuffle !== state.shuffle || prev.repeat !== state.repeat) emit('mode', state);
     if (!prev || prev.eq.enabled !== state.eq.enabled || prev.eq.gains.join() !== state.eq.gains.join()) emit('eq', state);
+    const v = state.video;
+    const pv = prev?.video;
+    if (v && (!pv || prev?.track?.url !== state.track?.url)) emit('videostart', state);
+    if (!prev || v?.width !== pv?.width || v?.height !== pv?.height || prev.videoFit !== state.videoFit) emit('videosize', state);
+    if (pv && !v) emit('videoend', state);
+    if (!prev || prev.fullscreen !== state.fullscreen) emit('fullscreen', state);
+    const tracksKey = (s: PlayerSnapshot) =>
+      JSON.stringify([s.audioTracks, s.audioTrack, s.subtitleTracks, s.subtitleTrack]);
+    if (!prev || tracksKey(prev) !== tracksKey(state)) emit('tracks', state);
   } else if (m.type === 'probe') {
     // The window is click-through and polling the pointer: is it over something painted?
     const p = m as unknown as { x: number; y: number };
@@ -149,6 +158,27 @@ document.addEventListener('contextmenu', (e) => {
   post({ type: 'menu' });
 });
 
+// ── video region: the player draws its <video> under the first visible [data-video] element ──
+// The region must stay transparent (the picture shows through it). Anything the skin
+// paints on top, such as controls, stays visible and clickable.
+let lastRect = '';
+function trackVideoRegion(): void {
+  requestAnimationFrame(trackVideoRegion);
+  const el = document.querySelector<HTMLElement>('[data-video]');
+  let rect: { x: number; y: number; width: number; height: number; radius: number } | null = null;
+  if (el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') {
+    const r = el.getBoundingClientRect();
+    if (r.width >= 2 && r.height >= 2) {
+      rect = { x: r.left, y: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 };
+    }
+  }
+  const key = rect ? [rect.x, rect.y, rect.width, rect.height].map((n) => n.toFixed(1)).join() + rect.radius : '';
+  if (key === lastRect) return;
+  lastRect = key;
+  post({ type: 'video-rect', rect });
+}
+requestAnimationFrame(trackVideoRegion);
+
 const formatTime = (sec: number): string => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
   const s = Math.floor(sec % 60);
@@ -165,7 +195,8 @@ const api = {
   },
   /**
    * Subscribe to player changes: 'state' (anything), 'track', 'playstate', 'time',
-   * 'volume', 'playlist', 'mode', 'eq'. Returns an unsubscribe function.
+   * 'volume', 'playlist', 'mode', 'eq', 'videostart', 'videosize', 'videoend',
+   * 'fullscreen', 'tracks'. Returns an unsubscribe function.
    * If a snapshot already exists, the callback runs once immediately.
    */
   on(event: string, cb: Listener): () => void {
@@ -194,6 +225,17 @@ const api = {
     /** Equalizer band 0–9 (31 Hz … 16 kHz), −14…+14 dB. */
     setEqGain: (band: number, db: number) => cmd('setEqGain', band, db),
     setEqEnabled: (on: boolean) => cmd('setEqEnabled', on),
+  },
+  video: {
+    /** Fullscreen video in the player's own overlay. Esc or a double-click exits. */
+    setFullscreen: (on: boolean) => cmd('setFullscreen', on),
+    toggleFullscreen: () => cmd('setFullscreen', !state?.fullscreen),
+    /** 'contain' (letterbox), 'cover' (crop to fill) or 'fill' (stretch). */
+    setFit: (fit: VideoFit) => cmd('setVideoFit', fit),
+    /** Index into state.audioTracks. */
+    setAudioTrack: (i: number) => cmd('setAudioTrack', i),
+    /** Index into state.subtitleTracks; -1 turns subtitles off. */
+    setSubtitleTrack: (i: number) => cmd('setSubtitleTrack', i),
   },
   window: {
     setSize: (width: number, height: number) => cmd('setSize', width, height),

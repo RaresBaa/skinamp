@@ -108,6 +108,15 @@ export function createPlayerObject(core: PlayerCore) {
       if (idx >= 0) core.load(idx, true);
     },
     get currentMarker() { return 0; },
+    // Audio tracks ("audio languages"); WMP numbers them from 1.
+    get audioLanguageCount() { return core.audioTracks.length; },
+    getAudioLanguageDescription: (i: number) => core.audioTracks[Number(i) - 1]?.label ?? '',
+    getAudioLanguageID: (i: number) => Number(i) || 0,
+    getLanguageName: (id: number) => core.audioTracks[Number(id) - 1]?.label ?? '',
+    get currentAudioLanguageIndex() { return core.audioTracks.length ? core.audioTrack + 1 : 0; },
+    set currentAudioLanguageIndex(v: number) { core.setAudioTrack(Number(v) - 1); },
+    get currentAudioLanguage() { return core.audioTracks.length ? core.audioTrack + 1 : 0; },
+    set currentAudioLanguage(v: number) { core.setAudioTrack(Number(v) - 1); },
     playItem: (m: unknown) => {
       const idx = core.playlist.findIndex((t) => media(t) === m);
       if (idx >= 0) core.load(idx, true);
@@ -207,8 +216,8 @@ export function createPlayerObject(core: PlayerCore) {
     get status() { return statusText(); },
     get URL() { return core.current?.url ?? ''; },
     set URL(_v: string) { /* only files the user opened may be played */ },
-    get fullScreen() { return false; },
-    set fullScreen(_v: boolean) {},
+    get fullScreen() { return core.fullscreen; },
+    set fullScreen(v: unknown) { core.requestFullscreen(v === true || v === 'true' || v === 1); },
     uiMode: 'full',
     enabled: true,
     enableContextMenu: true,
@@ -220,6 +229,22 @@ export function createPlayerObject(core: PlayerCore) {
     playlistCollection: emptyCollection,
     get error() { return com({ errorCount: core.lastError ? 1 : 0, clearErrorQueue: () => (core.lastError = ''), item: () => com({ errorDescription: core.lastError }) }); },
     get network() { return com({ bufferingProgress: 100, downloadProgress: 100, bitRate: 0 }); },
+    // Captions: WMP's SAMI API mapped onto the player's subtitle tracks.
+    get closedCaption() {
+      return com({
+        SAMIFileName: '',
+        get SAMILangCount() { return core.subtitleTracks.length; },
+        getSAMILangName: (i: number) => core.subtitleTracks[Number(i)]?.label ?? '',
+        getSAMILangID: (i: number) => Number(i) || 0,
+        get SAMILang() { return core.subtitleTracks[core.subtitleTrack]?.label ?? ''; },
+        set SAMILang(name: string) {
+          const i = core.subtitleTracks.findIndex((t) => t.label === name || t.lang === name);
+          if (i >= 0) void core.setSubtitleTrack(i);
+        },
+        SAMIStyle: '',
+        captioningId: '',
+      });
+    },
     get dvd() { return com({ isAvailable: () => false, topMenu: () => {}, titleMenu: () => {} }); },
     get cdromCollection() { return com({ count: 0, item: () => null }); },
     close: () => core.stop(),

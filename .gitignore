@@ -6,3 +6,8 @@ screenshot*.png
 samples/*.wmz
 samples/*.skinamp
 samples/*.png
+samples/*.webm
+samples/*.mkv
+samples/*.avi
+samples/*.wma
+samples/*.srt

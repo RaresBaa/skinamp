@@ -1,6 +1,7 @@
 import type { SkinFile } from '../shared/api';
 import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
+import { installVideoFullscreen } from './core/videoFullscreen';
 import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
@@ -11,6 +12,8 @@ import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/ru
 const stage = document.getElementById('stage')!;
 const toastEl = document.getElementById('toast')!;
 const player = new PlayerCore();
+player.backend = window.api.media;
+installVideoFullscreen(player);
 let skin: SkinInstance | null = null;
 let skinKind: 'default' | 'wmp' | 'html' = 'default';
 const dev = window.api.devOptions();
@@ -113,12 +116,35 @@ async function importMany(): Promise<void> {
 async function boot(): Promise<void> {
   initWindowShell();
   setInputDebug(!!dev.logInput);
+  // Debug runs (SKINAMP_LOG=1): reach the core from devtools.
+  if (dev.logInput) (window as unknown as { skinampPlayer: PlayerCore }).skinampPlayer = player;
 
   const last = await window.api.lastSkin();
   // --skin (dev/testing) and library skins don't need re-importing.
   if (!last || !(await useSkin(last, !dev.screenshot || !!dev.importSkin))) useDefaultSkin();
 
   window.api.onTracksAdded((tracks) => player.add(tracks));
+  window.api.media.onSubtitlesDropped((files) => {
+    if (!player.current) return toast('Play a video first, then drop its subtitles');
+    files.forEach((f) => player.addSubtitleFile(f));
+    toast(`Subtitles: ${files[files.length - 1].label}`);
+  });
+  window.api.media.onTrackChosen((kind, i) => {
+    if (kind === 'audio') player.setAudioTrack(i);
+    else void player.setSubtitleTrack(i);
+  });
+  // Keep the context menu's Audio track / Subtitles submenus in step with the player.
+  const syncMenu = () =>
+    window.api.media.setMenuInfo({
+      audio: player.audioTracks.map((t) => t.label),
+      audioIndex: player.audioTrack,
+      subtitles: player.subtitleTracks.map((t) => t.label),
+      subtitleIndex: player.subtitleTrack,
+      hasTrack: !!player.current,
+    });
+  player.on('tracks', syncMenu);
+  player.on('track', syncMenu);
+  player.on('error', () => player.lastError && toast(player.lastError, 5000));
   window.api.onSkinDropped((file) => void useSkin(file));
   window.api.onLibrarySkinChosen(async (path) => {
     const file = await window.api.loadLibrarySkin(path);
@@ -126,6 +152,10 @@ async function boot(): Promise<void> {
   });
   window.api.onMenuAction(async (action) => {
     if (action === 'open-files') player.add(await window.api.openFiles());
+    if (action === 'load-subtitles') {
+      const file = await window.api.media.pickSubtitle();
+      if (file) player.addSubtitleFile(file);
+    }
     if (action === 'load-skin') {
       const file = await window.api.pickSkin();
       if (file) await useSkin(file);

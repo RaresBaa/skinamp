@@ -4,7 +4,7 @@
 // sandboxed iframe on that origin, so it can't reach this page or window.api. It talks
 // to the player only through the SDK's postMessage protocol, validated here.
 import type { SkinManifest } from '../../../shared/skinFormat';
-import { SKIN_COMMANDS, type PlayerSnapshot, type SkinCommand } from '../../../shared/skinProtocolTypes';
+import { SKIN_COMMANDS, VIDEO_FITS, type PlayerSnapshot, type SkinCommand, type VideoFit } from '../../../shared/skinProtocolTypes';
 import type { PlayerCore } from '../../core/player';
 import { getMainShell } from '../../shell/windowShell';
 import type { SkinInstance } from '../skin';
@@ -52,7 +52,42 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       playlist: core.playlist.map((p) => ({ title: p.title, artist: p.artist, duration: p.duration })),
       index: core.index,
       eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)) },
+      video: core.hasVideo ? { width: core.videoWidth, height: core.videoHeight } : null,
+      videoFit: core.videoFit,
+      audioTracks: core.audioTracks,
+      audioTrack: core.audioTrack,
+      subtitleTracks: core.subtitleTracks,
+      subtitleTrack: core.subtitleTrack,
+      fullscreen: core.fullscreen,
     };
+  };
+
+  // ── Video: the real <video> sits under the iframe at the skin's [data-video] rectangle,
+  // so frames are never copied and the skin can draw controls on top of the picture. ──
+  const media = core.media;
+  let videoRect: { x: number; y: number; width: number; height: number; radius: number } | null = null;
+  let placed = false;
+  const unplaceVideo = () => {
+    placed = false;
+    media.classList.remove('under-skin');
+    for (const k of ['left', 'top', 'width', 'height', 'borderRadius'] as const) media.style[k] = '';
+  };
+  const placeVideo = () => {
+    if (core.fullscreen) return; // the fullscreen overlay owns the element meanwhile
+    if (videoRect && core.hasVideo) {
+      const f = frame.getBoundingClientRect();
+      media.classList.add('under-skin');
+      Object.assign(media.style, {
+        left: `${f.left + videoRect.x}px`,
+        top: `${f.top + videoRect.y}px`,
+        width: `${videoRect.width}px`,
+        height: `${videoRect.height}px`,
+        borderRadius: `${videoRect.radius}px`,
+      });
+      placed = true;
+    } else if (placed) {
+      unplaceVideo();
+    }
   };
   let queued = 0;
   const pushState = () => {
@@ -62,7 +97,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       send({ type: 'state', state: snapshot() });
     });
   };
-  const offs = [core.onAny(pushState)];
+  const offs = [core.onAny(pushState), core.on('video', placeVideo), core.on('fullscreen', placeVideo)];
 
   // Spectrum stream while the skin is subscribed.
   let spectrumRaf = 0;
@@ -107,6 +142,12 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       }
       case 'close': return window.api.window.close();
       case 'minimize': return window.api.window.minimize();
+      case 'setFullscreen': return core.requestFullscreen(args[0] as boolean);
+      case 'setAudioTrack': return core.setAudioTrack(Math.floor(args[0] as number));
+      case 'setSubtitleTrack': return void core.setSubtitleTrack(Math.floor(args[0] as number));
+      case 'setVideoFit':
+        if ((VIDEO_FITS as readonly string[]).includes(args[0] as string)) core.videoFit = args[0] as VideoFit;
+        return;
     }
   };
 
@@ -141,6 +182,13 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         drag?.release();
         drag = null;
         break;
+      case 'video-rect': {
+        const r = m.rect as Record<string, unknown> | null;
+        const ok = !!r && ['x', 'y', 'width', 'height', 'radius'].every((k) => typeof r[k] === 'number' && Number.isFinite(r[k]));
+        videoRect = ok ? (r as unknown as typeof videoRect) : null;
+        placeVideo();
+        break;
+      }
       case 'spectrum':
         if (m.on === true && !spectrumRaf) spectrumLoop();
         if (m.on === false) {
@@ -172,6 +220,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       cancelAnimationFrame(queued);
       drag?.release();
       offs.forEach((off) => off());
+      if (core.fullscreen) core.requestFullscreen(false);
+      unplaceVideo();
       window.removeEventListener('message', onMessage);
       frame.remove();
       window.api.unmountHtmlSkin(url);

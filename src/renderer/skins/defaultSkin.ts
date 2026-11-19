@@ -4,6 +4,10 @@ import { elementHitTest, setHitTest, startWindowDrag } from '../shell/windowShel
 import type { SkinInstance } from './skin';
 
 const SIZE = 380;
+/** The video panel slides out to the right of the disc. */
+const PANEL_X = 352;
+const PANEL_H = 228;
+const PANEL_GAP = 14;
 const RING_R = 144;
 const RING_LEN = 2 * Math.PI * RING_R;
 
@@ -14,6 +18,10 @@ const icons = {
   pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M12 3l7 8h-4v6H9v-6H5zM5 19h14v2H5z"/></svg>',
+  fullscreen: '<svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3zM15 3h6v6h-2V5h-4zM3 15h2v4h4v2H3zM19 15h2v6h-6v-2h4z"/></svg>',
+  fit: '<svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7z"/></svg>',
+  cc: '<svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7zm2 2h4v2H8v2h3v2H7zm6 0h4v2h-3v2h3v2h-4z"/></svg>',
+  hide: '<svg viewBox="0 0 24 24"><path d="M6 5l13 14-1.4 1.4L4.6 6.4zM17.6 5L19 6.4 6.4 19 5 17.6z"/></svg>',
   shuffle:
     '<svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8h-2.6l-3 4 3 4H17v-3l4 4-4 4v-3h-3.6l-3.4-4.5L6.6 18H3v-2h2.6l3-4-3-4H3V6h3.6l3.4 4.5L13.4 6H17z"/></svg>',
 };
@@ -54,6 +62,14 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
         <button class="ds-btn" data-a="open" title="Open files">${icons.open}</button>
       </div>
       <div class="ds-vol"></div>
+    </div>
+    <div class="ds-video">
+      <div class="ds-video-bar">
+        <button class="ds-vbtn ds-cc" data-v="cc" title="Subtitles">${icons.cc}</button>
+        <button class="ds-vbtn" data-v="fit" title="Picture: fit / fill / stretch">${icons.fit}</button>
+        <button class="ds-vbtn" data-v="fullscreen" title="Fullscreen (double-click)">${icons.fullscreen}</button>
+        <button class="ds-vbtn" data-v="hide" title="Hide video">${icons.hide}</button>
+      </div>
     </div>`;
   stage.appendChild(root);
 
@@ -69,6 +85,7 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
   const shuffleBtn = $<HTMLButtonElement>('[data-a="shuffle"]');
   const vol = $<HTMLDivElement>('.ds-vol');
   const viz = $<HTMLCanvasElement>('.ds-viz');
+  const video = $<HTMLDivElement>('.ds-video');
 
   setHitTest(elementHitTest(root));
 
@@ -156,7 +173,76 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
     fill.style.strokeDashoffset = String(RING_LEN * (1 - (d ? Math.min(1, p / d) : 0)));
   };
 
+  // ── Video panel: the player's <video> is moved into it while the track has a picture ──
+  let panelOpen = false;
+  let dismissedFor = '';
+  let hideTimer = 0;
+  const panelWidth = () => {
+    const aspect = player.videoWidth / Math.max(1, player.videoHeight);
+    return Math.round(Math.max(PANEL_H, Math.min(PANEL_H * 2.3, PANEL_H * aspect)));
+  };
+  const renderVideo = () => {
+    const want = player.hasVideo && dismissedFor !== player.current?.url;
+    if (want) {
+      clearTimeout(hideTimer);
+      const w = panelWidth();
+      window.api.window.setSize(PANEL_X + w + PANEL_GAP, SIZE);
+      video.style.setProperty('--ds-video-w', `${w}px`);
+      if (!player.fullscreen && player.media.parentNode !== video) video.prepend(player.media);
+      root.classList.add('video');
+      panelOpen = true;
+    } else if (panelOpen) {
+      panelOpen = false;
+      root.classList.remove('video');
+      // Let the panel slide back in before shrinking the window.
+      hideTimer = window.setTimeout(() => {
+        if (player.media.parentNode === video) document.body.appendChild(player.media);
+        window.api.window.setSize(SIZE, SIZE);
+      }, 320);
+    }
+  };
+  video.addEventListener('mousedown', (e) => {
+    if (!(e.target as Element).closest('button')) startWindowDrag(e);
+  });
+  video.addEventListener('dblclick', (e) => {
+    if (!(e.target as Element).closest('button')) player.requestFullscreen(true);
+  });
+  video.querySelectorAll<HTMLButtonElement>('.ds-vbtn').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (b.dataset.v === 'fullscreen') player.requestFullscreen(true);
+      if (b.dataset.v === 'cc') cycleSubtitles();
+      if (b.dataset.v === 'fit') player.videoFit = player.videoFit === 'contain' ? 'cover' : player.videoFit === 'cover' ? 'fill' : 'contain';
+      if (b.dataset.v === 'hide') {
+        dismissedFor = player.current?.url ?? '';
+        renderVideo();
+      }
+    }),
+  );
+
+  const ccBtn = video.querySelector<HTMLButtonElement>('.ds-cc')!;
+  // Off → each subtitle track → off. With none yet, offer to load a file.
+  const cycleSubtitles = async () => {
+    const n = player.subtitleTracks.length;
+    if (!n) {
+      const file = await window.api.media.pickSubtitle();
+      if (file) player.addSubtitleFile(file);
+      return;
+    }
+    void player.setSubtitleTrack(player.subtitleTrack + 1 >= n ? -1 : player.subtitleTrack + 1);
+  };
+  const renderTracks = () => {
+    const cur = player.subtitleTracks[player.subtitleTrack];
+    ccBtn.classList.toggle('on', !!cur);
+    ccBtn.title = player.subtitleTracks.length ? `Subtitles: ${cur?.label ?? 'off'}` : 'Load subtitles…';
+  };
+  renderTracks();
+
   const offs = [
+    player.on('tracks', renderTracks),
+    player.on('video', renderVideo),
+    player.on('track', () => {
+      dismissedFor = '';
+    }),
     player.on('track', renderTrack),
     player.on('state', renderState),
     player.on('time', renderTime),
@@ -165,6 +251,7 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
   renderTrack();
   renderState();
   renderTime();
+  renderVideo();
 
   // Radial spectrum around the disc.
   const ctx = viz.getContext('2d')!;
@@ -204,7 +291,9 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
   return {
     destroy() {
       cancelAnimationFrame(raf);
+      clearTimeout(hideTimer);
       offs.forEach((off) => off());
+      if (player.media.parentNode === video) document.body.appendChild(player.media);
       root.remove();
     },
   };

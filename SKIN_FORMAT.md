@@ -71,6 +71,39 @@ hit-test by its pixel alpha instead.
   from the start. To animate closing, run the animation and then call `skinamp.window.close()`.
 - Right-clicking opens the player menu.
 
+### Video
+
+Mark an element with `data-video` and the player shows the current video under it. Frames
+are never copied: the player's own `<video>` is placed at that element's rectangle, *below* your
+page, and follows it as it moves, resizes or animates. It also takes the element's
+`border-radius`.
+
+- Keep the region **transparent**. The picture shows through it. Anything you paint on top,
+  such as buttons or a title bar, stays visible and clickable.
+- The region counts as solid for click-through, like any other element.
+- Only the first visible `[data-video]` element is used. Hide it (`display: none`) when there is no
+  video. The `videostart` / `videoend` events tell you when.
+- Fullscreen uses the player's own overlay, which has a seek bar, Esc to exit and auto-hiding controls.
+- Subtitles are drawn by the player inside the region, so you get them for free. `state.subtitleTracks`
+  and `state.audioTracks` list what the file has (`{label, lang}`), and the `tracks` event fires when
+  the lists or the selection change.
+
+```js
+skinamp.on('videostart', (s) => { /* s.video = {width, height} */ });
+skinamp.on('videosize', (s) => { /* size or fit changed; s.video is null for audio */ });
+skinamp.on('videoend', (s) => {});
+skinamp.on('fullscreen', (s) => { /* s.fullscreen */ });
+
+skinamp.video.setFullscreen(true); skinamp.video.toggleFullscreen();
+skinamp.video.setFit('contain' /* letterbox */ | 'cover' /* crop */ | 'fill' /* stretch */);
+
+skinamp.on('tracks', (s) => { /* s.audioTracks, s.audioTrack, s.subtitleTracks, s.subtitleTrack (-1 = off) */ });
+skinamp.video.setAudioTrack(1);
+skinamp.video.setSubtitleTrack(-1);
+```
+
+Aurora shows a video screen under its capsule. See `skins/aurora`.
+
 ### The SDK: `window.skinamp`
 
 It's injected before your scripts run.
@@ -93,6 +126,9 @@ skinamp.player.playIndex(2); skinamp.player.openFiles();
 skinamp.player.setEqGain(band /* 0–9: 31 Hz…16 kHz */, db /* −14…14 */);
 skinamp.player.setEqEnabled(true);
 
+skinamp.video.setFullscreen(true); skinamp.video.setFit('cover'); // see "Video" above
+skinamp.video.setAudioTrack(i); skinamp.video.setSubtitleTrack(i);
+
 skinamp.window.setSize(w, h); skinamp.window.close(); skinamp.window.minimize();
 skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent);
 
@@ -101,7 +137,7 @@ skinamp.formatTime(125); // "2:05"
 ```
 
 The full snapshot looks like this:
-`{playState, position, duration, volume, muted, shuffle, repeat, track, playlist[{title, artist, duration}], index, eq{enabled, gains[10]}}`.
+`{playState, position, duration, volume, muted, shuffle, repeat, track, playlist[{title, artist, duration}], index, eq{enabled, gains[10]}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
 
 ### Sandbox
 

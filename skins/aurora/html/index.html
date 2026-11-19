@@ -31,6 +31,14 @@
       <div class="cover" id="cover"></div>
       <div class="hole"></div>
     </div>
+    <!-- Video: the player draws the picture under [data-video], which stays transparent.
+         The buttons on top of it are ordinary skin elements. -->
+    <div class="screen" id="screen" data-video>
+      <div class="screen-bar">
+        <button id="fit" title="Fit / fill / stretch">Fit</button>
+        <button id="fs" title="Fullscreen (double-click)"><svg viewBox="0 0 24 24"><path d="M3 3h6v2H5v4H3zM15 3h6v6h-2V5h-4zM3 15h2v4h4v2H3zM19 15h2v6h-6v-2h4z" /></svg></button>
+      </div>
+    </div>
     <script src="skin.js"></script>
   </body>
 </html>

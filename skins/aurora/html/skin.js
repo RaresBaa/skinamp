@@ -77,6 +77,25 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') player.toggle();
 });
 
+// ── video: grow the window and reveal the screen while the track has a picture ──
+const FITS = ['contain', 'cover', 'fill'];
+const FIT_NAMES = { contain: 'Fit', cover: 'Fill', fill: 'Stretch' };
+skinamp.on('videosize', (s) => {
+  const on = !!s.video;
+  if (on === document.body.classList.contains('video')) return void ($('fit').textContent = FIT_NAMES[s.videoFit]);
+  document.body.classList.toggle('video', on);
+  skinamp.window.setSize(400, on ? 340 : 160);
+  $('fit').textContent = FIT_NAMES[s.videoFit];
+});
+$('fs').onclick = () => skinamp.video.setFullscreen(true);
+$('fit').onclick = () => {
+  const s = skinamp.state;
+  skinamp.video.setFit(FITS[(FITS.indexOf(s ? s.videoFit : 'contain') + 1) % FITS.length]);
+};
+$('screen').addEventListener('dblclick', (e) => {
+  if (!e.target.closest('button')) skinamp.video.toggleFullscreen();
+});
+
 // ── aurora visualizer: soft ribbons driven by the spectrum ──
 const canvas = document.querySelector('.aurora');
 const g = canvas.getContext('2d');

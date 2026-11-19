@@ -18,6 +18,59 @@ body {
   color: var(--text);
 }
 
+/* ── video screen: shown below the capsule while a video plays ── */
+.screen {
+  position: absolute;
+  left: 70px;
+  top: 146px;
+  width: 316px;
+  height: 178px;
+  border-radius: 18px;
+  /* No background: the picture is drawn underneath this element. */
+  box-shadow: 0 0 0 2px rgba(108, 140, 255, 0.35), 0 0 24px rgba(71, 245, 195, 0.25);
+  display: none;
+  animation: screen-in 0.4s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+body.video .screen {
+  display: block;
+}
+@keyframes screen-in {
+  from { transform: translateY(-20px) scale(0.9); opacity: 0; }
+}
+.screen-bar {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.screen:hover .screen-bar {
+  opacity: 1;
+}
+.screen-bar button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(13, 27, 42, 0.75);
+  color: var(--text);
+  font: 11px 'Segoe UI', system-ui, sans-serif;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.screen-bar button:hover {
+  background: rgba(71, 245, 195, 0.3);
+}
+.screen-bar svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+
 /* ── body: a rounded capsule (its border-radius is also its click shape) ── */
 .capsule {
   position: absolute;
