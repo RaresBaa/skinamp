@@ -7,6 +7,7 @@ import { elementScope } from '../src/renderer/skins/wmp/elements';
 import { isSkinPackage, readSkinPackage, readText, textFile, writeSkinPackage } from '../src/shared/skinPackage';
 import { fromJson, toJson } from '../src/renderer/skins/import/wmz';
 import { skinArgOk } from '../src/shared/skinProtocolTypes';
+import { parseRc } from '../src/renderer/skins/import/kjofolRc';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -138,6 +139,14 @@ check('WMS tree JSON round-trip', tree.children[0].tag === 'VIEW' && tree.childr
 check('numbers arg accepts a list', skinArgOk('numbers', [0, 2, 5]) && skinArgOk('numbers', []));
 check('numbers arg rejects junk', !skinArgOk('numbers', [1, NaN]) && !skinArgOk('numbers', [1, '2']) && !skinArgOk('numbers', 3));
 check('number arg rejects Infinity', skinArgOk('number', 1) && !skinArgOk('number', Infinity) && !skinArgOk('number', '1'));
+
+// ---- K-Jofol .rc ----
+const rc = parseRc(['# comment', 'About1 Hello', 'about2 world', 'BackgroundImage Skin\\Main.BMP', 'PlayButton 10 20 40 35 BUTTON1 #Play now# play2.bmp', 'AnalyzerColor 1 2 3', 'playbutton 0 0 1 1'].join('\r\n'));
+const play = rc.get('playbutton');
+check('rc: button rect, tooltip and pressed image', !!play && play.nums.join() === '10,20,40,35' && play.tip === 'Play now' && play.files.join() === 'play2.bmp');
+check('rc: first occurrence wins, keys are case-insensitive', play?.nums[0] === 10);
+check('rc: image paths are lower-case base names', rc.get('backgroundimage')?.files[0] === 'main.bmp');
+check('rc: about lines are joined, comments skipped', rc.get('about')?.rest === 'Hello\nworld' && !rc.has('#'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

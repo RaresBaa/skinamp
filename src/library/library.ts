@@ -14,7 +14,7 @@ const empty = document.getElementById('empty')!;
 const search = document.getElementById('search') as HTMLInputElement;
 const filterButtons = [...document.querySelectorAll<HTMLButtonElement>('.filters button')];
 
-const KIND_LABEL: Record<LibraryEntry['kind'], string> = { native: 'Native', wmp: 'WMP', winamp: 'Winamp' };
+const KIND_LABEL: Record<LibraryEntry['kind'], string> = { native: 'Native', wmp: 'WMP', winamp: 'Winamp', kjofol: 'K-Jöfol' };
 
 let entries: LibraryEntry[] = [];
 let current: string | null = null;
@@ -37,7 +37,7 @@ function card(e: LibraryEntry | null): HTMLElement {
   const name = e ? e.name : 'Default skin';
   pick.title = e?.description ? `${name}\n${e.description}` : name;
   pick.setAttribute('aria-label', `Use ${name}${isCurrent ? ' (in use)' : ''}`);
-  const thumb = h('div', `thumb${e?.kind === 'winamp' ? ' pixel' : ''}`);
+  const thumb = h('div', `thumb${e?.kind === 'winamp' || e?.kind === 'kjofol' ? ' pixel' : ''}`);
   if (e?.preview) {
     const img = h('img');
     img.alt = '';

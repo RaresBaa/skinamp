@@ -16,7 +16,7 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   const files = Array.from(e.dataTransfer?.files ?? []);
   const paths = files.map((f) => webUtils.getPathForFile(f)).filter(Boolean);
-  const isSkin = (p: string) => /\.(wmz|wsz|skinamp)$/i.test(p);
+  const isSkin = (p: string) => /\.(wmz|wsz|kjofol|skinamp)$/i.test(p);
   const skinPath = paths.find(isSkin);
   if (skinPath) {
     const skin = (await ipcRenderer.invoke('skin:dropped', skinPath)) as SkinFile | null;

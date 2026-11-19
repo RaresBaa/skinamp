@@ -113,6 +113,7 @@ main {
 }
 .badge.wmp { background: #23384f; color: #9cc8ff; }
 .badge.winamp { background: #3f3420; color: #ffcf7a; }
+.badge.kjofol { background: #2b3a2a; color: #a6e3a1; }
 .badge.broken { background: #4a2326; color: var(--danger); }
 .inuse {
   position: absolute;

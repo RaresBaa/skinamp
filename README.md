@@ -2,8 +2,8 @@
 
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
-**Windows Media Player `.wmz` skins** and **Winamp 2 classic `.wsz` skins**. Planned: importers
-for Winamp 3/5, VLC and K-Jöfol skins, and a built-in, skinnable YouTube Music client.
+**Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins** and **K-Jöfol skins**. Planned:
+importers for Winamp 3/5 and VLC skins, and a built-in, skinnable YouTube Music client.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
@@ -12,6 +12,8 @@ Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.m
 - **Imported WMP skins.** A `.wmz` is converted into a `.skinamp` package automatically.
 - **Imported Winamp classic skins.** A `.wsz` becomes a native skin: its sprites are converted
   to PNG and run by a built-in classic runtime with the main window, equalizer and playlist.
+- **Imported K-Jöfol skins** (`.kjofol` or `.zip`). The `.rc` file's controls become a native skin;
+  magenta areas are see-through and click-through.
 
 ## Running
 
@@ -22,8 +24,8 @@ npm start                # build + launch
 ```
 
 - Drop audio/video files on the window, or right-click → **Open files…**
-- **Loading a skin:** drop a `.skinamp`, `.wmz` or `.wsz` on the window, or right-click → **Load skin…**. The skin is remembered, and a `.wmz` / `.wsz` is also added to your skin library.
-- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` files at once.
+- **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz` or `.kjofol` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
+- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / K-Jöfol files at once.
 - **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work. The playlist supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons: remove selected, crop, remove all or duplicates, select all / none / invert, sort, reverse, randomize and new list. EQ Auto, Add URL, file info, options and saving or loading lists do nothing yet.
 - **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
@@ -44,6 +46,7 @@ npm start                # build + launch
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
 | `npm run test-wsz` | Generate `samples/ClassicTest.wsz`, a synthetic Winamp classic skin with every sprite in a distinct colour |
+| `npm run test-kjofol` | Generate `samples/KjofolTest.kjofol`, a synthetic K-Jöfol skin (shaped panel, knob, time font) |
 | `npm run test-video` | Record `samples/test-video.webm` (6 s, 640×360, with a tone) using Electron's MediaRecorder. Like other MediaRecorder files it stores no duration, which the player works out itself. |
 | `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
 | `npm run corpus -- <folder>` | Static compatibility scan of a folder of `.wmz` files. It reports elements, attributes, `res://` references and script syntax errors, and never runs skin code. |
@@ -65,6 +68,7 @@ src/preload/     The only bridge to the renderer (window.api). It also handles f
 src/shared/      .skinamp manifest + package read/write, the player↔skin message types
 src/skin-sdk/    window.skinamp, injected into native skins
 src/skin-runtimes/winampClassic.ts  Runtime embedded in imported .wsz skins (main window, EQ, playlist)
+src/skin-runtimes/kjofol.ts         Runtime embedded in imported K-Jöfol skins
 src/renderer/
   core/player.ts        Playback core: playlist, <video> engine, 10-band EQ, analyser. Skins only talk to this.
   core/videoFullscreen.ts  Fullscreen video overlay, shared by every skin engine
@@ -73,6 +77,7 @@ src/renderer/
   skins/html/           Host for native skins (sandboxed iframe + SDK protocol)
   skins/import/wmz.ts   .wmz → .skinamp importer (never runs skin code)
   skins/import/wsz.ts   .wsz → .skinamp importer (html engine + the classic runtime)
+  skins/import/kjofol.ts  K-Jöfol → .skinamp importer (kjofolRc.ts parses the .rc file)
   skins/defaultSkin.ts  The built-in round skin.
   skins/wmp/            Windows Media Player skin importer and runtime:
     wmsParser.ts    Tolerant .wms parser (UTF-16, case-insensitive, sloppy XML)
@@ -152,7 +157,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
    - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Balance, preamp and the playlist editing menus work. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, resizable playlist, saving and loading playlists.
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
-   - **K-Jöfol `.kjofol` / zip**: bitmaps, an `.rc` config with control coordinates, and region masks.
+   - ✅ **K-Jöfol `.kjofol` / zip**: the main `.rc` window. Buttons with pressed images, seek bar, volume (knob frames or bar), bitmap time font, scrolling title and analyzer; magenta is transparent. Later: the filename bitmap font, equalizer, dock and window-shade modes, playlist window, kbps/kHz.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
    - ✅ A library browser with previews, search and type filters. Later: multi-window native skins.
 9. **YouTube Music inside the player**

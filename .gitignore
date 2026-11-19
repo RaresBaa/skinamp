@@ -5,6 +5,7 @@ out/
 screenshot*.png
 samples/*.wmz
 samples/*.wsz
+samples/*.kjofol
 samples/*.skinamp
 samples/*.png
 samples/*.webm

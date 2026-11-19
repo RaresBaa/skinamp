@@ -9,7 +9,7 @@ manifest names an **engine** that runs the rest of the package:
 | `wmp` | An imported Windows Media Player skin, stored pre-parsed |
 
 Importers convert other formats into packages, either into an engine of their own (`wmp`)
-or into an ordinary `html` skin (Winamp classic `.wsz`). Players reject `formatVersion`s newer
+or into an ordinary `html` skin (Winamp classic `.wsz`, K-Jöfol). Players reject `formatVersion`s newer
 than they understand.
 
 ## `skin.json`
@@ -191,3 +191,25 @@ A `.wsz` needs no engine of its own: the importer writes a normal native skin.
 File names are matched case-insensitively and may sit in a sub-folder. Only `main.bmp` is
 required: missing sprites are left blank, and without `eqmain.bmp` / `pledit.bmp` the EQ or
 playlist is not shown. Classic skins contain no code, so importing runs nothing from the skin.
+
+## Imported K-Jöfol skins (`html` engine)
+
+A K-Jöfol skin (`.kjofol`, or a `.zip`) is a set of bitmaps plus an `.rc` text file of
+`Key value…` lines. The importer picks the `.rc` with a `BackgroundImage` that is not another
+`.rc`'s `DockModeRCFile` / `WinshadeModeRCFile`, and writes a normal native skin:
+
+| In the skin | In the `.skinamp` |
+|---|---|
+| `BackgroundImage` | `html/img/*-background.png`; pure magenta becomes transparent, which shapes the window. Also `preview.png` |
+| `…Button x1 y1 x2 y2 … #tooltip# pressed.bmp` | a button; its pressed image is cropped to the button (or used whole if it is already that size) |
+| `SeekRegion` + `SeekImage` | seek bar, revealing the image up to the position |
+| `VolumeControlButton` + `VolumeControlImage` (`…Nb`, `…XSize`, `…Position`) | volume: a strip of knob frames, or a bar like the seek bar |
+| `TimeWindow` + `TimeFontImage` / `TimeFontSize` / `TimeFontSpacing` | elapsed time (click: remaining) in the bitmap digits `0123456789:-` |
+| `FilenameWindow` + `FontImage` | scrolling title in a system font, coloured like the skin's font bitmap |
+| `AnalyzerWindow` + `AnalyzerColor` | spectrum analyzer |
+| `About…` lines | the manifest description; the About button shows it |
+| — | `html/config.js` (`window.KJ`), `html/kjofol.js` (`src/skin-runtimes/kjofol.ts`), `html/index.html`, `html/style.css` |
+
+Buttons map to play, pause, stop, next/previous song, open file, repeat, shuffle, mute,
+volume up/down, minimize, close and about. Other buttons (equalizer, playlist, dock mode…)
+are kept and say "not supported" when clicked; the import notes list them.

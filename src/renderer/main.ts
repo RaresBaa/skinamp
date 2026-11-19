@@ -6,6 +6,7 @@ import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShel
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
 import { importWmz } from './skins/import/wmz';
+import { importKjofol, isKjofol } from './skins/import/kjofol';
 import { importWsz, isWsz } from './skins/import/wsz';
 import type { SkinInstance } from './skins/skin';
 import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
@@ -63,9 +64,9 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
         next = w;
         kind = 'wmp';
       }
-    } else if (isWsz(file.bytes)) {
-      // A .wsz always runs from its converted package (the html engine).
-      const { bytes, manifest, warnings } = await importWsz(`${file.name}.wsz`, file.bytes);
+    } else if (isKjofol(file.bytes) || isWsz(file.bytes)) {
+      // .kjofol and .wsz always run from their converted package (the html engine).
+      const { bytes, manifest, warnings } = await importRaw(file);
       next = await loadHtmlSkin(bytes, manifest, player, stage);
       kind = 'html';
       report = warnings;
@@ -105,12 +106,15 @@ async function saveImported(name: string, bytes: Uint8Array, remember: boolean):
   }
 }
 
-/** Converts a .wmz or .wsz into a .skinamp package and saves it in the skin library. */
+/** Converts a K-Jöfol or Winamp classic skin into an html-engine package. */
+function importRaw(file: SkinFile) {
+  return isKjofol(file.bytes) ? importKjofol(`${file.name}.kjofol`, file.bytes) : importWsz(`${file.name}.wsz`, file.bytes);
+}
+
+/** Converts a .wmz, .wsz or K-Jöfol skin into a .skinamp package and saves it in the skin library. */
 async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean> {
   try {
-    const { bytes, warnings } = isWsz(file.bytes)
-      ? await importWsz(`${file.name}.wsz`, file.bytes)
-      : await importWmz(`${file.name}.wmz`, file.bytes);
+    const { bytes, warnings } = isKjofol(file.bytes) || isWsz(file.bytes) ? await importRaw(file) : await importWmz(`${file.name}.wmz`, file.bytes);
     await window.api.saveToLibrary(file.name, bytes, remember);
     if (warnings.length) console.warn(`[import] ${file.name}:`, warnings);
     return true;

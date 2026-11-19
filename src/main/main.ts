@@ -26,7 +26,7 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 
 let win: BrowserWindow | null = null;
 
-const isSkinPath = (p: string) => ['.wmz', '.wsz', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
+const isSkinPath = (p: string) => ['.wmz', '.wsz', '.kjofol', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
 
 const libraryDir = () => join(app.getPath('userData'), 'skins');
 
@@ -290,10 +290,11 @@ function registerIpc(): void {
   });
 
   const skinFilters: Electron.FileFilter[] = [
-    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz'] },
+    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'kjofol', 'zip'] },
     { name: 'Skinamp skin', extensions: [SKIN_EXTENSION] },
     { name: 'Windows Media Player skin', extensions: ['wmz'] },
     { name: 'Winamp classic skin', extensions: ['wsz'] },
+    { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
   ];
 
   ipcMain.handle('skin:pick', async (e) => {
@@ -312,9 +313,10 @@ function registerIpc(): void {
       title: 'Import skins into the library',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'WMP and Winamp skins', extensions: ['wmz', 'wsz'] },
+        { name: 'Skins', extensions: ['wmz', 'wsz', 'kjofol', 'zip'] },
         { name: 'Windows Media Player skin', extensions: ['wmz'] },
         { name: 'Winamp classic skin', extensions: ['wsz'] },
+        { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
       ],
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
@@ -455,7 +457,7 @@ function registerIpc(): void {
         ],
       },
       { type: 'separator' },
-      { label: 'Load skin (.skinamp / .wmz / .wsz)…', click: send('load-skin') },
+      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol)…', click: send('load-skin') },
       {
         label: 'Skins',
         submenu: (() => {

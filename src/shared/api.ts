@@ -81,8 +81,8 @@ export interface SkinFile {
 export interface LibraryEntry {
   name: string;
   path: string;
-  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, or made as a .skinamp. */
-  kind: 'native' | 'wmp' | 'winamp';
+  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, a K-Jöfol skin, or made as a .skinamp. */
+  kind: 'native' | 'wmp' | 'winamp' | 'kjofol';
   author?: string;
   description?: string;
   /** data: URL of the package's preview image. */

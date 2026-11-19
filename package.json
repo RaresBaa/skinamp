@@ -12,6 +12,7 @@
     "start": "npm run build && electron .",
     "test-skin": "node scripts/make-test-skin.mjs",
     "test-wsz": "node scripts/make-test-wsz.mjs",
+    "test-kjofol": "node scripts/make-test-kjofol.mjs",
     "test-video": "electron scripts/make-test-video.cjs samples/test-video.webm",
     "test-media": "node scripts/make-test-media.mjs",
     "pack-skin": "node scripts/pack-skin.mjs",
