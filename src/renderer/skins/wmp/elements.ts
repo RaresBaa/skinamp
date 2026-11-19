@@ -1821,7 +1821,8 @@ export class EqualizerSettingsElement extends NonVisualElement {
   speakerSize = 0;
   normalization = false;
   splineTension = 0;
-  balance = 0;
+  get balance(): number { return Math.round(this.ctx.core.balance * 100); }
+  set balance(v: unknown) { this.ctx.core.setBalance(num(v) / 100); }
 
   get enableEqualizer(): boolean { return this.ctx.core.eqEnabled; }
   set enableEqualizer(v: unknown) { this.ctx.core.eqEnabled = bool(v); }

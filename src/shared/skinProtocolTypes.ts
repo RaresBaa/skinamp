@@ -18,12 +18,15 @@ export interface PlayerSnapshot {
   /** 0…1 */
   volume: number;
   muted: boolean;
+  /** −1 (left) … 1 (right) */
+  balance: number;
   shuffle: boolean;
   repeat: boolean;
   track: SnapshotTrack | null;
-  playlist: { title: string; artist: string; duration: number }[];
+  playlist: { url: string; title: string; artist: string; duration: number }[];
   index: number;
-  eq: { enabled: boolean; gains: number[] };
+  /** gains and preamp in dB. */
+  eq: { enabled: boolean; gains: number[]; preamp: number };
   /** Picture size of the current track, or null for audio. */
   video: { width: number; height: number } | null;
   /** How video fills the data-video region. */
@@ -47,6 +50,16 @@ export const SKIN_COMMANDS = {
   playIndex: ['number'], openFiles: [], setEqGain: ['number', 'number'], setEqEnabled: ['boolean'],
   setSize: ['number', 'number'], close: [], minimize: [],
   setFullscreen: ['boolean'], setVideoFit: ['string'], setAudioTrack: ['number'], setSubtitleTrack: ['number'],
-} as const satisfies Record<string, readonly ('number' | 'boolean' | 'string')[]>;
+  setBalance: ['number'], setEqPreamp: ['number'],
+  removeTracks: ['numbers'], reorderPlaylist: ['numbers'], clearPlaylist: [],
+} as const satisfies Record<string, readonly SkinArgType[]>;
+
+/** 'numbers' = an array of finite numbers (at most 100 000). */
+export type SkinArgType = 'number' | 'boolean' | 'string' | 'numbers';
+
+export function skinArgOk(type: SkinArgType, v: unknown): boolean {
+  if (type === 'numbers') return Array.isArray(v) && v.length <= 100_000 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+  return typeof v === type && (type !== 'number' || Number.isFinite(v));
+}
 
 export type SkinCommand = keyof typeof SKIN_COMMANDS;

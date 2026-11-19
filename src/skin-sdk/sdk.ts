@@ -37,10 +37,10 @@ window.addEventListener('message', (e) => {
     if (!prev || prev.track?.url !== state.track?.url) emit('track', state);
     if (!prev || prev.playState !== state.playState) emit('playstate', state);
     if (!prev || prev.position !== state.position || prev.duration !== state.duration) emit('time', state);
-    if (!prev || prev.volume !== state.volume || prev.muted !== state.muted) emit('volume', state);
-    if (!prev || prev.playlist.length !== state.playlist.length || prev.index !== state.index) emit('playlist', state);
+    if (!prev || prev.volume !== state.volume || prev.muted !== state.muted || prev.balance !== state.balance) emit('volume', state);
+    if (!prev || prev.index !== state.index || JSON.stringify(prev.playlist) !== JSON.stringify(state.playlist)) emit('playlist', state);
     if (!prev || prev.shuffle !== state.shuffle || prev.repeat !== state.repeat) emit('mode', state);
-    if (!prev || prev.eq.enabled !== state.eq.enabled || prev.eq.gains.join() !== state.eq.gains.join()) emit('eq', state);
+    if (!prev || prev.eq.enabled !== state.eq.enabled || prev.eq.gains.join() !== state.eq.gains.join() || prev.eq.preamp !== state.eq.preamp) emit('eq', state);
     const v = state.video;
     const pv = prev?.video;
     if (v && (!pv || prev?.track?.url !== state.track?.url)) emit('videostart', state);
@@ -225,6 +225,17 @@ const api = {
     /** Equalizer band 0–9 (31 Hz … 16 kHz), −14…+14 dB. */
     setEqGain: (band: number, db: number) => cmd('setEqGain', band, db),
     setEqEnabled: (on: boolean) => cmd('setEqEnabled', on),
+    /** Gain before the equalizer bands, −14…+14 dB. */
+    setEqPreamp: (db: number) => cmd('setEqPreamp', db),
+    /** −1 (left) … 1 (right). */
+    setBalance: (b: number) => cmd('setBalance', b),
+  },
+  playlist: {
+    /** Removes the entries at these indices. */
+    remove: (indices: number[]) => cmd('removeTracks', indices),
+    /** New order: `order[k]` is the current index of the entry that moves to position k. */
+    reorder: (order: number[]) => cmd('reorderPlaylist', order),
+    clear: () => cmd('clearPlaylist'),
   },
   video: {
     /** Fullscreen video in the player's own overlay. Esc or a double-click exits. */

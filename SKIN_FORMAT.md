@@ -112,7 +112,7 @@ It's injected before your scripts run.
 skinamp.on('track', (s) => { /* s.track: {title, artist, album, duration, cover?} */ });
 skinamp.on('playstate', (s) => { /* s.playState: 'stopped'|'paused'|'playing'|'buffering'|'ended' */ });
 skinamp.on('time', (s) => { /* s.position, s.duration (seconds) */ });
-skinamp.on('volume', (s) => { /* s.volume 0…1, s.muted */ });
+skinamp.on('volume', (s) => { /* s.volume 0…1, s.muted, s.balance −1…1 */ });
 // also: 'state' (any change), 'playlist', 'mode' (shuffle/repeat), 'eq'
 const off = skinamp.on('state', cb); off(); // unsubscribe
 
@@ -125,6 +125,12 @@ skinamp.player.setShuffle(true); skinamp.player.setRepeat(true);
 skinamp.player.playIndex(2); skinamp.player.openFiles();
 skinamp.player.setEqGain(band /* 0–9: 31 Hz…16 kHz */, db /* −14…14 */);
 skinamp.player.setEqEnabled(true);
+skinamp.player.setEqPreamp(db /* −14…14, applied before the bands */);
+skinamp.player.setBalance(-0.5 /* −1 left … 1 right */);
+
+skinamp.playlist.remove([0, 3]);       // indices into state.playlist
+skinamp.playlist.reorder([2, 0, 1]);   // order[k] = current index of the entry moving to k
+skinamp.playlist.clear();
 
 skinamp.video.setFullscreen(true); skinamp.video.setFit('cover'); // see "Video" above
 skinamp.video.setAudioTrack(i); skinamp.video.setSubtitleTrack(i);
@@ -137,7 +143,7 @@ skinamp.formatTime(125); // "2:05"
 ```
 
 The full snapshot looks like this:
-`{playState, position, duration, volume, muted, shuffle, repeat, track, playlist[{title, artist, duration}], index, eq{enabled, gains[10]}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
+`{playState, position, duration, volume, muted, balance, shuffle, repeat, track, playlist[{url, title, artist, duration}], index, eq{enabled, gains[10], preamp}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
 
 ### Sandbox
 

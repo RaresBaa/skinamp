@@ -6,6 +6,7 @@ import { createPlayerObject } from '../src/renderer/skins/wmp/objectModel';
 import { elementScope } from '../src/renderer/skins/wmp/elements';
 import { isSkinPackage, readSkinPackage, readText, textFile, writeSkinPackage } from '../src/shared/skinPackage';
 import { fromJson, toJson } from '../src/renderer/skins/import/wmz';
+import { skinArgOk } from '../src/shared/skinProtocolTypes';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -132,6 +133,11 @@ check('rejects missing entry', rejects({ ...manifest, entry: 'nope.html' }));
 check('a .wmz is not a package', !isSkinPackage(readFileSync(process.argv[2])));
 const tree = fromJson(JSON.parse(JSON.stringify(toJson(theme))));
 check('WMS tree JSON round-trip', tree.children[0].tag === 'VIEW' && tree.children[0].children[1].children.length === 8 && tree.children[0].children[0].parent === tree.children[0]);
+
+// ---- skin command arguments ----
+check('numbers arg accepts a list', skinArgOk('numbers', [0, 2, 5]) && skinArgOk('numbers', []));
+check('numbers arg rejects junk', !skinArgOk('numbers', [1, NaN]) && !skinArgOk('numbers', [1, '2']) && !skinArgOk('numbers', 3));
+check('number arg rejects Infinity', skinArgOk('number', 1) && !skinArgOk('number', Infinity) && !skinArgOk('number', '1'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

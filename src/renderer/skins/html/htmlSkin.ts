@@ -4,7 +4,7 @@
 // sandboxed iframe on that origin, so it can't reach this page or window.api. It talks
 // to the player only through the SDK's postMessage protocol, validated here.
 import type { SkinManifest } from '../../../shared/skinFormat';
-import { SKIN_COMMANDS, VIDEO_FITS, type PlayerSnapshot, type SkinCommand, type VideoFit } from '../../../shared/skinProtocolTypes';
+import { SKIN_COMMANDS, VIDEO_FITS, skinArgOk, type SkinArgType, type PlayerSnapshot, type SkinCommand, type VideoFit } from '../../../shared/skinProtocolTypes';
 import type { PlayerCore } from '../../core/player';
 import { getMainShell } from '../../shell/windowShell';
 import type { SkinInstance } from '../skin';
@@ -46,12 +46,13 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       duration: core.duration,
       volume: core.volume,
       muted: core.muted,
+      balance: core.balance,
       shuffle: core.shuffle,
       repeat: core.repeat,
       track: t ? { url: t.url, title: t.title, artist: t.artist, album: t.album, duration: core.duration, cover } : null,
-      playlist: core.playlist.map((p) => ({ title: p.title, artist: p.artist, duration: p.duration })),
+      playlist: core.playlist.map((p) => ({ url: p.url, title: p.title, artist: p.artist, duration: p.duration })),
       index: core.index,
-      eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)) },
+      eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)), preamp: core.eqPreampDb },
       video: core.hasVideo ? { width: core.videoWidth, height: core.videoHeight } : null,
       videoFit: core.videoFit,
       audioTracks: core.audioTracks,
@@ -135,6 +136,11 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       case 'openFiles': return void window.api.openFiles().then((t) => core.add(t));
       case 'setEqGain': return core.setEqGain(Math.round(args[0] as number), args[1] as number);
       case 'setEqEnabled': return void (core.eqEnabled = args[0] as boolean);
+      case 'setEqPreamp': return core.setEqPreamp(args[0] as number);
+      case 'setBalance': return core.setBalance(args[0] as number);
+      case 'removeTracks': return core.removeTracks(args[0] as number[]);
+      case 'reorderPlaylist': return core.reorder(args[0] as number[]);
+      case 'clearPlaylist': return core.clear();
       case 'setSize': {
         const w = Math.max(16, Math.min(4096, Math.round(args[0] as number)));
         const h = Math.max(16, Math.min(4096, Math.round(args[1] as number)));
@@ -198,10 +204,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         break;
       case 'cmd': {
         const name = m.name as SkinCommand;
-        const spec = (SKIN_COMMANDS as Record<string, readonly string[]>)[name as string];
+        const spec = (SKIN_COMMANDS as Record<string, readonly SkinArgType[]>)[name as string];
         const args = Array.isArray(m.args) ? m.args : [];
         // Only known commands, with exactly the documented argument types.
-        if (!spec || args.length < spec.length || !spec.every((t, i) => typeof args[i] === t && (t !== 'number' || Number.isFinite(args[i])))) {
+        if (!spec || args.length < spec.length || !spec.every((t, i) => skinArgOk(t, args[i]))) {
           console.warn('[html skin] rejected command', m.name, args);
           break;
         }

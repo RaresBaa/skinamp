@@ -357,6 +357,13 @@ setInterval(() => {
   marqueeOffset = (marqueeOffset + 1) % span;
   drawText(marquee, loop + loop, -marqueeOffset, 0);
 }, 60);
+let flashTimer = 0;
+/** Shows a message in the marquee for a moment. */
+function flash(msg: string): void {
+  marqueeOverride = msg.toUpperCase();
+  clearTimeout(flashTimer);
+  flashTimer = window.setTimeout(() => (marqueeOverride = ''), 1800);
+}
 
 // Stereo indicator (the player always outputs stereo).
 const stereo = el(mainFull, 239, 41, 29, 12);
@@ -441,7 +448,7 @@ volume.addEventListener('mousedown', (e) => {
 });
 onState(() => !volDragging && paintVolume(state?.volume ?? 0));
 
-// Balance: shown and draggable, but the player has no balance control, so it springs back.
+// Balance (snaps to centre near the middle, like Winamp).
 const balSheet = has('balance') ? 'balance' : 'volume';
 const balance = el(mainFull, 177, 57, 38, 13, 'slider');
 balance.dataset.noDrag = '';
@@ -452,17 +459,22 @@ function paintBalance(b: number, active = false): void {
   balThumb.style.left = `${Math.round(((b + 1) / 2) * (38 - 14))}px`;
   if ((sheet(balSheet)?.h ?? 0) >= 433) setSprite(balThumb, balSheet, active ? 0 : 15, 422);
 }
-paintBalance(0);
-balance.addEventListener('mousedown', (e) =>
+let balDragging = false;
+balance.addEventListener('mousedown', (e) => {
+  balDragging = true;
   drag(balance, e, (x) => {
-    const b = Math.max(-1, Math.min(1, ((x - 7) / (38 - 14)) * 2 - 1));
+    let b = Math.max(-1, Math.min(1, ((x - 7) / (38 - 14)) * 2 - 1));
+    if (Math.abs(b) < 0.12) b = 0;
     paintBalance(b, true);
-    marqueeOverride = Math.abs(b) < 0.05 ? 'BALANCE: CENTER' : `BALANCE: ${Math.round(Math.abs(b) * 100)}% ${b < 0 ? 'LEFT' : 'RIGHT'}`;
+    marqueeOverride = b === 0 ? 'BALANCE: CENTER' : `BALANCE: ${Math.round(Math.abs(b) * 100)}% ${b < 0 ? 'LEFT' : 'RIGHT'}`;
+    sk.player.setBalance(b);
   }, () => {
+    balDragging = false;
     marqueeOverride = '';
-    paintBalance(0);
-  }),
-);
+    paintBalance(state?.balance ?? 0);
+  });
+});
+onState(() => !balDragging && paintBalance(state?.balance ?? 0));
 
 // EQ / PL window toggles.
 const setEqButton = toggle(mainFull, 'shufrep', 219, 58, 23, 12,
@@ -586,18 +598,21 @@ if (has('eqmain')) {
     () => undefined, 'Auto (not supported)');
   button(eqWin, 'eqmain', 217, 18, 44, 12, [224, 164], [224, 176], () => {
     for (let i = 0; i < 10; i++) sk.player.setEqGain(i, 0);
+    sk.player.setEqPreamp(0);
+    flash('EQ reset to flat');
   }, 'Presets: reset to flat');
 
   // Response graph.
   const graph = canvas(eqWin, 86, 17, 113, 19);
   const graphImg = () => images.get('eqmain');
-  const paintGraph = (gains: number[]) => {
+  const paintGraph = (gains: number[], preamp: number) => {
     const img = graphImg();
     graph.clearRect(0, 0, 113, 19);
     if (!img?.naturalWidth || img.naturalHeight < 315) return;
     graph.drawImage(img, 0, 294, 113, 19, 0, 0, 113, 19);
-    // Preamp line (the player has no separate preamp: it sits at 0 dB).
-    graph.drawImage(img, 0, 314, 113, 1, 0, 9, 113, 1);
+    // Preamp line.
+    const py = Math.round(18 - ((Math.max(EQ_MIN, Math.min(EQ_MAX, preamp)) - EQ_MIN) / (EQ_MAX - EQ_MIN)) * 18);
+    graph.drawImage(img, 0, 314, 113, 1, 0, py, 113, 1);
     // A smooth curve through the 10 bands; each pixel takes the colour for its height.
     const ys = gains.map((g) => 18 - ((Math.max(EQ_MIN, Math.min(EQ_MAX, g)) - EQ_MIN) / (EQ_MAX - EQ_MIN)) * 18);
     let prev: number | null = null;
@@ -651,7 +666,10 @@ if (has('eqmain')) {
     paint(0);
     return paint;
   };
-  makeSlider(21, null, 'Preamp (not supported)');
+  const preampSlider = makeSlider(21, (db) => {
+    eqDragging = 10;
+    sk.player.setEqPreamp(db);
+  }, 'Preamp');
   const BANDS = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
   for (let i = 0; i < 10; i++) {
     sliders.push(makeSlider(78 + i * 18, (db) => {
@@ -664,7 +682,8 @@ if (has('eqmain')) {
     if (!eq) return;
     setOn(eq.enabled);
     eq.gains.forEach((g, i) => i !== eqDragging && sliders[i]?.(g));
-    paintGraph(eq.gains);
+    if (eqDragging !== 10) preampSlider(eq.preamp);
+    paintGraph(eq.gains, eq.preamp);
   });
   document.addEventListener('mouseup', () => (eqDragging = -1));
 }
@@ -702,7 +721,10 @@ if (has('pledit')) {
   list.canvas.dataset.noDrag = '';
   const visibleRows = Math.floor(LIST_H / ROW_H);
   let scroll = 0;
-  let selected = -1;
+  // Selected rows, by index. Cleared whenever the list itself changes.
+  let selected = new Set<number>();
+  let anchor = -1;
+  let listKey = '';
   const font = `9px "${cfg.pledit.font.replace(/"/g, '')}", Arial, sans-serif`;
   const handle = el(plWin, W - 15, ROWS_TOP, 8, 18);
   handle.dataset.noDrag = '';
@@ -710,6 +732,12 @@ if (has('pledit')) {
   const paintList = () => {
     const s = state;
     const items = s?.playlist ?? [];
+    const key = JSON.stringify(items);
+    if (key !== listKey) {
+      listKey = key;
+      selected = new Set();
+      anchor = -1;
+    }
     scroll = Math.max(0, Math.min(maxScroll(), scroll));
     list.fillStyle = cfg.pledit.normalBg;
     list.fillRect(0, 0, LIST_W, LIST_H);
@@ -720,7 +748,7 @@ if (has('pledit')) {
       const it = items[i];
       if (!it) break;
       const y = r * ROW_H;
-      if (i === selected) {
+      if (selected.has(i)) {
         list.fillStyle = cfg.pledit.selectedBg;
         list.fillRect(0, y, LIST_W, ROW_H);
       }
@@ -742,11 +770,24 @@ if (has('pledit')) {
     handle.style.top = `${ROWS_TOP + (max ? Math.round((scroll / max) * (LIST_H - 18)) : 0)}px`;
     setSprite(handle, 'pledit', 52, 53);
   };
+  const count = () => state?.playlist.length ?? 0;
   list.canvas.addEventListener('mousedown', (e) => {
     e.stopPropagation();
+    closeMenu();
     const r = list.canvas.getBoundingClientRect();
     const i = scroll + Math.floor((e.clientY - r.top) / ROW_H);
-    selected = i < (state?.playlist.length ?? 0) ? i : -1;
+    if (i >= count()) {
+      if (!e.ctrlKey && !e.shiftKey) selected = new Set();
+    } else if (e.shiftKey && anchor >= 0) {
+      if (!e.ctrlKey) selected = new Set();
+      for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) selected.add(k);
+    } else if (e.ctrlKey) {
+      if (!selected.delete(i)) selected.add(i);
+      anchor = i;
+    } else {
+      selected = new Set([i]);
+      anchor = i;
+    }
     paintList();
   });
   list.canvas.addEventListener('dblclick', (e) => {
@@ -787,8 +828,190 @@ if (has('pledit')) {
   button(plWin, '', bottomRight + 33, by, 9, 7, null, null, () => sk.player.stop(), 'Stop');
   button(plWin, '', bottomRight + 42, by, 8, 7, null, null, () => sk.player.next(), 'Next');
   button(plWin, '', bottomRight + 50, by, 9, 7, null, null, () => sk.player.openFiles(), 'Open files');
-  // ADD (opens files); the other menus need playlist editing, which the player doesn't expose to skins yet.
-  button(plWin, '', 14, PL_H - 30, 22, 18, null, null, () => sk.player.openFiles(), 'Add files');
+  // ── Editing ──
+  const all = () => Array.from({ length: count() }, (_, i) => i);
+  const removeSelected = () => {
+    if (selected.size) sk.playlist.remove([...selected]);
+  };
+  const crop = () => {
+    if (selected.size) sk.playlist.remove(all().filter((i) => !selected.has(i)));
+  };
+  const removeDuplicates = () => {
+    const seen = new Set<string>();
+    const dupes = (state?.playlist ?? []).flatMap((t, i) => {
+      if (seen.has(t.url)) return [i];
+      seen.add(t.url);
+      return [];
+    });
+    if (dupes.length) sk.playlist.remove(dupes);
+    flash(dupes.length ? `Removed ${dupes.length} duplicate${dupes.length > 1 ? 's' : ''}` : 'No duplicates');
+  };
+  const select = (fn: (i: number) => boolean) => {
+    selected = new Set(all().filter(fn));
+    paintList();
+  };
+  type Entry = PlayerSnapshot['playlist'][number];
+  const sortBy = (key: (t: Entry) => string) => {
+    const items = state?.playlist ?? [];
+    const cmp = (a: number, b: number) => key(items[a]).localeCompare(key(items[b]), undefined, { numeric: true, sensitivity: 'base' }) || a - b;
+    sk.playlist.reorder(all().sort(cmp));
+  };
+  const shuffleList = () => {
+    const order = all();
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    sk.playlist.reorder(order);
+  };
+  const notYet = (what: string) => () => flash(`${what}: not supported`);
+
+  // ── Pop-up menus: Winamp's sprite menus, opened upwards from their button. ──
+  // Press, slide, release, or click to open and click an entry.
+  type MenuItem = { sy: number; title: string; run: () => void };
+  let openMenu: HTMLDivElement | null = null;
+  let menuCleanup: (() => void) | null = null;
+  function closeMenu(): void {
+    menuCleanup?.();
+    menuCleanup = null;
+    openMenu?.remove();
+    openMenu = null;
+  }
+  function popup(x: number, sx: number, items: MenuItem[], ev: MouseEvent): void {
+    closeMenu();
+    const h = items.length * 18;
+    const m = el(plWin, x - 3, PL_H - 12 - h, 25, h, 'menu');
+    m.dataset.noDrag = '';
+    openMenu = m;
+    const bar = el(m, 0, 0, 3, h);
+    setSprite(bar, 'pledit', sx + 46, 111);
+    let hover = -2;
+    const cells = items.map((it, k) => {
+      const c = el(m, 3, k * 18, 22, 18);
+      c.title = it.title;
+      return c;
+    });
+    const at = (e: MouseEvent) => {
+      const r = m.getBoundingClientRect();
+      const k = Math.floor((e.clientY - r.top) / 18);
+      return e.clientX >= r.left && e.clientX < r.right && k >= 0 && k < items.length ? k : -1;
+    };
+    const paint = (k: number) => {
+      if (k === hover) return;
+      hover = k;
+      cells.forEach((c, i) => setSprite(c, 'pledit', i === k ? sx + 23 : sx, items[i].sy));
+    };
+    // The bottom entry covers the button: releasing before the pointer has moved to another
+    // entry was a plain click on the button, so the menu stays open for a second click.
+    const first = at(ev);
+    let slid = false;
+    const move = (e: MouseEvent) => {
+      const k = at(e);
+      if (k !== first) slid = true;
+      paint(k);
+    };
+    const up = (e: MouseEvent) => {
+      const k = at(e);
+      if (!slid) {
+        slid = true;
+        return;
+      }
+      closeMenu();
+      if (k >= 0) items[k].run();
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+    menuCleanup = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    paint(at(ev));
+  }
+  const menuButton = (x: number, title: string, sx: number, items: MenuItem[]) => {
+    const b = el(plWin, x, PL_H - 30, 22, 18, 'btn');
+    b.title = title;
+    b.dataset.noDrag = '';
+    b.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (openMenu) return closeMenu();
+      popup(x, sx, items, e);
+    });
+  };
+  // Top to bottom; the last entry sits over the button.
+  menuButton(14, 'Add', 0, [
+    { sy: 111, title: 'Add URL (not supported)', run: notYet('Add URL') },
+    { sy: 130, title: 'Add folder', run: () => sk.player.openFiles() },
+    { sy: 149, title: 'Add files', run: () => sk.player.openFiles() },
+  ]);
+  menuButton(43, 'Remove', 54, [
+    { sy: 168, title: 'Remove duplicate files', run: removeDuplicates },
+    { sy: 111, title: 'Remove all', run: () => sk.playlist.clear() },
+    { sy: 130, title: 'Crop (keep only the selection)', run: crop },
+    { sy: 149, title: 'Remove selected', run: removeSelected },
+  ]);
+  menuButton(72, 'Select', 104, [
+    { sy: 111, title: 'Invert selection', run: () => select((i) => !selected.has(i)) },
+    { sy: 130, title: 'Select none', run: () => select(() => false) },
+    { sy: 149, title: 'Select all', run: () => select(() => true) },
+  ]);
+  menuButton(101, 'Miscellaneous', 154, [
+    { sy: 111, title: 'Sort list', run: () => sortMenu() },
+    { sy: 130, title: 'File info (not supported)', run: notYet('File info') },
+    { sy: 149, title: 'Options (not supported)', run: notYet('Options') },
+  ]);
+  menuButton(W - 44, 'List', 204, [
+    { sy: 111, title: 'New list', run: () => sk.playlist.clear() },
+    { sy: 130, title: 'Save list (not supported)', run: notYet('Save list') },
+    { sy: 149, title: 'Load list (not supported)', run: notYet('Load list') },
+  ]);
+
+  // Sort sub-menu. Winamp shows a text menu here; this one uses the playlist's own colours.
+  function sortMenu(): void {
+    closeMenu();
+    const entries: [string, () => void][] = [
+      ['Sort by title', () => sortBy((t) => t.title)],
+      ['Sort by artist', () => sortBy((t) => `${t.artist}\u0000${t.title}`)],
+      ['Sort by length', () => sortBy((t) => String(Math.round(t.duration)).padStart(8, '0'))],
+      ['Reverse list', () => sk.playlist.reorder(all().reverse())],
+      ['Randomize list', shuffleList],
+    ];
+    const h = entries.length * 14 + 4;
+    const m = el(plWin, 101, PL_H - 30 - h, 110, h, 'menu');
+    m.dataset.noDrag = '';
+    Object.assign(m.style, {
+      background: cfg.pledit.normalBg, border: `1px solid ${cfg.pledit.normal}`, boxSizing: 'border-box',
+      font, color: cfg.pledit.normal,
+    });
+    openMenu = m;
+    entries.forEach(([label, run], k) => {
+      const row = el(m, 0, 1 + k * 14, 108, 14);
+      row.textContent = label;
+      Object.assign(row.style, { lineHeight: '14px', padding: '0 6px', boxSizing: 'border-box', whiteSpace: 'nowrap' });
+      row.addEventListener('mouseenter', () => Object.assign(row.style, { background: cfg.pledit.selectedBg, color: cfg.pledit.current }));
+      row.addEventListener('mouseleave', () => Object.assign(row.style, { background: '', color: '' }));
+      row.addEventListener('mousedown', (e) => e.stopPropagation());
+      row.addEventListener('mouseup', () => {
+        closeMenu();
+        run();
+      });
+    });
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
+  });
+
+  // Delete removes the selection; Ctrl+A selects everything.
+  document.addEventListener('keydown', (e) => {
+    if (!plOpen) return;
+    if (e.key === 'Delete') removeSelected();
+    else if (e.key === 'Escape') closeMenu();
+    else if (e.ctrlKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      select(() => true);
+    }
+  });
   button(plWin, 'pledit', 264, 3, 9, 9, null, [52, 42], () => {
     plOpen = false;
     relayout();

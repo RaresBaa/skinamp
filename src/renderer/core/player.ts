@@ -280,6 +280,36 @@ export class PlayerCore {
     if (playNow || this.index < 0) this.load(first, playNow);
   }
 
+  /** Removes playlist entries. If the playing one goes, the entry that takes its place is loaded. */
+  removeTracks(indices: number[]): void {
+    const drop = new Set(indices.filter((i) => Number.isInteger(i) && i >= 0 && i < this.playlist.length));
+    if (!drop.size) return;
+    if (drop.size === this.playlist.length) return this.clear();
+    const cur = this.index;
+    const keep = this.playlist.map((_, i) => i).filter((i) => !drop.has(i));
+    this.playlist = keep.map((i) => this.playlist[i]);
+    if (cur >= 0 && drop.has(cur)) {
+      const after = keep.findIndex((i) => i > cur);
+      const playing = this.state === 'playing' || this.state === 'buffering';
+      this.emit('playlist');
+      this.load(after >= 0 ? after : this.playlist.length - 1, playing);
+      if (!playing) this.setState('stopped');
+      return;
+    }
+    this.index = keep.indexOf(cur);
+    this.emit('playlist');
+  }
+
+  /** Reorders the playlist: `order[k]` is the old index of the entry that goes to position k. */
+  reorder(order: number[]): void {
+    const n = this.playlist.length;
+    if (order.length !== n || new Set(order).size !== n || order.some((i) => !Number.isInteger(i) || i < 0 || i >= n)) return;
+    const old = this.playlist;
+    this.playlist = order.map((i) => old[i]);
+    this.index = this.index >= 0 ? order.indexOf(this.index) : -1;
+    this.emit('playlist');
+  }
+
   clear(): void {
     this.stop();
     this.playlist = [];
@@ -592,6 +622,18 @@ export class PlayerCore {
     this.media.muted = m;
   }
 
+  /** Stereo balance, −1 (left) … 1 (right). */
+  get balance(): number {
+    return this._balance;
+  }
+  setBalance(b: number): void {
+    if (!Number.isFinite(b)) return;
+    this._balance = Math.abs(b) < 0.02 ? 0 : Math.max(-1, Math.min(1, b));
+    localStorageSet('balance', String(this._balance));
+    this.applyEq();
+    this.emit('volume');
+  }
+
   /** Fills `out` with frequency bins (0-255). Returns false when no analyser exists yet. */
   frequencies(out: Uint8Array<ArrayBuffer>): boolean {
     if (!this.analyser) return false;
@@ -621,7 +663,11 @@ export class PlayerCore {
   static readonly EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   private eqGains = PlayerCore.EQ_BANDS.map(() => 0);
   private eqOn = true;
+  private eqPreamp = Number(localStorageGet('preamp')) || 0;
+  private _balance = Number(localStorageGet('balance')) || 0;
   private filters: BiquadFilterNode[] = [];
+  private preampNode: GainNode | null = null;
+  private panner: StereoPannerNode | null = null;
 
   /** Gain of band 0–9 in dB (WMP range −14…+14). */
   getEqGain(band: number): number {
@@ -639,8 +685,22 @@ export class PlayerCore {
     this.eqOn = on;
     this.applyEq();
   }
+  /** Gain applied before the bands, in dB (−14…+14); bypassed with the equalizer. */
+  get eqPreampDb(): number {
+    return this.eqPreamp;
+  }
+  setEqPreamp(db: number): void {
+    if (!Number.isFinite(db)) return;
+    this.eqPreamp = Math.max(-14, Math.min(14, db));
+    localStorageSet('preamp', String(this.eqPreamp));
+    this.applyEq();
+    this.emit('volume');
+  }
   private applyEq(): void {
     this.filters.forEach((f, i) => f.gain.setTargetAtTime(this.eqOn ? this.eqGains[i] : 0, f.context.currentTime, 0.02));
+    const t = this.audioCtx?.currentTime ?? 0;
+    this.preampNode?.gain.setTargetAtTime(this.eqOn ? Math.pow(10, this.eqPreamp / 20) : 1, t, 0.02);
+    this.panner?.pan.setTargetAtTime(this._balance, t, 0.02);
   }
 
   private ensureAnalyser(): void {
@@ -661,9 +721,11 @@ export class PlayerCore {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.75;
-      // source → EQ bands → analyser → speakers
+      this.preampNode = ctx.createGain();
+      this.panner = ctx.createStereoPanner();
+      // source → preamp → EQ bands → balance → analyser → speakers
       let node: AudioNode = src;
-      for (const f of this.filters) {
+      for (const f of [this.preampNode, ...this.filters, this.panner]) {
         node.connect(f);
         node = f;
       }

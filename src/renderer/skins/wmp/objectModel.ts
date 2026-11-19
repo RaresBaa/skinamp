@@ -143,7 +143,8 @@ export function createPlayerObject(core: PlayerCore) {
     set volume(v: number) { core.setVolume((Number(v) || 0) / 100); },
     get mute() { return core.muted; },
     set mute(v: unknown) { core.setMuted(v === true || v === 'true' || v === 1); },
-    balance: 0,
+    get balance() { return Math.round(core.balance * 100); },
+    set balance(v: number) { core.setBalance((Number(v) || 0) / 100); },
     get rate() { return core.media.playbackRate; },
     set rate(v: number) { core.media.playbackRate = Number(v) || 1; },
     autoStart: true,
@@ -174,10 +175,7 @@ export function createPlayerObject(core: PlayerCore) {
     appendItem: () => {},
     removeItem: (m: unknown) => {
       const idx = core.playlist.findIndex((t) => media(t) === m);
-      if (idx >= 0) {
-        core.playlist.splice(idx, 1);
-        if (idx < core.index) core.index--;
-      }
+      if (idx >= 0) core.removeTracks([idx]);
     },
     getItemInfo: () => '',
     get attributeCount() { return 0; },

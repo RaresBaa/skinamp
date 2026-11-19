@@ -24,7 +24,7 @@ npm start                # build + launch
 - Drop audio/video files on the window, or right-click → **Open files…**
 - **Loading a skin:** drop a `.skinamp`, `.wmz` or `.wsz` on the window, or right-click → **Load skin…**. The skin is remembered, and a `.wmz` / `.wsz` is also added to your skin library.
 - **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` files at once.
-- **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance, the EQ preamp, Auto and the playlist's REM / SEL / MISC / LIST menus are drawn but do nothing yet.
+- **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work. The playlist supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons: remove selected, crop, remove all or duplicates, select all / none / invert, sort, reverse, randomize and new list. EQ Auto, Add URL, file info, options and saving or loading lists do nothing yet.
 - **Switching:** pick any library skin from right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
@@ -148,7 +148,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - ✅ Formats Chromium can't play (AVI, WMV, MPEG-2, AC3/DTS…) fall back to a bundled ffmpeg that remuxes or transcodes to fragmented MP4 through `media://stream/`. Seeking restarts the stream at the nearest keyframe, or re-encodes when keyframes are far apart.
    - Later: full ASS rendering (libass-wasm), bitmap subtitles (PGS/VobSub), hardware-accelerated transcoding.
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
-   - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, playlist editing menus, resizable playlist, balance and preamp.
+   - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Balance, preamp and the playlist editing menus work. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, resizable playlist, saving and loading playlists.
    - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
    - **K-Jöfol `.kjofol` / zip**: bitmaps, an `.rc` config with control coordinates, and region masks.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
