@@ -11,6 +11,7 @@ import { handleSkinProtocol, mountSkin, registerSkinScheme, unmountSkin } from '
 import { loadSettings, saveSettings } from './settings';
 import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
 import { tracksFromPaths } from './tracks';
+import { disposeYtMusic, openYtMusicWindow, registerYtMusic } from './ytmusic';
 
 const argValue = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -26,7 +27,7 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 
 let win: BrowserWindow | null = null;
 
-const isSkinPath = (p: string) => ['.wmz', '.wsz', '.kjofol', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
+const isSkinPath = (p: string) => ['.wmz', '.wsz', '.kjofol', '.vlt', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
 
 const libraryDir = () => join(app.getPath('userData'), 'skins');
 
@@ -290,11 +291,12 @@ function registerIpc(): void {
   });
 
   const skinFilters: Electron.FileFilter[] = [
-    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'kjofol', 'zip'] },
+    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'kjofol', 'vlt', 'zip'] },
     { name: 'Skinamp skin', extensions: [SKIN_EXTENSION] },
     { name: 'Windows Media Player skin', extensions: ['wmz'] },
     { name: 'Winamp classic skin', extensions: ['wsz'] },
     { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
+    { name: 'VLC skin', extensions: ['vlt'] },
   ];
 
   ipcMain.handle('skin:pick', async (e) => {
@@ -313,10 +315,11 @@ function registerIpc(): void {
       title: 'Import skins into the library',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Skins', extensions: ['wmz', 'wsz', 'kjofol', 'zip'] },
+        { name: 'Skins', extensions: ['wmz', 'wsz', 'kjofol', 'vlt', 'zip'] },
         { name: 'Windows Media Player skin', extensions: ['wmz'] },
         { name: 'Winamp classic skin', extensions: ['wsz'] },
         { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
+        { name: 'VLC skin', extensions: ['vlt'] },
       ],
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
@@ -353,6 +356,7 @@ function registerIpc(): void {
   });
   ipcMain.handle('library:open-folder', () => shell.openPath(libraryDir()));
   registerLibraryBrowser({ mainWindow: () => win, libraryDir, listLibrary, isInLibrary });
+  registerYtMusic({ mainWindow: () => win });
 
   // Native html-engine skins are served from memory over skin://.
   ipcMain.handle('skin:mount-html', (e, bytes: unknown) => {
@@ -441,6 +445,7 @@ function registerIpc(): void {
     const m = mediaMenu;
     Menu.buildFromTemplate([
       { label: 'Open files…', click: send('open-files') },
+      { label: 'YouTube Music…', click: () => openYtMusicWindow() },
       {
         label: 'Audio track',
         enabled: m.audio.length > 1,
@@ -457,7 +462,7 @@ function registerIpc(): void {
         ],
       },
       { type: 'separator' },
-      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol)…', click: send('load-skin') },
+      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol / .vlt)…', click: send('load-skin') },
       {
         label: 'Skins',
         submenu: (() => {
@@ -523,7 +528,11 @@ app.whenReady().then(() => {
   registerIpc();
   createWindow();
   if (process.argv.includes('--library')) openLibraryBrowser();
+  if (process.argv.includes('--ytmusic')) openYtMusicWindow();
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => stopStream());
+app.on('will-quit', () => {
+  stopStream();
+  disposeYtMusic();
+});

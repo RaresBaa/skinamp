@@ -9,7 +9,7 @@ manifest names an **engine** that runs the rest of the package:
 | `wmp` | An imported Windows Media Player skin, stored pre-parsed |
 
 Importers convert other formats into packages, either into an engine of their own (`wmp`)
-or into an ordinary `html` skin (Winamp classic `.wsz`, K-Jöfol). Players reject `formatVersion`s newer
+or into an ordinary `html` skin (Winamp classic `.wsz`, K-Jöfol, VLC `.vlt`). Players reject `formatVersion`s newer
 than they understand.
 
 ## `skin.json`
@@ -218,3 +218,41 @@ shuffle, equalizer on/off/reset, preferences (the player menu), minimize, close 
 Pause, repeat and the EQ on/off buttons stay lit while on. Other buttons (playlist, dock mode,
 equalizer window…) are kept and say "not supported yet" when clicked; the import notes list
 them, along with the dock / window-shade modes, pitch and the kbps / kHz displays.
+
+## Imported VLC skins (`html` engine)
+
+A VLC skins2 theme (`.vlt`) is a tar.gz (sometimes a plain tar or a zip) holding `theme.xml`,
+written against VLC's `skin.dtd`, and the images and fonts it names. The importer writes a
+normal native skin; the shared runtime rebuilds the windows from the theme at load.
+
+| In the theme | In the `.skinamp` |
+|---|---|
+| `<Bitmap>` / `<SubBitmap>` | `html/img/*.png`, one per bitmap and per sub-bitmap, with `alphacolor` made transparent. `nbframes` / `fps` / `loop` animate frames stacked vertically |
+| `<Font>` (TrueType / OpenType) | `html/fonts/*`, loaded with `@font-face`. `<BitmapFont>` falls back to the default font |
+| `<Include file>` | spliced in place before anything else |
+| `<Window>` / `<Layout>` trees, `<PopupMenu>` | `html/config.js` (`window.VLT`): the element tree with lower-cased attribute names |
+| `<ThemeInfo>` | the manifest's name, author and description |
+| — | `html/vlc.js` (`src/skin-runtimes/vlc.ts`), `html/index.html`, `html/style.css`, and `preview.png` drawn from the first window's layout |
+
+At run time:
+
+- **Placement** follows VLC's builder: each control's `lefttop` / `rightbottom` corners are
+  anchored to corners of its parent (the layout or a `<Panel>`), so resizing a layout (an `<Image>`
+  with `action="resizeS|resizeE|resizeSE"`, within the layout's min/max size) moves and stretches
+  controls as VLC does. `xkeepratio` / `ykeepratio` keep the share of free space on each side.
+- **Windows** share the skin's one host window. The first visible one is the anchor; the others
+  go where the theme places them relative to it when that is right of or below it without
+  overlapping, otherwise below. `win.show()`, `win.hide()` and `win.setLayout(id)` recompose.
+  The `fullscreenController` window is skipped: fullscreen uses the player's own controls.
+- **Variables** in `visible` / `state` expressions (`not`, `and`, `or`, parentheses):
+  `vlc.isPlaying`, `isStopped`, `isPaused`, `isSeekable`, `isMute`, `isFullscreen`, `hasVout`,
+  `hasAudio`, `isOnTop`, `playlist.isRandom`, `playlist.isLoop`, `equalizer.isEnabled`,
+  `<window>.isVisible`, `<layout>.isActive`. Others (`isRepeat`, `isMaximized`, `dvd.isActive`…) are false.
+- **Slider values**: `time`, `volume`, `equalizer.preamp` and `equalizer.band(0…9)` (mapped onto
+  the player's ±14 dB), and `playlist.slider` / `playtree.slider` for list scrolling.
+- **Text** variables: `$N` (name), `$F` (path), `$T` / `$t` (time), `$D` / `$d` (duration),
+  `$L` / `$l` (time left), `$V` (volume %), `$H` (tooltip of the control under the mouse), `$R` (rate).
+- **Actions** (`;`-separated): `vlc.play/pause/stop/mute/volumeUp/volumeDown/fullscreen/minimize/quit`,
+  `playlist.add/del/next/previous/sort/setRandom/setLoop`, `equalizer.enable/disable`,
+  `dialogs.file` (open files), `dialogs.popup` and the other dialogs (the player menu),
+  `<menu>.popup()`, `<window>.show/hide/setLayout`. Unsupported ones are logged once.

@@ -11,6 +11,8 @@ export interface ViewContext {
   res: SkinResources;
   script: ScriptHost;
   core: PlayerCore;
+  /** The skin's `player` object (what scripts see). */
+  player: object;
   rootDom: HTMLElement;
   /** Window/document this view renders into (may be an extra view window). */
   win: Window;
@@ -392,6 +394,8 @@ function makeEvent(el: WElement, e?: MouseEvent | KeyboardEvent) {
     offsetY: me ? me.clientY - rect.top : 0,
     screenX: me?.screenX ?? 0,
     screenY: me?.screenY ?? 0,
+    screenWidth: screen.availWidth,
+    screenHeight: screen.availHeight,
     button: me ? me.button + 1 : 0,
     shiftKey: !!e?.shiftKey,
     ctrlKey: !!e?.ctrlKey,
@@ -1722,7 +1726,8 @@ export class PlaylistElement extends WElement {
   getColumnAttribute(): string { return 'Title'; }
   setColumnAttribute(): void {}
   get count(): number { return this.ctx.core.playlist.length; }
-  get playlist(): unknown { return null; }
+  /** The playlist shown: always the current one (skins read its count and items). */
+  get playlist(): unknown { return (this.ctx.player as { currentPlaylist: unknown }).currentPlaylist; }
   set playlist(_v: unknown) {}
   get selectedItem(): number { return this.selected; }
   ensureVisible(): void {}

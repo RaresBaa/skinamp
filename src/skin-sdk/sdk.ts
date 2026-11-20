@@ -31,10 +31,11 @@ window.addEventListener('message', (e) => {
   if (m.type === 'state' && m.state) {
     const prev = state;
     state = m.state;
-    // The player sends cover art only once per track.
+    // The player sends cover art only once per track (possibly after the track started).
+    const newCover = !!state.track?.cover && state.track.cover !== prev?.track?.cover;
     if (state.track && !state.track.cover && prev?.track?.url === state.track.url) state.track.cover = prev.track.cover;
     emit('state', state);
-    if (!prev || prev.track?.url !== state.track?.url) emit('track', state);
+    if (!prev || prev.track?.url !== state.track?.url || newCover) emit('track', state);
     if (!prev || prev.playState !== state.playState) emit('playstate', state);
     if (!prev || prev.position !== state.position || prev.duration !== state.duration) emit('time', state);
     if (!prev || prev.volume !== state.volume || prev.muted !== state.muted || prev.balance !== state.balance) emit('volume', state);

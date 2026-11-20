@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com"
+    />
+    <title>YouTube Music</title>
+    <link rel="stylesheet" href="ytmusic.css" />
+  </head>
+  <body>
+    <nav id="side" aria-label="YouTube Music">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>YouTube Music</div>
+      <button data-nav="home" class="nav on">Home</button>
+      <button data-nav="search" class="nav">Search</button>
+      <div id="libnav" hidden>
+        <h3>Library</h3>
+        <button data-nav="liked" class="nav">Liked songs</button>
+        <button data-nav="playlists" class="nav">Playlists</button>
+        <button data-nav="albums" class="nav">Albums</button>
+        <button data-nav="artists" class="nav">Artists</button>
+        <button data-nav="history" class="nav">History</button>
+      </div>
+      <span class="spacer"></span>
+      <div id="account">
+        <img id="avatar" alt="" hidden />
+        <span id="who">Not signed in</span>
+        <button id="sign">Sign in</button>
+      </div>
+    </nav>
+    <div id="body">
+      <header id="top">
+        <button id="back" title="Back (Alt+←)" aria-label="Back" disabled>←</button>
+        <form id="searchform" role="search">
+          <input id="q" type="search" placeholder="Search songs, albums, artists, playlists" aria-label="Search" autocomplete="off" spellcheck="false" />
+          <ul id="suggest" role="listbox" hidden></ul>
+        </form>
+      </header>
+      <div id="chips" role="group" aria-label="Search filter" hidden>
+        <button data-filter="all" class="on">All</button>
+        <button data-filter="songs">Songs</button>
+        <button data-filter="videos">Videos</button>
+        <button data-filter="albums">Albums</button>
+        <button data-filter="artists">Artists</button>
+        <button data-filter="playlists">Playlists</button>
+      </div>
+      <main id="page" tabindex="-1"></main>
+    </div>
+    <div id="adbar" role="status" hidden><span>YouTube Music is playing an ad</span><button id="skipad" class="btn" hidden>Skip ad</button></div>
+    <div id="menu" role="menu" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="ytmusic.js"></script>
+  </body>
+</html>

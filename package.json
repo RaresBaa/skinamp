@@ -13,14 +13,16 @@
     "test-skin": "node scripts/make-test-skin.mjs",
     "test-wsz": "node scripts/make-test-wsz.mjs",
     "test-kjofol": "node scripts/make-test-kjofol.mjs",
+    "test-vlt": "node scripts/make-test-vlt.mjs",
     "test-video": "electron scripts/make-test-video.cjs samples/test-video.webm",
     "test-media": "node scripts/make-test-media.mjs",
     "pack-skin": "node scripts/pack-skin.mjs",
     "pack-samples": "node scripts/pack-skin.mjs skins/aurora samples/Aurora.skinamp",
     "test": "node scripts/make-test-skin.mjs && esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=dist/tests/engine.test.mjs --log-level=warning && node dist/tests/engine.test.mjs samples/OrbitTest.wmz",
     "corpus": "esbuild tests/corpus.ts --bundle --platform=node --format=esm --outfile=dist/tests/corpus.mjs --log-level=warning && node dist/tests/corpus.mjs",
-    "harness": "node scripts/make-test-skin.mjs && esbuild tests/harness/harness.ts --bundle --format=esm --platform=browser --target=es2022 --loader:.wmz=base64 --outfile=dist/harness/harness.js --log-level=warning && node -e \"for (const f of ['tests/harness/harness.html','src/renderer/styles.css']) require('fs').copyFileSync(f, 'dist/harness/' + require('path').basename(f))\"",
-    "screenshot": "npm run build && electron . --screenshot=screenshot.png"
+    "harness": "node scripts/make-test-skin.mjs && node scripts/build-harness.mjs",
+    "screenshot": "npm run build && electron . --screenshot=screenshot.png",
+    "ytm-smoke": "esbuild scripts/ytm-smoke.ts --bundle --platform=node --format=esm --outfile=dist/tests/ytm-smoke.mjs --log-level=warning && node dist/tests/ytm-smoke.mjs"
   },
   "devDependencies": {
     "electron": "^45.4.1",

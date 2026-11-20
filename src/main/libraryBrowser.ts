@@ -39,7 +39,7 @@ async function describe(name: string, path: string): Promise<LibraryEntry> {
     Object.assign(entry, {
       name: m.name || name,
       broken: false,
-      kind: ({ wmz: 'wmp', wsz: 'winamp', kjofol: 'kjofol' } as const)[m.source?.type ?? ''] ?? 'native',
+      kind: ({ wmz: 'wmp', wsz: 'winamp', kjofol: 'kjofol', vlt: 'vlc' } as const)[m.source?.type ?? ''] ?? 'native',
       author: m.author,
       description: m.description,
     });
@@ -126,7 +126,7 @@ export function registerLibraryBrowser(host: LibraryHost): void {
       defaultId: 1,
       cancelId: 1,
       message: `Remove "${name}" from the library?`,
-      detail: 'The .skinamp file goes to the Recycle Bin / Trash. The original .wmz or .wsz is not touched.',
+      detail: 'The .skinamp file goes to the Recycle Bin / Trash. The original skin file is not touched.',
     });
     if (response !== 0) return false;
     try {

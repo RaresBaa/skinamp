@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextAction, PlayerApi, SkinFile, SubtitleFile, Track } from '../shared/api';
+import type { YtPlayerStatus, YtQueueMode } from '../shared/ytmusic';
 
 const trackListeners: ((t: Track[]) => void)[] = [];
 const skinListeners: ((s: SkinFile) => void)[] = [];
@@ -16,7 +17,7 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   const files = Array.from(e.dataTransfer?.files ?? []);
   const paths = files.map((f) => webUtils.getPathForFile(f)).filter(Boolean);
-  const isSkin = (p: string) => /\.(wmz|wsz|kjofol|skinamp)$/i.test(p);
+  const isSkin = (p: string) => /\.(wmz|wsz|kjofol|vlt|skinamp)$/i.test(p);
   const skinPath = paths.find(isSkin);
   if (skinPath) {
     const skin = (await ipcRenderer.invoke('skin:dropped', skinPath)) as SkinFile | null;
@@ -83,6 +84,22 @@ const api: PlayerApi = {
     close: (target) => ipcRenderer.send('win:close', target),
     show: (target) => ipcRenderer.send('win:show', target),
     setFullscreen: (on) => ipcRenderer.send('win:fullscreen', on),
+  },
+  ytm: {
+    load: (videoId, autoplay) => ipcRenderer.send('ytm:load', videoId, autoplay),
+    command: (cmd) => ipcRenderer.send('ytm:command', cmd),
+    cover: (url) => ipcRenderer.invoke('ytm:cover', url),
+    more: (token) => ipcRenderer.invoke('ytm:more', token),
+    onStatus: (cb) => {
+      ipcRenderer.on('ytm:status', (_e, s: YtPlayerStatus) => cb(s));
+    },
+    onFrame: (cb) => {
+      ipcRenderer.on('ytm:frame', (_e, freq: Uint8Array, wave: Uint8Array) => cb(freq, wave));
+    },
+    onQueue: (cb) => {
+      ipcRenderer.on('ytm:queue', (_e, tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => cb(tracks, mode, start, continuation));
+    },
+    openWindow: () => ipcRenderer.send('ytm:open-window'),
   },
   devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
   captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),

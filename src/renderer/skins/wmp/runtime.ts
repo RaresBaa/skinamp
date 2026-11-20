@@ -19,7 +19,8 @@ import { createMediaCenter, createPlayerObject, PrefStore, WMP_LIBRARY_GLOBALS, 
 import { ALBUM_ART_IMAGES, alphaAt, canvasPixels, decodeImage, isDynamicImageName, SkinResources, type Bitmap } from './resources';
 import { com, ScriptHost } from './script';
 import { ViewHost } from './viewHost';
-import { findAll, findFirst, parseWms, type WmsNode } from './wmsParser';
+import { wmpString } from './wmpStrings';
+import { findAll, findFirst, IMPLICIT_SCRIPT_ATTR, implicitScriptFor, parseWms, type WmsNode } from './wmsParser';
 
 export interface WmpSkinInstance extends SkinInstance {
   /** Human-readable notes about things the skin uses that we don't support. */
@@ -40,7 +41,10 @@ export async function loadWmpSkin(file: SkinFile, core: PlayerCore, stage: HTMLE
   const wmsPath = res.list().find((p) => p.endsWith('.wms'));
   if (!wmsPath) throw new Error('This .wmz has no .wms skin definition');
   const doc = parseWms(res.text(wmsPath) ?? '');
-  return start(file.name, res, findFirst(doc, 'THEME') ?? doc, core, stage, opts);
+  const theme = findFirst(doc, 'THEME') ?? doc;
+  const implicit = implicitScriptFor(wmsPath, (n) => res.bytes(n) !== undefined);
+  if (implicit) theme.attrs[IMPLICIT_SCRIPT_ATTR] = implicit;
+  return start(file.name, res, theme, core, stage, opts);
 }
 
 /** Runs an imported skin from a .skinamp package (engine "wmp"). */
@@ -240,8 +244,8 @@ class WmpSkin implements WmpSkinInstance {
     return com({
       id: a.id ?? '',
       title: a.title ?? this.file.name,
-      author: a.author ?? '',
-      copyright: a.copyright ?? '',
+      author: wmpString(a.author ?? '') ?? a.author ?? '',
+      copyright: wmpString(a.copyright ?? '') ?? a.copyright ?? '',
       version: a.version ?? '',
       get currentViewID() {
         return rt.view.id;
@@ -254,7 +258,7 @@ class WmpSkin implements WmpSkinInstance {
       savePreference: (name: string, value: unknown) => skin.prefs.set(name, value),
       loadPreference: (name: string) => skin.prefs.get(name) ?? '--',
       logString: (s: unknown) => console.log('[wmp skin]', s),
-      loadString: () => '',
+      loadString: (ref: unknown) => wmpString(String(ref)) ?? '',
       playSound: (name: string) => {
         const url = skin.res.url(String(name));
         if (url) void new Audio(url).play().catch(() => {});
@@ -324,6 +328,7 @@ class ViewRuntime {
       res: skin.res,
       script: this.script,
       core: skin.core,
+      player: skin.player,
       rootDom: this.rootDom,
       win: host.win,
       doc: host.doc,
@@ -358,6 +363,10 @@ class ViewRuntime {
     s.define('theme', skin.themeFor(this));
     s.define('view', com(this.view));
     s.define('mediacenter', skin.mediacenter);
+    // Outside an input handler `event` still exists: bindings read event.screenWidth / screenHeight.
+    s.define('event', com({ screenWidth: screen.availWidth, screenHeight: screen.availHeight, x: 0, y: 0, keyCode: 0, button: 0, shiftKey: false, ctrlKey: false, altKey: false, returnValue: true, cancelBubble: false }));
+    const ambient = new Set(['controls', 'settings', 'network', 'currentmedia', 'currentplaylist', 'closedcaption', 'playlistcollection', 'mediacollection', 'cdromcollection', 'dvd']);
+    s.setFallback((name) => (ambient.has(name.toLowerCase()) ? (skin.player as unknown as Record<string, unknown>)[name] : undefined));
     s.define('ActiveXObject', function ActiveXObject() {
       throw new Error('ActiveX is not supported');
     });
@@ -523,7 +532,9 @@ class ViewRuntime {
   }
 
   private scriptSources(): { name: string; code: string }[] {
-    const files = [this.skin.theme.attrs.scriptfile, this.node.attrs.scriptfile]
+    const { theme } = this.skin;
+    const declared = theme.attrs.scriptfile || this.node.attrs.scriptfile;
+    const files = [theme.attrs.scriptfile, this.node.attrs.scriptfile, declared ? undefined : theme.attrs[IMPLICIT_SCRIPT_ATTR]]
       .filter(Boolean)
       .flatMap((s) => s!.split(/[;,]/))
       .map((s) => s.trim())

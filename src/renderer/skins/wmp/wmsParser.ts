@@ -53,7 +53,11 @@ export function decodeEntities(s: string): string {
 const LEAF_TAG = /(BUTTON|ELEMENT|SLIDER|TEXT|VIDEO|EFFECTS|PLAYLIST|SETTINGS|PLAYER|PROGRESSBAR)$/;
 
 /** Parses the whole document and returns a synthetic root whose children are the top-level elements. */
-export function parseWms(text: string): WmsNode {
+/**
+ * Parses loose XML. `leaf` names tags that never have children even when not self-closed
+ * (WMP skins write <BUTTON …> without closing it); other dialects pass their own.
+ */
+export function parseWms(text: string, leaf: RegExp = LEAF_TAG): WmsNode {
   const root: WmsNode = { tag: '#ROOT', attrs: {}, attrNames: {}, children: [] };
   let cur = root;
   let i = 0;
@@ -142,7 +146,7 @@ export function parseWms(text: string): WmsNode {
     }
 
     cur.children.push(node);
-    if (!selfClosing && !LEAF_TAG.test(node.tag)) cur = node;
+    if (!selfClosing && !leaf.test(node.tag)) cur = node;
   }
   return root;
 }
@@ -162,4 +166,17 @@ export function findAll(node: WmsNode, tag: string, out: WmsNode[] = []): WmsNod
     findAll(c, tag, out);
   }
   return out;
+}
+
+/**
+ * WMP also runs the script named like the skin definition (Kids.wms → Kids.js) in views that
+ * name no scriptFile; several skins, Microsoft's samples among them, rely on it. The loaders
+ * record that file on the THEME node under this attribute, so imported packages keep it too.
+ */
+export const IMPLICIT_SCRIPT_ATTR = 'skinamp:implicitscript';
+
+/** The implicit script's name for a .wms path, if `exists` finds it. */
+export function implicitScriptFor(wmsPath: string, exists: (name: string) => boolean): string | undefined {
+  const js = (wmsPath.split(/[\/]/).pop() ?? '').replace(/\.wms$/i, '.js');
+  return js !== '.js' && exists(js) ? js : undefined;
 }

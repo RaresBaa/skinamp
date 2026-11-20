@@ -11,6 +11,8 @@
 // not a security sandbox. What actually limits a hostile skin is that the
 // renderer is sandboxed and window.api only exposes harmless operations.
 
+import { wmpString } from './wmpStrings';
+
 const caseMaps = new WeakMap<object, Map<string, string>>();
 
 function memberMap(obj: object): Map<string, string> {
@@ -47,6 +49,8 @@ export function com<T extends object>(target: T): T {
       return typeof v === 'function' ? v.bind(t) : v;
     },
     set(t, key, value) {
+      // WMP resolves string-table references on assignment (tooltips, labels, text values).
+      if (typeof value === 'string' && /^\s*res:/i.test(value)) value = wmpString(value) ?? value;
       return Reflect.set(t, realKey(key), value);
     },
     has(t, key) {
@@ -73,6 +77,8 @@ export class ScriptHost {
   /** Implicit globals created by sloppy-mode assignments. */
   private store = new Map<string, unknown>();
   private evaluator: (code: string) => unknown = () => undefined;
+  /** Last resort for names nothing else defines (see setFallback). */
+  private fallback: (name: string) => unknown = () => undefined;
   private comEvents = new Map<string, string>();
   readonly errors: string[] = [];
 
@@ -87,7 +93,16 @@ export class ScriptHost {
     if (BLOCKED.has(key)) return undefined;
     if (key in globalThis) return (globalThis as Record<string, unknown>)[key];
     const hk = this.hostLower.get(key.toLowerCase());
-    return hk ? this.host.get(hk) : undefined;
+    return hk ? this.host.get(hk) : this.fallback(key);
+  }
+
+  /**
+   * Resolves names that neither the skin nor the host defines. Skins read the player's
+   * sub-objects unqualified (`network.bufferingProgress` in a NETWORK handler), which WMP allows.
+   * Anything the skin declares, including element ids, still wins.
+   */
+  setFallback(fn: (name: string) => unknown): void {
+    this.fallback = fn;
   }
 
   private assign(key: string, value: unknown): void {

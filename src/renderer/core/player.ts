@@ -23,6 +23,40 @@ export interface MediaBackend {
   embeddedSubtitle(url: string, index: number): Promise<string | null>;
 }
 
+/** What a remote engine (YouTube Music's hidden page) reports about the track it plays. */
+export interface RemoteStatus {
+  /** The playlist URL of the track this is about. */
+  url: string;
+  state: 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
+  position: number;
+  duration: number;
+  /** An ad plays before the track. */
+  ad: boolean;
+  error?: string;
+}
+
+/**
+ * Plays tracks the <video> element can't: YouTube Music's, through its own page. The core
+ * keeps the playlist, state and volume; the engine plays and reports back.
+ */
+export interface RemoteEngine {
+  handles(url: string): boolean;
+  load(url: string, autoplay: boolean): void;
+  play(): void;
+  pause(): void;
+  /** Release: a local track plays now. */
+  stop(): void;
+  seek(seconds: number): void;
+  setVolume(volume: number, muted: boolean): void;
+  setEq(enabled: boolean, gains: number[], preampDb: number, balance: number): void;
+  /** A remote cover image as a data: URL. */
+  cover(url: string): Promise<string | null>;
+  frequencies(out: Uint8Array): void;
+  waveform(out: Uint8Array): void;
+  readonly sampleRate: number;
+  onStatus(cb: (s: RemoteStatus) => void): void;
+}
+
 export interface MediaTrackInfo {
   label: string;
   /** ISO 639 code, or '' */
@@ -125,6 +159,17 @@ export class PlayerCore {
   /** Working around files that don't store their duration (see fixDuration). */
   private fixingDuration = false;
 
+  // ── Remote playback (RemoteEngine): the current track plays outside the <video> element ──
+  private remote?: RemoteEngine;
+  /** The current track plays through the remote engine. */
+  private remoteOn = false;
+  /** Loaded without autoplay (or failed): play() has to start it with a fresh load. */
+  private remoteCued = false;
+  private remotePos = 0;
+  private remoteAt = 0;
+  private remoteDur = 0;
+  private remoteOpened = false;
+
   private listeners = new Map<PlayerEvent, Set<() => void>>();
   private audioCtx?: AudioContext;
   private analyser?: AnalyserNode;
@@ -141,27 +186,32 @@ export class PlayerCore {
     this.subsTrack.mode = 'disabled';
 
     const m = this.media;
-    m.addEventListener('playing', () => this.setState('playing'));
+    m.addEventListener('playing', () => !this.remoteOn && this.setState('playing'));
     m.addEventListener('pause', () => {
-      if (this.switching || this.fixingDuration) return;
+      if (this.switching || this.fixingDuration || this.remoteOn) return;
       if (this.state !== 'stopped' && this.state !== 'ended') this.setState('paused');
     });
-    m.addEventListener('waiting', () => this.setState('buffering'));
+    m.addEventListener('waiting', () => !this.remoteOn && this.setState('buffering'));
     m.addEventListener('ended', () => {
-      if (!this.fixingDuration) this.onEnded();
+      if (!this.fixingDuration && !this.remoteOn) this.onEnded();
     });
     m.addEventListener('timeupdate', () => {
-      if (!this.fixingDuration) this.emit('time');
+      if (!this.fixingDuration && !this.remoteOn) this.emit('time');
     });
     m.addEventListener('durationchange', () => {
+      if (this.remoteOn) return;
       if (this.fixingDuration && Number.isFinite(m.duration)) this.endDurationFix();
       const t = this.current;
       // A stream's own duration is only what's left after its start offset.
       if (t && !this.streaming && Number.isFinite(m.duration)) t.duration = m.duration;
       this.emit('time');
     });
-    m.addEventListener('volumechange', () => this.emit('volume'));
+    m.addEventListener('volumechange', () => {
+      if (this.remoteOn) this.remote?.setVolume(m.volume, m.muted);
+      this.emit('volume');
+    });
     m.addEventListener('loadedmetadata', () => {
+      if (this.remoteOn) return;
       this.updateVideoSize();
       if (m.duration === Infinity && !this.streaming) this.fixDuration();
       this.emit('opened');
@@ -170,6 +220,7 @@ export class PlayerCore {
     m.addEventListener('resize', () => this.updateVideoSize());
     m.addEventListener('emptied', () => this.updateVideoSize());
     m.addEventListener('error', () => {
+      if (this.remoteOn) return;
       this.switching = false;
       this.fixingDuration = false;
       // Not something Chromium can play: try again through ffmpeg.
@@ -253,11 +304,17 @@ export class PlayerCore {
     return this.playlist[this.index];
   }
   get position(): number {
+    if (this.remoteOn) {
+      const moving = this.state === 'playing' ? (performance.now() - this.remoteAt) / 1000 : 0;
+      const d = this.duration;
+      return Math.max(0, d ? Math.min(d, this.remotePos + moving) : this.remotePos + moving);
+    }
     if (this.pendingSeek !== null) return this.pendingSeek;
     if (this.fixingDuration) return 0;
     return (this.streaming ? this.offset : 0) + (this.media.currentTime || 0);
   }
   get duration(): number {
+    if (this.remoteOn) return this.remoteDur || this.current?.duration || 0;
     if (this.streaming) return this.details?.info?.duration || this.current?.duration || 0;
     const d = this.media.duration;
     return Number.isFinite(d) ? d : this.current?.duration ?? 0;
@@ -278,6 +335,16 @@ export class PlayerCore {
     this.playlist.push(...tracks);
     this.emit('playlist');
     if (playNow || this.index < 0) this.load(first, playNow);
+  }
+
+  /** Inserts entries at `at` (e.g. right after the current one, for "play next"). */
+  insert(at: number, tracks: Track[]): void {
+    if (!tracks.length) return;
+    if (!this.playlist.length) return this.add(tracks, false);
+    const i = Math.max(0, Math.min(this.playlist.length, Math.floor(at)));
+    this.playlist.splice(i, 0, ...tracks);
+    if (this.index >= i) this.index += tracks.length;
+    this.emit('playlist');
   }
 
   /** Removes playlist entries. If the playing one goes, the entry that takes its place is loaded. */
@@ -312,6 +379,7 @@ export class PlayerCore {
 
   clear(): void {
     this.stop();
+    this.leaveRemote();
     this.playlist = [];
     this.index = -1;
     this.loadToken++;
@@ -332,6 +400,8 @@ export class PlayerCore {
     const url = this.playlist[index].url;
     this.resetSource();
     this.wantPlay = autoplay;
+    if (this.remote?.handles(url)) return this.loadRemote(autoplay);
+    this.leaveRemote();
     this.media.src = url;
     this.updateVideoSize();
     this.emit('track');
@@ -342,6 +412,102 @@ export class PlayerCore {
     });
     if (autoplay) void this.play();
     else this.setState('stopped');
+  }
+
+  /** Plugs in the engine for tracks the <video> element can't play (YouTube Music). */
+  attachRemote(engine: RemoteEngine): void {
+    this.remote = engine;
+    engine.onStatus((s) => this.onRemoteStatus(s));
+  }
+
+  /** Whether the current track plays through the remote engine. */
+  get isRemote(): boolean {
+    return this.remoteOn;
+  }
+
+  private loadRemote(autoplay: boolean): void {
+    const r = this.remote!;
+    const t = this.current!;
+    if (!this.remoteOn && this.media.getAttribute('src')) {
+      this.media.pause();
+      this.media.removeAttribute('src');
+      this.media.load();
+    }
+    this.remoteOn = true;
+    this.remoteCued = !autoplay;
+    this.remotePos = 0;
+    this.remoteAt = performance.now();
+    this.remoteDur = t.duration || 0;
+    this.remoteOpened = false;
+    this.detailsP = Promise.resolve(null);
+    r.setVolume(this.media.volume, this.media.muted);
+    this.applyEq();
+    // Cued tracks are loaded by play(): YouTube can't start a merely cued video by itself.
+    if (autoplay) r.load(t.url, true);
+    this.updateVideoSize();
+    this.emit('track');
+    this.emit('tracks');
+    this.emit('time');
+    this.setState(autoplay ? 'buffering' : 'stopped');
+    if (t.art && !t.cover) {
+      void r.cover(t.art).then((data) => {
+        if (!data || this.current !== t) return;
+        t.cover = data;
+        // Skins pick up cover art on a track change; keep WMP's open state where it was.
+        this.emit('track');
+        if (this.remoteOpened) this.emit('opened');
+      });
+    }
+  }
+
+  /** A local track takes over: the remote engine stops and lets go. */
+  private leaveRemote(): void {
+    if (!this.remoteOn) return;
+    this.remoteOn = false;
+    this.remoteCued = false;
+    this.remote?.stop();
+  }
+
+  private onRemoteStatus(s: RemoteStatus): void {
+    const t = this.current;
+    if (!this.remoteOn || this.remoteCued || !t || s.url !== t.url) return;
+    if (s.ad) {
+      // Ads play as they would on the site; the track waits.
+      if (this.wantPlay) this.setState('buffering');
+      return;
+    }
+    if (s.state === 'error') {
+      const msg =
+        s.error === 'consent' ? "Accept YouTube's cookie notice in the window that opened, then press play" : s.error || 'YouTube Music could not play this track';
+      this.remoteCued = true;
+      return this.fail(msg);
+    }
+    this.remotePos = s.position;
+    this.remoteAt = performance.now();
+    if (s.duration > 0 && Math.abs(s.duration - this.remoteDur) > 0.5) {
+      this.remoteDur = s.duration;
+      t.duration = s.duration;
+    }
+    if (!this.remoteOpened && s.duration > 0) {
+      this.remoteOpened = true;
+      this.emit('opened');
+    }
+    switch (s.state) {
+      case 'playing':
+        this.setState('playing');
+        break;
+      case 'paused':
+        if (this.state !== 'stopped' && this.state !== 'ended') this.setState('paused');
+        break;
+      case 'buffering':
+      case 'loading':
+        if (this.wantPlay) this.setState('buffering');
+        break;
+      case 'ended':
+        if (this.state !== 'ended' && this.state !== 'stopped') this.onEnded();
+        break;
+    }
+    this.emit('time');
   }
 
   private resetSource(): void {
@@ -526,6 +692,19 @@ export class PlayerCore {
       if (!this.playlist.length) return;
       this.load(0, false);
     }
+    if (this.remoteOn) {
+      this.wantPlay = true;
+      if (this.remoteCued) {
+        this.remoteCued = false;
+        this.lastError = '';
+        this.remote!.load(this.current!.url, true);
+      } else {
+        if (this.state === 'ended') this.seek(0);
+        this.remote!.play();
+      }
+      if (this.state !== 'playing') this.setState('buffering');
+      return;
+    }
     this.ensureAnalyser();
     this.wantPlay = true;
     if (this.state === 'ended') this.seek(0);
@@ -538,6 +717,13 @@ export class PlayerCore {
 
   pause(): void {
     this.wantPlay = false;
+    if (this.remoteOn) {
+      this.remotePos = this.position;
+      this.remoteAt = performance.now();
+      this.remote!.pause();
+      if (this.state === 'buffering') this.setState('paused');
+      return;
+    }
     this.media.pause();
   }
 
@@ -549,6 +735,15 @@ export class PlayerCore {
   stop(): void {
     this.setState('stopped');
     this.wantPlay = false;
+    if (this.remoteOn) {
+      if (!this.remoteCued) {
+        this.remote!.pause();
+        this.remote!.seek(0);
+      }
+      this.remotePos = 0;
+      this.emit('time');
+      return;
+    }
     this.media.pause();
     if (this.streaming && (this.offset > 0 || this.pendingSeek !== null)) void this.switchSource(true, 0);
     else if (this.media.src) this.media.currentTime = 0;
@@ -579,9 +774,17 @@ export class PlayerCore {
   }
 
   seek(seconds: number): void {
-    if (!this.media.src) return;
+    if (!this.media.src && !this.remoteOn) return;
     const d = this.duration;
     const to = Math.max(0, d ? Math.min(seconds, d - 0.05) : seconds);
+    if (this.remoteOn) {
+      if (!Number.isFinite(to) || this.remoteCued) return;
+      this.remote!.seek(to);
+      this.remotePos = to;
+      this.remoteAt = performance.now();
+      this.emit('time');
+      return;
+    }
     if (this.streaming) {
       // Where the stream can seek already: just seek it. Otherwise restart ffmpeg there,
       // debounced, so dragging a seek bar doesn't spawn a process per pixel.
@@ -636,12 +839,20 @@ export class PlayerCore {
 
   /** Fills `out` with frequency bins (0-255). Returns false when no analyser exists yet. */
   frequencies(out: Uint8Array<ArrayBuffer>): boolean {
+    if (this.remoteOn) {
+      this.remote!.frequencies(out);
+      return true;
+    }
     if (!this.analyser) return false;
     this.analyser.getByteFrequencyData(out);
     return true;
   }
 
   waveform(out: Uint8Array<ArrayBuffer>): boolean {
+    if (this.remoteOn) {
+      this.remote!.waveform(out);
+      return true;
+    }
     if (!this.analyser) return false;
     this.analyser.getByteTimeDomainData(out);
     return true;
@@ -653,7 +864,7 @@ export class PlayerCore {
 
   /** Frequency-bin index for band `i` of `bands`, spaced logarithmically from 40 Hz to 12 kHz. */
   bandBin(i: number, bands: number): number {
-    const nyquist = (this.audioCtx?.sampleRate ?? 48000) / 2;
+    const nyquist = ((this.remoteOn ? this.remote!.sampleRate : this.audioCtx?.sampleRate) ?? 48000) / 2;
     const freq = 40 * Math.pow(12000 / 40, i / Math.max(1, bands - 1));
     return Math.min(this.analyserBins - 1, Math.round((freq / nyquist) * this.analyserBins));
   }
@@ -697,6 +908,7 @@ export class PlayerCore {
     this.emit('volume');
   }
   private applyEq(): void {
+    if (this.remoteOn) this.remote!.setEq(this.eqOn, this.eqGains, this.eqPreamp, this._balance);
     this.filters.forEach((f, i) => f.gain.setTargetAtTime(this.eqOn ? this.eqGains[i] : 0, f.context.currentTime, 0.02));
     const t = this.audioCtx?.currentTime ?? 0;
     this.preampNode?.gain.setTargetAtTime(this.eqOn ? Math.pow(10, this.eqPreamp / 20) : 1, t, 0.02);

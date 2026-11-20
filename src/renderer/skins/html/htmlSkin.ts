@@ -38,8 +38,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   let coverSentFor = '';
   const snapshot = (): PlayerSnapshot => {
     const t = core.current;
-    const cover = t && t.url !== coverSentFor ? t.cover : undefined;
-    if (t) coverSentFor = t.url;
+    // Keyed on the cover too: YouTube Music artwork arrives after the track starts.
+    const coverKey = t ? `${t.url}|${t.cover?.length ?? 0}` : '';
+    const cover = t && coverKey !== coverSentFor ? t.cover : undefined;
+    if (t) coverSentFor = coverKey;
     return {
       playState: core.state,
       position: core.position,

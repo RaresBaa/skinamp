@@ -11,9 +11,9 @@ import { unzipSync } from 'fflate';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
 import { decodeImage, parseColor, type Bitmap } from '../wmp/resources';
-import { decodeText, findFirst, parseWms, type WmsNode } from '../wmp/wmsParser';
+import { decodeText, findFirst, IMPLICIT_SCRIPT_ATTR, implicitScriptFor, parseWms, type WmsNode } from '../wmp/wmsParser';
 
-export const WMZ_IMPORTER = 'skinamp-wmz@1';
+export const WMZ_IMPORTER = 'skinamp-wmz@2';
 
 /** JSON form of a WmsNode (no parent links). */
 export interface WmsJson {
@@ -57,7 +57,6 @@ export async function importWmz(fileName: string, wmz: Uint8Array): Promise<Impo
   const doc = parseWms(decodeText(byNorm.get(wmsKey)!));
   const theme = findFirst(doc, 'THEME') ?? doc;
   const files = new Map<string, Uint8Array>();
-  files.set('wmp/theme.json', textFile(JSON.stringify(toJson(theme))));
 
   // Scripts referenced by the theme and its views.
   const scripts: Record<string, string> = {};
@@ -67,6 +66,12 @@ export async function importWmz(fileName: string, wmz: Uint8Array): Promise<Impo
     n.children.forEach(collect);
   };
   collect(theme);
+  const implicit = implicitScriptFor(wmsKey, (n) => byNorm.has(norm(n)) || [...byNorm.keys()].some((k) => k.endsWith('/' + norm(n))));
+  if (implicit) {
+    theme.attrs[IMPLICIT_SCRIPT_ATTR] = implicit;
+    scriptRefs.add(implicit);
+  }
+  files.set('wmp/theme.json', textFile(JSON.stringify(toJson(theme))));
   const usedAsScript = new Set<string>();
   for (const ref of scriptRefs) {
     if (/^res:/i.test(ref)) continue;

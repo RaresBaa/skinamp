@@ -62,6 +62,27 @@ class Media {
   isIdentical(other: unknown): boolean { return other instanceof Media && other.track === this.track; }
 }
 
+/** A playlist that is not the player's (playlistCollection.newPlaylist): holds items, plays nothing. */
+function detachedPlaylist(name: string) {
+  const items: unknown[] = [];
+  return com({
+    name,
+    get count() { return items.length; },
+    item: (i: number) => items[Number(i)] ?? null,
+    appendItem: (m: unknown) => void items.push(m),
+    insertItem: (i: number, m: unknown) => void items.splice(Number(i), 0, m),
+    removeItem: (m: unknown) => {
+      const i = items.indexOf(m);
+      if (i >= 0) items.splice(i, 1);
+    },
+    moveItem: (from: number, to: number) => void items.splice(Number(to), 0, ...items.splice(Number(from), 1)),
+    clear: () => void (items.length = 0),
+    getItemInfo: () => '',
+    setItemInfo: () => {},
+    get attributeCount() { return 0; },
+  });
+}
+
 export function createPlayerObject(core: PlayerCore) {
   // WMP goes osMediaChanging → … → osMediaOpen on every track change; skins key off
   // OpenState_onchange == osMediaOpen to refresh metadata, so model the transition.
@@ -200,6 +221,14 @@ export function createPlayerObject(core: PlayerCore) {
     getByGenre: () => currentPlaylist,
     getAttributeStringCollection: () => com({ count: 0, item: () => '' }),
     getPlaylistNames: () => com({ count: 0, item: () => '' }),
+    getByQuery: () => currentPlaylist,
+    newQuery: () => com({ addCondition: () => {}, beginNextGroup: () => {} }),
+    // A detached, empty playlist: we keep no media library, so nothing is ever saved.
+    newPlaylist: (name: unknown) => detachedPlaylist(String(name ?? '')),
+    importPlaylist: (pl: unknown) => pl,
+    remove: () => {},
+    setDeleted: () => {},
+    isDeleted: () => false,
   });
 
   return com({
@@ -226,7 +255,7 @@ export function createPlayerObject(core: PlayerCore) {
     mediaCollection: emptyCollection,
     playlistCollection: emptyCollection,
     get error() { return com({ errorCount: core.lastError ? 1 : 0, clearErrorQueue: () => (core.lastError = ''), item: () => com({ errorDescription: core.lastError }) }); },
-    get network() { return com({ bufferingProgress: 100, downloadProgress: 100, bitRate: 0 }); },
+    get network() { return com({ bufferingProgress: 100, downloadProgress: 100, bitRate: 0, receptionQuality: 100, bufferingCount: 0, bufferingTime: 0, lostPackets: 0, receivedPackets: 0, recoveredPackets: 0, sourceProtocol: 'file', bandWidth: 0, frameRate: 0, framesSkipped: 0 }); },
     // Captions: WMP's SAMI API mapped onto the player's subtitle tracks.
     get closedCaption() {
       return com({

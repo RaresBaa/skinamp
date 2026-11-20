@@ -2,8 +2,9 @@
 
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
-**Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins** and **K-Jöfol skins**. Planned:
-importers for Winamp 3/5 and VLC skins, and a built-in, skinnable YouTube Music client.
+**Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins**, **K-Jöfol skins** and **VLC `.vlt` skins**.
+It also plays **YouTube Music**: search and browse it in its own window, and its songs play
+in whatever skin is loaded. Planned: an importer for Winamp 3/5 skins.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
@@ -14,6 +15,9 @@ Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.m
   to PNG and run by a built-in classic runtime with the main window, equalizer and playlist.
 - **Imported K-Jöfol skins** (`.kjofol` or `.zip`). The `.rc` file's controls become a native skin;
   magenta areas are see-through and click-through.
+- **Imported VLC skins** (`.vlt`). The theme's windows, layouts and controls become a native skin
+  run by a built-in skins2 runtime: resizable layouts, toggled playlist and equalizer windows,
+  sliders, popup menus and `$`-variable text.
 
 ## Running
 
@@ -24,12 +28,14 @@ npm start                # build + launch
 ```
 
 - Drop audio/video files on the window, or right-click → **Open files…**
-- **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz` or `.kjofol` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
-- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / K-Jöfol files at once.
+- **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
+- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / `.vlt` / K-Jöfol files at once.
 - **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work. The playlist supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons: remove selected, crop, remove all or duplicates, select all / none / invert, sort, reverse, randomize and new list. EQ Auto, Add URL, file info, options and saving or loading lists do nothing yet.
-- **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
+- **VLC skins:** the theme's playlist and equalizer windows open docked to the main window, where the theme places them (or below it). Drag the theme's resize edges to resize; layouts switch as the theme defines (for example a minimal mode). Not supported yet: maximize, playback speed, always-on-top from the skin (use the player menu), saving and loading playlists, repeat-one, bitmap fonts (drawn with the default font).
+- **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp / K-Jöfol / VLC), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
+- **YouTube Music:** right-click → **YouTube Music…** opens a window with Home, search (all, songs, videos, albums, artists, playlists, with suggestions), album / artist / playlist pages and, once signed in, your library (liked songs, playlists, albums, artists, history). Click a song to play it: on an album or playlist page the list plays from there, elsewhere the song starts its radio, which keeps growing as it plays. Each row and card has Play / Play next / Add to playlist; right-click for Start radio and links to the artist and album. **Play** replaces the player's playlist; the others add to it. The tracks then play in the current skin like local files: seek, volume, the equalizer, balance and visualizers all work. **Sign in** opens music.youtube.com in a window of its own: you sign in with Google there, and the player never sees your password. Without signing in, YouTube plays ads before and after tracks; they play as on the site, and the YouTube Music window shows **Skip ad** when YouTube offers it. `--ytmusic` opens the window at startup.
 - Space = play/pause. Mouse wheel over the default skin = volume.
 - **Video:** in the default skin, a video panel slides out beside the disc. Double-click it (or use its ⛶ button) for fullscreen, where Esc or a double-click exits, Space pauses, ←/→ seek, ↑/↓ change the volume, C cycles subtitles and A cycles audio tracks. Native skins show video in a `data-video` region, and WMP skins in their `VIDEO` elements.
 - **Subtitles:** `movie.srt`, `movie.en.srt` and the like (`.srt`, `.vtt`, `.ass`/`.ssa`) next to a video load automatically. Drop a subtitle file on the window, or use right-click → **Subtitles → Load subtitle file…**. Text subtitles embedded in MKV/MP4 are listed too. ASS styling is not rendered; its text, italics and top/bottom placement are.
@@ -46,6 +52,7 @@ npm start                # build + launch
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
 | `npm run test-wsz` | Generate `samples/ClassicTest.wsz`, a synthetic Winamp classic skin with every sprite in a distinct colour |
+| `npm run test-vlt` | Generate `samples/VltTest.vlt`, a synthetic VLC theme (tar.gz): anchored resizable panels, an included playlist window, popup menu, radial slider, animated bitmap, two layouts |
 | `npm run test-kjofol` | Generate `samples/KjofolTest.kjofol`, a synthetic K-Jöfol skin (shaped panel, value maps, knob, bitmap fonts) |
 | `npm run test-video` | Record `samples/test-video.webm` (6 s, 640×360, with a tone) using Electron's MediaRecorder. Like other MediaRecorder files it stores no duration, which the player works out itself. |
 | `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
@@ -53,8 +60,11 @@ npm start                # build + launch
 | `SKINAMP_LOG=1 electron .` | Print renderer logs in the terminal, including click-through decisions |
 | `npm run pack-skin -- <folder> <out.skinamp>` | Validate a skin folder and pack it (`npm run pack-samples` builds Aurora) |
 | `npm run harness` | Build a browser harness that runs the real renderer with a mocked `window.api` |
+| `npm run ytm-smoke` | Live check of the YouTube Music client against the real API, signed out (needs the network): search and filters, continuations, playlists, albums, radio, suggestions, home |
+| `node tests/harness/ytm-e2e.mjs` | End-to-end YouTube Music playback in the built app (needs the network and `npm run build`): plays a radio and checks state, duration, cover art, visualizer frames, pause, seek, volume, next, and moving on at the end of a track. Signed out, ads make it slow. `SKINAMP_YTM_SHOW=1` shows the hidden player page. |
 | `node tests/harness/shoot.mjs "skin=wmp&track=1" out.png 3000 "click:222:100"` | Screenshot the harness in headless Chrome, with real mouse input |
 | `node tests/harness/batch.mjs <skins> <out> 4 . [convert]` | Render every `.wmz` in a folder (optionally after converting it to `.skinamp`) and summarise errors |
+| `node tests/harness/skinpage.mjs <skin> out.png "click:24:321,drag:…" "state=playing"` | Import a VLC / K-Jöfol / Winamp classic skin with the real importer and run the result in headless Chrome against a stub SDK (`tests/harness/sdk-stub.js`), with real mouse input. Prints the import warnings and the commands the skin sent. Needs `npm run harness`. |
 
 ## Architecture
 
@@ -64,11 +74,17 @@ src/main/        Electron main: frameless transparent windows, IPC, media:// and
   subtitles.ts   Sidecar subtitle discovery and decoding
   libraryBrowser.ts  The skin library browser window (previews read straight from the packages)
 src/library/     The library browser page (its own preload: src/preload/libraryPreload.ts)
+src/ytmusic/     The YouTube Music window (preload: src/preload/ytmusicPreload.ts)
+src/main/ytmusic/  YouTube Music: innertube.ts (API client), parse.ts (responses → shared/ytmusic.ts model),
+                 session.ts (the persist:ytmusic session), player.ts (hidden music.youtube.com page),
+                 index.ts (windows + IPC). The page's preload, src/preload/ytPlayerPreload.ts, drives its
+                 <video> and runs the EQ / analyser; src/renderer/core/ytRemote.ts is the player's side.
 src/preload/     The only bridge to the renderer (window.api). It also handles file drops.
 src/shared/      .skinamp manifest + package read/write, the player↔skin message types
 src/skin-sdk/    window.skinamp, injected into native skins
 src/skin-runtimes/winampClassic.ts  Runtime embedded in imported .wsz skins (main window, EQ, playlist)
 src/skin-runtimes/kjofol.ts         Runtime embedded in imported K-Jöfol skins
+src/skin-runtimes/vlc.ts            Runtime embedded in imported VLC skins (vlcCore.ts: placement, expressions, Bézier, text)
 src/renderer/
   core/player.ts        Playback core: playlist, <video> engine, 10-band EQ, analyser. Skins only talk to this.
   core/videoFullscreen.ts  Fullscreen video overlay, shared by every skin engine
@@ -78,11 +94,13 @@ src/renderer/
   skins/import/wmz.ts   .wmz → .skinamp importer (never runs skin code)
   skins/import/wsz.ts   .wsz → .skinamp importer (html engine + the classic runtime)
   skins/import/kjofol.ts  K-Jöfol → .skinamp importer (kjofolRc.ts parses the .rc file)
+  skins/import/vlt.ts   VLC .vlt → .skinamp importer (tar.gz / tar / zip; src/shared/tar.ts)
   skins/defaultSkin.ts  The built-in round skin.
   skins/wmp/            Windows Media Player skin importer and runtime:
     wmsParser.ts    Tolerant .wms parser (UTF-16, case-insensitive, sloppy XML)
     resources.ts    .wmz unzip, exact-colour image decoding, colour keys, hit pixels
     script.ts       JScript host: shared scope per view, case-insensitive COM objects
+    wmpStrings.ts   WMP's string table (res://wmploc.dll/RT_STRING/#n)
     objectModel.ts  player / settings / controls / currentMedia / mediacenter shim
     elements.ts     VIEW, SUBVIEW, BUTTON, BUTTONGROUP, SLIDER, CUSTOMSLIDER, TEXT, VIDEO, EFFECTS, PLAYLIST…
     runtime.ts      Builds views, applies attributes, wmpprop bindings, events, views
@@ -100,9 +118,12 @@ the sandbox and the small API.
 
 ## WMP skin compatibility
 
-These rules were checked against 22 classic skins from the
+These rules were checked against 175 skins from the
 [Windows Media Player Skins Collection](https://archive.org/details/windowsmediaplayerskinscollection)
-with `npm run corpus`: all 22 parse, and all their scripts compile.
+(`test-skins/wmp`): all parse and compile (`npm run corpus`), and all load in the render harness
+(`batch.mjs`). The script errors left in about 40 of them are bugs in the skins themselves (calls
+to functions or element ids the skin never defines). WMP hides those, and so do we: they only go
+to the devtools log.
 
 **Supported:**
 
@@ -117,6 +138,9 @@ with `npm run corpus`: all 22 parse, and all their scripts compile.
 - **Property-change handlers** (`value_onchange`, `currentPosition_onchange`, `playState_onchange`, `openState_onchange`, `videoZoom_onchange`…) on elements, `PLAYER`, `CONTROLS`, `MEDIACENTER` and `VIEW`
 - Handlers run in their element's scope (`value_onchange="player.settings.volume = value"`), with or without a `JScript:` / `wmpprop:` prefix
 - The shared library `res://wmploc.dll/RT_TEXT/#132` and its `ps*` / `os*` constants, provided natively
+- WMP's string table: `res://wmploc.dll/RT_STRING/#n` (also `res://wmploc/…`, `res://-/…`) in attributes, script assignments and `theme.loadString`
+- The script named like the `.wms` (`Kids.wms` → `Kids.js`), which WMP runs in views that list no `scriptFile`
+- Player sub-objects used unqualified in handlers (`network.bufferingProgress` inside `<NETWORK>`), `event.screenWidth` / `screenHeight`, `playlistCollection.newPlaylist`, `PLAYLIST.playlist`
 - `jscript:` attribute expressions, `scriptFile` sources, `function player::Event()` handlers
 - `moveTo`, `alphaBlendTo`, `onendmove` / `onendalphablend`, view `timerInterval` / `ontimer`, and `onload`, which drives startup animations
 - View `onkeydown` / `onkeypress` with `event.keyCode`
@@ -132,8 +156,7 @@ with `npm run corpus`: all 22 parse, and all their scripts compile.
 
 **Not yet:**
 
-- Other built-in `res://wmploc…` resources (string tables, stock images)
-- Other built-in WMP scripts (`res://-/RT_TEXT/#169`) and string tables
+- WMP's stock images (`res://wmploc/RT_IMAGE/#n`) and its other built-in script (`res://-/RT_TEXT/#169`). Windows 10's WMP no longer ships these either.
 - Keyboard events on individual elements (only the view receives them)
 - Drag-and-drop onto extra view windows (drop on the main window instead)
 
@@ -145,7 +168,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
 2. ✅ `.wmz` loader and renderer (views, clipping, button groups, sliders, text)
 3. ✅ Bindings, JScript, events, animations
 4. ✅ Multi-window views, property-change handlers, resizable views, a static scan of real skins
-5. ✅ Tested against 174 real skins. Added a real 10-band equalizer, `POPUP`/`LISTBOX`/`EDITBOX`, and album art (`WMPImage_AlbumArt*`).
+5. ✅ Tested against 175 real skins. Added a real 10-band equalizer, `POPUP`/`LISTBOX`/`EDITBOX`, and album art (`WMPImage_AlbumArt*`).
 6. ✅ The `.skinamp` format: native HTML skins with an SDK, a `.wmz` importer, and a skin library
 7. ✅ **Video, in the player and in skins**
    - ✅ The default skin shows a video panel when a video track starts. Fullscreen has auto-hiding controls.
@@ -156,14 +179,16 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - Later: full ASS rendering (libass-wasm), bitmap subtitles (PGS/VobSub), hardware-accelerated transcoding.
 8. **More skin importers.** Each converts to `.skinamp`, like `.wmz` does today.
    - ✅ **Winamp 2 classic `.wsz`**: sprite BMPs, `region.txt`, `pledit.txt`, `viscolor.txt`, using the fixed 275×116 layout plus the EQ and playlist windows. Webamp (MIT) is the reference. Balance, preamp and the playlist editing menus work. Later: double size, the oscilloscope, `cursors`, `gen.bmp`, resizable playlist, saving and loading playlists.
-   - **VLC skins2 `.vlt`**: XML theme, layouts, animated bitmaps, multiple windows and variables such as `vlc.isPlaying`. Close to the WMP engine's model.
+   - ✅ **VLC skins2 `.vlt`** (tar.gz, tar or zip): bitmaps and sub-bitmaps with their alphacolor, fonts, `<Include>`, windows with several layouts (`setLayout`), panels and controls placed with VLC's anchor and keep-ratio rules so resizable layouts reflow, images (mosaic / scale, animated, album art), buttons, checkboxes, Bézier sliders with frame-strip backgrounds, radial sliders, `$`-variable text, playlists / playtrees with scroll sliders, video, popup menus, and boolean expressions over `vlc.*`, `playlist.*`, `equalizer.*` and window variables. Windows are composed into one host window, docked where the theme places them. Built from VLC's `skin.dtd` and checked against VLC's default theme and the 16 most-downloaded themes on videolan.org. Later: bitmap fonts, maximize, playback speed, repeat-one, saving playlists, a real tree view.
    - ✅ **K-Jöfol `.kjofol` / zip**: the main `.rc` window, following Noatun's K-Jöfol loader (GPL, read for reference only). Pressed backgrounds, grey value-map seek bar and volume knob, equalizer sliders, bitmap fonts (title, time, volume), analyzer; magenta is transparent. Tested with the four skins Noatun ships (kjofol, HexoBronx, phong, vibrocentric). Later: dock and window-shade modes, the playlist window, pitch, kbps/kHz, oscilloscope.
    - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
    - ✅ A library browser with previews, search and type filters. Later: multi-window native skins.
-9. **YouTube Music inside the player**
-   - **Sign-in**: a music.youtube.com login window in its own persistent session partition. No passwords are stored by us.
-   - **Our own UI**, rendered by the player and skinnable: search (songs, albums, artists, playlists), result lists, album, artist and playlist pages, your library and liked songs, Home and mixes, queue, and "start radio".
-   - **Data** comes from YouTube Music's internal web API (InnerTube, the approach ytmusicapi uses), called with the signed-in session.
-   - **Playback** comes from a hidden music.youtube.com player driven by injected script. It reports position, duration, state and cover art, and receives play, pause, seek, next and volume commands.
-   - **A source abstraction in `PlayerCore`.** Local files and YT Music tracks share one playlist and one `currentMedia`, so every skin works unchanged: WMP (`player.currentMedia`, `controls.*`, playlist elements), native (SDK snapshot plus new `search` and `browse` commands) and the imported formats above. The visualizer and EQ use the hidden player's audio routed into the same analyser where possible.
+9. ✅ **YouTube Music inside the player**
+   - ✅ **Sign-in**: music.youtube.com in a window of its own, in a persistent session partition (`persist:ytmusic`). The password goes to Google only; we keep nothing but that session's cookies.
+   - ✅ **Our own UI** (the YouTube Music window): Home, search with filters and suggestions, album, artist and playlist pages, the library (liked songs, playlists, albums, artists, history), play / play next / add, "start radio", artist mixes.
+   - ✅ **Data** from YouTube Music's internal web API (InnerTube, the approach ytmusicapi uses), called by the main process with the session (SAPISIDHASH when signed in). The parser walks the responses for the renderers it knows rather than fixed paths.
+   - ✅ **Playback** from a hidden music.youtube.com page. Its preload (isolated from YouTube's scripts) loads tracks through the page's own player API, reports state / position / duration, and keeps YouTube Music from moving on to tracks of its own queue.
+   - ✅ **A remote engine in `PlayerCore`.** `ytm:<videoId>` tracks share the playlist with local files, so every skin works unchanged (WMP `currentMedia` / `controls`, the SDK, the imported formats). The 10-band EQ, preamp and balance run inside the hidden page (Web Audio on YouTube's MediaSource audio), and its analyser frames feed the skins' visualizers. Cover art is fetched into the track.
+   - Ads play as on the site and are never blocked; the window offers YouTube's own **Skip ad** when YouTube does.
+   - Later: the YouTube Music pages inside skins (SDK `search` / `browse` commands), liking songs and editing playlists, lyrics, gapless transitions (each track loads in the page, about a second).
    - Caveats: unofficial API, so it can break when YouTube changes it. Respect its terms: no downloading and no ad stripping.

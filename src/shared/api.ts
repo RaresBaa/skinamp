@@ -1,7 +1,9 @@
 // Contract between main process, preload and renderer.
 
+import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter } from './ytmusic';
+
 export interface Track {
-  /** Opaque URL served by the app's media protocol (never a raw file path). */
+  /** Opaque URL served by the app's media protocol (never a raw file path), or ytm:<videoId>. */
   url: string;
   title: string;
   artist: string;
@@ -11,6 +13,8 @@ export interface Track {
   fileName: string;
   /** data: URL of embedded cover art, if any. */
   cover?: string;
+  /** Remote artwork (YouTube Music), fetched into `cover` when the track plays. */
+  art?: string;
 }
 
 /** One stream of a media file, as ffmpeg reports it. */
@@ -81,8 +85,8 @@ export interface SkinFile {
 export interface LibraryEntry {
   name: string;
   path: string;
-  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, a K-Jöfol skin, or made as a .skinamp. */
-  kind: 'native' | 'wmp' | 'winamp' | 'kjofol';
+  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, a K-Jöfol skin, a VLC .vlt, or made as a .skinamp. */
+  kind: 'native' | 'wmp' | 'winamp' | 'kjofol' | 'vlc';
   author?: string;
   description?: string;
   /** data: URL of the package's preview image. */
@@ -101,6 +105,57 @@ export interface LibraryBrowserApi {
   importSkins(): void;
   openFolder(): void;
   onChanged(cb: () => void): void;
+}
+
+/** What the YouTube Music window asks the player to play or queue. */
+export interface YtEnqueueRequest {
+  mode: YtQueueMode;
+  /** Songs to add as they are (for 'play', `start` is the one to begin with). */
+  items?: YtItem[];
+  start?: number;
+  /** A playlist or album to add in full. */
+  playlistId?: string;
+  /** A song whose radio to add (the song first). */
+  radio?: string;
+  /** A queue endpoint as a page gives it (an artist's "Mix" / "Shuffle"). */
+  queue?: { videoId?: string; playlistId?: string; params?: string };
+}
+
+/** window.ytm in the YouTube Music window. */
+export interface YtMusicWindowApi {
+  account(): Promise<YtAccount>;
+  signIn(): void;
+  signOut(): Promise<void>;
+  home(): Promise<YtPage>;
+  search(query: string, filter: YtSearchFilter): Promise<YtPage>;
+  suggestions(query: string): Promise<string[]>;
+  browse(browseId: string, params?: string): Promise<YtPage>;
+  library(which: 'liked' | 'playlists' | 'albums' | 'artists' | 'songs' | 'history'): Promise<YtPage>;
+  more(token: string): Promise<YtMore>;
+  /** Resolves to the number of tracks added. */
+  enqueue(req: YtEnqueueRequest): Promise<number>;
+  onAccountChanged(cb: () => void): void;
+  /** An ad plays in the hidden player (and whether YouTube lets it be skipped). */
+  onAd(cb: (ad: boolean, skippable: boolean) => void): void;
+  /** Presses YouTube's own "Skip ad" button. */
+  skipAd(): void;
+  /** The video the player is on ('' when it isn't playing YouTube Music). */
+  onNowPlaying(cb: (videoId: string) => void): void;
+}
+
+/** window.api.ytm in the player: the hidden YouTube Music page that plays ytm: tracks. */
+export interface YtPlayerApi {
+  load(videoId: string, autoplay: boolean): void;
+  command(cmd: YtPlayerCommand): void;
+  /** A YouTube Music image as a data: URL. */
+  cover(url: string): Promise<string | null>;
+  /** More tracks for a radio queue (its continuation token from onQueue). */
+  more(token: string): Promise<{ tracks: Track[]; continuation?: string }>;
+  onStatus(cb: (s: YtPlayerStatus) => void): void;
+  onFrame(cb: (freq: Uint8Array, wave: Uint8Array) => void): void;
+  /** Tracks sent from the YouTube Music window; `continuation` extends a radio. */
+  onQueue(cb: (tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => void): void;
+  openWindow(): void;
 }
 
 export type ContextAction =
@@ -185,6 +240,8 @@ export interface PlayerApi {
     /** Main window only: cover the whole display (true) or restore the previous bounds. */
     setFullscreen(on: boolean): void;
   };
+
+  ytm: YtPlayerApi;
 
   /** Dev flags from the command line (--screenshot=…, --autoplay, --import). */
   devOptions(): { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean };

@@ -14,7 +14,7 @@ const empty = document.getElementById('empty')!;
 const search = document.getElementById('search') as HTMLInputElement;
 const filterButtons = [...document.querySelectorAll<HTMLButtonElement>('.filters button')];
 
-const KIND_LABEL: Record<LibraryEntry['kind'], string> = { native: 'Native', wmp: 'WMP', winamp: 'Winamp', kjofol: 'K-Jöfol' };
+const KIND_LABEL: Record<LibraryEntry['kind'], string> = { native: 'Native', wmp: 'WMP', winamp: 'Winamp', kjofol: 'K-Jöfol', vlc: 'VLC' };
 
 let entries: LibraryEntry[] = [];
 let current: string | null = null;
@@ -92,7 +92,7 @@ function render(): void {
   empty.hidden = !!grid.children.length && entries.length > 0;
   if (!entries.length) {
     empty.hidden = false;
-    empty.textContent = 'The library is empty. Import .wmz or .wsz skins, or drop one on the player, to add it here.';
+    empty.textContent = 'The library is empty. Import .wmz, .wsz, .vlt or K-Jöfol skins, or drop one on the player, to add it here.';
   } else if (!grid.children.length) {
     empty.hidden = false;
     empty.textContent = 'No skins match.';

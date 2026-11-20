@@ -2,12 +2,14 @@ import type { SkinFile } from '../shared/api';
 import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
+import { YtRemote } from './core/ytRemote';
 import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
 import { importWmz } from './skins/import/wmz';
 import { importKjofol, isKjofol } from './skins/import/kjofol';
 import { importWsz, isWsz } from './skins/import/wsz';
+import { importVlt, isVlt } from './skins/import/vlt';
 import type { SkinInstance } from './skins/skin';
 import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
 
@@ -15,6 +17,7 @@ const stage = document.getElementById('stage')!;
 const toastEl = document.getElementById('toast')!;
 const player = new PlayerCore();
 player.backend = window.api.media;
+player.attachRemote(new YtRemote(window.api.ytm));
 installVideoFullscreen(player);
 let skin: SkinInstance | null = null;
 let skinKind: 'default' | 'wmp' | 'html' = 'default';
@@ -64,8 +67,8 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
         next = w;
         kind = 'wmp';
       }
-    } else if (isKjofol(file.bytes) || isWsz(file.bytes)) {
-      // .kjofol and .wsz always run from their converted package (the html engine).
+    } else if (isVlt(file.bytes) || isKjofol(file.bytes) || isWsz(file.bytes)) {
+      // .vlt, .kjofol and .wsz always run from their converted package (the html engine).
       const { bytes, manifest, warnings } = await importRaw(file);
       next = await loadHtmlSkin(bytes, manifest, player, stage);
       kind = 'html';
@@ -106,15 +109,16 @@ async function saveImported(name: string, bytes: Uint8Array, remember: boolean):
   }
 }
 
-/** Converts a K-Jöfol or Winamp classic skin into an html-engine package. */
+/** Converts a VLC, K-Jöfol or Winamp classic skin into an html-engine package. */
 function importRaw(file: SkinFile) {
+  if (isVlt(file.bytes)) return importVlt(`${file.name}.vlt`, file.bytes);
   return isKjofol(file.bytes) ? importKjofol(`${file.name}.kjofol`, file.bytes) : importWsz(`${file.name}.wsz`, file.bytes);
 }
 
-/** Converts a .wmz, .wsz or K-Jöfol skin into a .skinamp package and saves it in the skin library. */
+/** Converts a .wmz, .wsz, .vlt or K-Jöfol skin into a .skinamp package and saves it in the skin library. */
 async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean> {
   try {
-    const { bytes, warnings } = isKjofol(file.bytes) || isWsz(file.bytes) ? await importRaw(file) : await importWmz(`${file.name}.wmz`, file.bytes);
+    const { bytes, warnings } = isVlt(file.bytes) || isKjofol(file.bytes) || isWsz(file.bytes) ? await importRaw(file) : await importWmz(`${file.name}.wmz`, file.bytes);
     await window.api.saveToLibrary(file.name, bytes, remember);
     if (warnings.length) console.warn(`[import] ${file.name}:`, warnings);
     return true;
@@ -135,6 +139,50 @@ async function importMany(): Promise<void> {
   toast(`Imported ${ok} of ${files.length} skin(s) into the library — right-click → Skins`, 6000);
 }
 
+/**
+ * Tracks picked in the YouTube Music window. "Play" replaces the playlist (like YouTube Music
+ * does); a radio keeps growing: when the player nears its end, the next batch is fetched.
+ */
+function installYtMusicQueue(): void {
+  let radioToken: string | undefined;
+  let fetching = false;
+  window.api.ytm.onQueue((tracks, mode, start, continuation) => {
+    if (mode === 'play') {
+      player.clear();
+      player.add(tracks, false);
+      player.load(start, true);
+      radioToken = continuation;
+    } else if (mode === 'next') {
+      const at = player.index >= 0 ? player.index + 1 : player.playlist.length;
+      player.insert(at, tracks);
+    } else {
+      player.add(tracks, false);
+    }
+    toast(mode === 'play' ? `YouTube Music: ${tracks[start]?.title ?? ''}` : `${tracks.length} track(s) ${mode === 'next' ? 'play next' : 'added to the playlist'}`);
+  });
+  player.on('playlist', () => {
+    if (!player.playlist.length) radioToken = undefined;
+  });
+  player.on('track', async () => {
+    if (!radioToken || fetching || player.playlist.length - player.index > 3) return;
+    fetching = true;
+    try {
+      const more = await window.api.ytm.more(radioToken);
+      const known = new Set(player.playlist.map((t) => t.url));
+      player.add(
+        more.tracks.filter((t) => !known.has(t.url)),
+        false,
+      );
+      radioToken = more.continuation;
+    } catch (err) {
+      console.warn('[ytmusic] could not extend the radio', err);
+      radioToken = undefined;
+    } finally {
+      fetching = false;
+    }
+  });
+}
+
 async function boot(): Promise<void> {
   initWindowShell();
   setInputDebug(!!dev.logInput);
@@ -146,6 +194,7 @@ async function boot(): Promise<void> {
   if (!last || !(await useSkin(last, !dev.screenshot || !!dev.importSkin))) useDefaultSkin();
 
   window.api.onTracksAdded((tracks) => player.add(tracks));
+  installYtMusicQueue();
   window.api.media.onSubtitlesDropped((files) => {
     if (!player.current) return toast('Play a video first, then drop its subtitles');
     files.forEach((f) => player.addSubtitleFile(f));

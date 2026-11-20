@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { unzipSync } from 'fflate';
-import { decodeText, parseWms, findFirst, type WmsNode } from '../src/renderer/skins/wmp/wmsParser';
+import { decodeText, parseWms, findFirst, implicitScriptFor, type WmsNode } from '../src/renderer/skins/wmp/wmsParser';
+import { wmpString } from '../src/renderer/skins/wmp/wmpStrings';
 import { ScriptHost, com } from '../src/renderer/skins/wmp/script';
 import { createPlayerObject } from '../src/renderer/skins/wmp/objectModel';
 import { elementScope } from '../src/renderer/skins/wmp/elements';
@@ -8,6 +9,12 @@ import { isSkinPackage, readSkinPackage, readText, textFile, writeSkinPackage } 
 import { fromJson, toJson } from '../src/renderer/skins/import/wmz';
 import { skinArgOk } from '../src/shared/skinProtocolTypes';
 import { parseRc, rcPressed, rcRect } from '../src/renderer/skins/import/kjofolRc';
+import { Bezier, evalBool, formatText, layoutLimits, parseActions, parsePoints, Placement, vlcTime } from '../src/skin-runtimes/vlcCore';
+import { isTar, untar } from '../src/shared/tar';
+import { createHash } from 'node:crypto';
+import { parseDuration, parsePage, parseQueue } from '../src/main/ytmusic/parse';
+import { InnerTube, sapisidHash } from '../src/main/ytmusic/innertube';
+import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -97,6 +104,21 @@ const bad = new ScriptHost();
 bad.load([{ name: 'good.js', code: 'function ok() { return 1; }' }, { name: 'bad.js', code: 'function (' }]);
 check('syntax error in one file keeps the others', bad.errors.length === 1 && bad.evaluate('ok()') === 1);
 
+// ---- fallback names and string-table references ----
+const amb = new ScriptHost();
+const network = { bufferingProgress: 42 };
+amb.setFallback((n) => (n.toLowerCase() === 'network' ? network : undefined));
+amb.define('label', com({ value: '', toolTip: '' }));
+amb.load([{ name: 'a.js', code: 'var mine = 7;' }]);
+check('fallback resolves undeclared names', amb.evaluate('network.bufferingProgress') === 42);
+amb.load([{ name: 'b.js', code: 'var network = { bufferingProgress: 1 };' }]);
+check('skin declarations beat the fallback', amb.evaluate('network.bufferingProgress') === 1);
+amb.run('label.value = "res://wmploc.dll/RT_STRING/#1812"; label.toolTip = "res://-/RT_STRING/#9999";');
+const lbl = amb.evaluate('label') as { value: string; toolTip: string };
+check('RT_STRING assignments resolve; unknown ids stay', lbl.value === 'Close' && lbl.toolTip === 'res://-/RT_STRING/#9999');
+check('wmpString forms', wmpString('res://wmploc/RT_STRING/#1807') === 'Mute' && wmpString(' res://-/rt_string/#217 ') === 'Playlist' && wmpString('res://wmploc.dll/RT_TEXT/#132') === undefined);
+check('implicit script named like the .wms', implicitScriptFor('skin/Kids.wms', (n) => n === 'Kids.js') === 'Kids.js' && implicitScriptFor('Kids.wms', () => false) === undefined);
+
 // ---- element-scoped handlers (value_onchange="player.settings.volume = value;") ----
 const scoped = new ScriptHost();
 scoped.define('player', player);
@@ -148,6 +170,130 @@ check('rc: pressed image BMPn / DARKEN / none', rcPressed(play) === 2 && rcPress
 check('rc: args are lower-cased words', play.args[4] === 'play' && rc.lines.get('backgroundimage')?.args[0] === 'main.bmp');
 check('rc: empty rects are rejected', rcRect(rc.lines.get('stopbutton')) === undefined);
 check('rc: about lines joined, comments skipped', rc.about === 'Made by Someone.' && rc.lines.size === 4);
+
+// ---- VLC skins2 ----
+// Placement: the default theme's title bar (a zero-width panel stretched to the right edge) and a
+// button pinned to its right end, at the design size (500) and resized to 600.
+const box500 = { left: 0, top: 0, width: 500, height: 350 };
+const box600 = { left: 0, top: 0, width: 600, height: 450 };
+const bar = Placement.make('lefttop', 'righttop', 0, 0, 0, 24, box500, false, false);
+const bar500 = bar.resolve(box500);
+const bar600 = bar.resolve(box600);
+check('vlc: stretched panel follows the layout width', bar500.width === 0 && bar600.width === 100 && bar600.height === 24);
+const close = Placement.make('righttop', 'righttop', 477, 3, 17, 19, { width: 0, height: 24 }, false, false);
+check('vlc: right-anchored control keeps its distance to the right edge', close.resolve(bar500).left === 477 && close.resolve(bar600).left === 577 && close.resolve(bar600).width === 17);
+const bottom = Placement.make('leftbottom', 'rightbottom', 0, 248, 0, 0, box500, false, false).resolve(box600);
+check('vlc: bottom-anchored panel moves down', bottom.top === 348);
+const centred = Placement.make('lefttop', 'righttop', 0, 0, 279, 102, { width: 279, height: 102 }, true, false);
+check('vlc: keep-ratio with no free space centres', centred.resolve({ left: 110, top: 0, width: 379, height: 102 }).left === 160);
+const ratio = Placement.make('lefttop', 'lefttop', 30, 0, 40, 10, { width: 100, height: 10 }, true, false);
+check('vlc: keep-ratio keeps the share of free space', ratio.resolve({ left: 0, top: 0, width: 160, height: 10 }).left === 60);
+const lim = layoutLimits({ width: '500', height: '350', minwidth: '-1', maxwidth: '9999' });
+check('vlc: -1 limits mean the design size', lim.minW === 500 && lim.maxW === 9999 && lim.minH === 350 && lim.maxH === 350);
+
+const vars: Record<string, boolean> = { 'vlc.isPlaying': true, 'vlc.isStopped': false, 'plwin.isVisible': false, 'main.isMaximized': true };
+const look = (n: string) => !!vars[n];
+check('vlc: bool expressions', evalBool('not vlc.isStopped', look) && evalBool('vlc.isPlaying and not plwin.isVisible', look) && !evalBool('vlc.isStopped or plwin.isVisible', look));
+check('vlc: bool parentheses, method form, NOT binds tighter than AND', evalBool('not (vlc.isStopped)', look) && evalBool('main.isMaximized()', look) && !evalBool('not vlc.isPlaying and vlc.isPlaying', look));
+check('vlc: empty expression uses the default', evalBool(undefined, look) && !evalBool('', look, false));
+const acts = parseActions('playlist.setLoop(false);playlist.setRepeat(true) ; fsc.setLayout(fsc_normal);none');
+check('vlc: action lists', acts.length === 3 && acts[0].name === 'playlist.setloop' && acts[0].arg === 'false' && acts[2].object === 'fsc' && acts[2].arg === 'fsc_normal');
+
+const line = new Bezier(parsePoints('(0,7),(57,7)'));
+check('vlc: two-point Bézier is a line', line.at(0.5)[0] === 28.5 && line.at(1)[1] === 7 && line.width === 58);
+check('vlc: nearest point on the curve', Math.abs(line.nearest(57, 7).t - 1) < 1e-9 && Math.abs(line.nearest(28.5, 20).t - 0.5) < 0.01);
+const quad = new Bezier(parsePoints('(0,0),(50,100),(100,0)'));
+check('vlc: higher-degree Bézier', quad.at(0.5)[0] === 50 && quad.at(0.5)[1] === 50);
+
+check('vlc: time formats', vlcTime(63, false) === '0:01:03' && vlcTime(63, true) === '01:03' && vlcTime(3725, true) === '1:02:05' && vlcTime(null, true) === '--:--');
+const tv = { name: 'Song', path: '/m/song.mp3', time: 63, duration: 200, volume: 0.7, help: 'tip', rate: 1 };
+check('vlc: text variables', formatText('$N $T / $D [$L] $V% $H $X', tv) === 'Song 0:01:03 / 0:03:20 [0:02:17] 70% tip $X');
+
+// tar: one regular file, one directory, one GNU long name.
+const tarBlock = (name: string, size: number, type = '0') => {
+  const h = new Uint8Array(512);
+  const put = (s: string, off: number) => h.set(new TextEncoder().encode(s), off);
+  put(name.slice(0, 99), 0);
+  put(size.toString(8).padStart(11, '0'), 124);
+  put(type, 156);
+  put('ustar', 257);
+  put('        ', 148);
+  put((h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')) + '\0 ', 148);
+  return h;
+};
+const pad = (b: Uint8Array) => {
+  const out = new Uint8Array(Math.ceil(b.length / 512) * 512);
+  out.set(b);
+  return out;
+};
+const long = 'skin/' + 'x'.repeat(120) + '/theme.xml';
+const enc = new TextEncoder();
+const tarBytes = new Uint8Array([
+  ...tarBlock('skin/', 0, '5'),
+  ...tarBlock('skin/a.txt', 5), ...pad(enc.encode('hello')),
+  ...tarBlock('././@LongLink', long.length + 1, 'L'), ...pad(enc.encode(long + '\0')),
+  ...tarBlock('ignored', 3), ...pad(enc.encode('xml')),
+  ...new Uint8Array(1024),
+]);
+const tarFiles = untar(tarBytes);
+check('tar: regular files and GNU long names', isTar(tarBytes) && new TextDecoder().decode(tarFiles['skin/a.txt']) === 'hello' && new TextDecoder().decode(tarFiles[long]) === 'xml' && Object.keys(tarFiles).length === 2);
+check('tar: a zip is not a tar', !isTar(readFileSync(process.argv[2])));
+
+// ---- YouTube Music: InnerTube parsing (synthetic responses shaped like the real ones) ----
+const runs = (...r: (string | [string, object])[]) => ({ runs: r.map((x) => (typeof x === 'string' ? { text: x } : { text: x[0], navigationEndpoint: x[1] })) });
+const browseEp = (id: string, pageType: string) => ({ browseEndpoint: { browseId: id, browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } } } });
+const watchEp = (videoId: string, type = 'MUSIC_VIDEO_TYPE_ATV') => ({ watchEndpoint: { videoId, watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: type } } } });
+const thumbs = { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: 'https://lh3.googleusercontent.com/x=w60-h60-l90-rj', width: 60, height: 60 }, { url: 'https://lh3.googleusercontent.com/x=w120-h120-l90-rj', width: 120, height: 120 }] } } };
+const songRow = (id: string, title: string, type?: string) => ({
+  musicResponsiveListItemRenderer: {
+    thumbnail: thumbs,
+    flexColumns: [
+      { musicResponsiveListItemFlexColumnRenderer: { text: runs([title, watchEp(id, type)]) } },
+      { musicResponsiveListItemFlexColumnRenderer: { text: runs(['Daft Punk', browseEp('UCdp', 'MUSIC_PAGE_TYPE_ARTIST')], ' • ', ['Discovery', browseEp('MPREdisc', 'MUSIC_PAGE_TYPE_ALBUM')], ' • ', '3:47') } },
+    ],
+    playlistItemData: { videoId: id },
+  },
+});
+const searchJson = {
+  contents: { tabbedSearchResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [
+    { musicShelfRenderer: { title: runs('Songs'), contents: [songRow('aaaaaaaaaaa', 'One More Time'), songRow('bbbbbbbbbbb', 'Aerodynamic', 'MUSIC_VIDEO_TYPE_UGC')], continuations: [{ nextContinuationData: { continuation: 'TOKEN1' } }] } },
+    { musicCarouselShelfRenderer: { header: { musicCarouselShelfBasicHeaderRenderer: { title: runs('Albums') } }, contents: [{ musicTwoRowItemRenderer: { title: runs(['Discovery', browseEp('MPREdisc', 'MUSIC_PAGE_TYPE_ALBUM')]), subtitle: runs('Album', ' • ', ['Daft Punk', browseEp('UCdp', 'MUSIC_PAGE_TYPE_ARTIST')]), navigationEndpoint: browseEp('MPREdisc', 'MUSIC_PAGE_TYPE_ALBUM'), thumbnailRenderer: thumbs, thumbnailOverlay: { musicItemThumbnailOverlayRenderer: { content: { musicPlayButtonRenderer: { playNavigationEndpoint: { watchPlaylistEndpoint: { playlistId: 'OLAKdisc' } } } } } } } }] } },
+  ] } } } }] } },
+};
+const sp = parsePage(searchJson);
+const s0 = sp.sections[0]?.items ?? [];
+check('ytm: list shelf rows', sp.sections[0]?.title === 'Songs' && s0.length === 2 && s0[0].videoId === 'aaaaaaaaaaa' && s0[0].duration === 227);
+check('ytm: artists and album linked from subtitle runs', s0[0].artists[0]?.id === 'UCdp' && s0[0].album?.id === 'MPREdisc' && s0[0].kind === 'song' && s0[1].kind === 'video');
+check('ytm: continuation tagged with its request style', sp.sections[0]?.continuation === 'q:TOKEN1');
+const card = sp.sections[1]?.items[0];
+check('ytm: carousel cards', sp.sections[1]?.layout === 'cards' && card?.kind === 'album' && card.browseId === 'MPREdisc' && card.playlistId === 'OLAKdisc' && card.thumbnail?.includes('w120'));
+const albumJson = {
+  contents: { twoColumnBrowseResultsRenderer: {
+    tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ musicResponsiveHeaderRenderer: { title: runs('Discovery'), subtitle: runs('Album', ' • ', '2001'), straplineTextOne: runs(['Daft Punk', browseEp('UCdp', 'MUSIC_PAGE_TYPE_ARTIST')]), thumbnail: thumbs } }] } } } }],
+    secondaryContents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: [{ musicResponsiveListItemRenderer: { flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: runs(['Digital Love', { watchEndpoint: { videoId: 'ccccccccccc', playlistId: 'OLAKdisc' } }]) } }], fixedColumns: [{ musicResponsiveListItemFixedColumnRenderer: { text: runs('4:58') } }], playlistItemData: { videoId: 'ccccccccccc' } } }] } }] } },
+  } },
+};
+const ap = parsePage(albumJson);
+const track = ap.sections[0]?.items[0];
+check('ytm: album header and play', ap.title === 'Discovery' && ap.subtitle.startsWith('Daft Punk • Album') && ap.play?.playlistId === 'OLAKdisc');
+check('ytm: album tracks get the album, its artist and artwork', track?.album?.name === 'Discovery' && track.artists[0]?.name === 'Daft Punk' && !!track.thumbnail && track.duration === 298);
+const q = parseQueue({ contents: { playlistPanelRenderer: { contents: [{ playlistPanelVideoRenderer: { title: runs('Harder'), videoId: 'ddddddddddd', lengthText: runs('3:44'), longBylineText: runs(['Daft Punk', browseEp('UCdp', 'MUSIC_PAGE_TYPE_ARTIST')]), navigationEndpoint: watchEp('ddddddddddd') } }], continuations: [{ nextRadioContinuationData: { continuation: 'R1' } }] } } });
+check('ytm: radio queue', q.items.length === 1 && q.items[0].duration === 224 && q.items[0].artists[0].name === 'Daft Punk' && q.continuation === 'n:R1');
+const t = itemToTrack(s0[0]);
+check('ytm: item → player track', t?.url === 'ytm:aaaaaaaaaaa' && ytmVideoId(t.url) === 'aaaaaaaaaaa' && t.artist === 'Daft Punk' && t.art?.includes('w544-h544'));
+check('ytm: durations', parseDuration('1:02:03') === 3723 && parseDuration('plays') === 0);
+check('ytm: SAPISIDHASH', sapisidHash('abc', 1_700_000_000_000) === `SAPISIDHASH 1700000000_${createHash('sha1').update('1700000000 abc https://music.youtube.com').digest('hex')}`);
+const calls: { url: string; body: any; headers: Record<string, string> }[] = [];
+const fakeYt = new InnerTube({
+  fetch: async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return { status: 200, json: async () => ({ continuationContents: { musicShelfContinuation: { contents: [songRow('eeeeeeeeeee', 'Veridis Quo')] } } }) };
+  },
+  cookie: async (n) => (n === 'SAPISID' ? 'sid' : undefined),
+});
+const more = await fakeYt.more('search:q:TOKEN1');
+check('ytm: query-style continuation request', calls[0].url.includes('/youtubei/v1/search?') && calls[0].url.includes('ctoken=TOKEN1') && calls[0].body.context.client.clientName === 'WEB_REMIX' && more.items[0]?.title === 'Veridis Quo');
+check('ytm: signed-in requests carry SAPISIDHASH', /^SAPISIDHASH \d+_[0-9a-f]{40}$/.test(calls[0].headers.Authorization ?? ''));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

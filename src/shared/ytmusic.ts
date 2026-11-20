@@ -1,0 +1,130 @@
+import type { Track } from './api';
+
+// YouTube Music: the data model shared by the main process (InnerTube client), the
+// YouTube Music window and the player. Everything here is plain data (structured-clone safe).
+
+export type YtItemKind = 'song' | 'video' | 'album' | 'artist' | 'playlist' | 'other';
+
+/** A linked name (an artist or album) inside an item's subtitle. */
+export interface YtRef {
+  name: string;
+  /** browseId of its page, when it has one. */
+  id?: string;
+}
+
+export interface YtItem {
+  kind: YtItemKind;
+  title: string;
+  /** Everything else the row shows ("Daft Punk • Random Access Memories • 5:38"). */
+  subtitle: string;
+  /** Small thumbnail (≤ 226 px) for lists and cards. */
+  thumbnail?: string;
+  /** Playable: songs and videos. */
+  videoId?: string;
+  /** A playlist the item plays (album / playlist play buttons, or the song's own context). */
+  playlistId?: string;
+  /** Page to open: album (MPRE…), artist (UC…), playlist (VL…). */
+  browseId?: string;
+  browseParams?: string;
+  artists: YtRef[];
+  album?: YtRef;
+  /** Seconds; 0 when not shown. */
+  duration: number;
+}
+
+export interface YtSection {
+  title: string;
+  /** Rows (songs, search results) or cards (carousels). */
+  layout: 'list' | 'cards';
+  items: YtItem[];
+  /** Opens the full list ("See all", "Top songs"). */
+  more?: { browseId: string; params?: string };
+  /** Token for loading more rows into this section. */
+  continuation?: string;
+}
+
+export interface YtPage {
+  title: string;
+  subtitle: string;
+  thumbnail?: string;
+  /** Album / playlist / artist description. */
+  description?: string;
+  sections: YtSection[];
+  /** The page's own "Play" (album, playlist) and "Radio" / "Mix" (artist) endpoints. */
+  play?: { videoId?: string; playlistId?: string; params?: string };
+  radio?: { videoId?: string; playlistId?: string; params?: string };
+}
+
+/** Rows appended by a continuation, and the token for the next batch. */
+export interface YtMore {
+  items: YtItem[];
+  continuation?: string;
+}
+
+export interface YtAccount {
+  signedIn: boolean;
+  name?: string;
+  /** Avatar image URL. */
+  photo?: string;
+}
+
+export type YtSearchFilter = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
+
+/** How tracks picked in the YouTube Music window go into the player's playlist. */
+export type YtQueueMode = 'play' | 'next' | 'queue';
+
+/** The hidden YouTube Music player's state, as its page reports it. */
+export interface YtPlayerStatus {
+  /** The video the page is on, or '' when unknown. */
+  videoId: string;
+  state: 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'error';
+  position: number;
+  duration: number;
+  /** An ad is playing (shown as buffering; never skipped or blocked). */
+  ad: boolean;
+  /** YouTube offers its "Skip ad" button for the current ad. */
+  adSkippable?: boolean;
+  error?: string;
+  sampleRate?: number;
+}
+
+export type YtPlayerCommand =
+  | { type: 'play' }
+  | { type: 'pause' }
+  | { type: 'stop' }
+  /** Presses YouTube's own "Skip ad" button, when YouTube shows it. */
+  | { type: 'skipAd' }
+  | { type: 'seek'; seconds: number }
+  | { type: 'volume'; volume: number; muted: boolean }
+  | { type: 'eq'; enabled: boolean; gains: number[]; preamp: number; balance: number };
+
+/** The player's playlist entry URL for a YouTube Music video. */
+export const YTM_SCHEME = 'ytm:';
+export const ytmUrl = (videoId: string) => `${YTM_SCHEME}${videoId}`;
+export const ytmVideoId = (url: string): string | null => {
+  const m = /^ytm:([\w-]{6,20})$/.exec(url);
+  return m ? m[1] : null;
+};
+
+/** A larger version of a YouTube Music thumbnail URL (for cover art). */
+export function largeThumbnail(url: string, size = 544): string {
+  // lh3/yt3.googleusercontent.com: "=w60-h60-l90-rj" → "=w544-h544-l90-rj"
+  if (/googleusercontent\.com|ggpht\.com/.test(url)) return url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`);
+  // i.ytimg.com video thumbnails
+  return url.replace(/\/(default|mqdefault|sddefault|hq720)\.jpg/, '/hqdefault.jpg');
+}
+
+/** A playable item as a playlist entry for the player. */
+export function itemToTrack(it: YtItem): Track | null {
+  if (!it.videoId) return null;
+  const artist = it.artists.map((a) => a.name).join(', ');
+  return {
+    url: ytmUrl(it.videoId),
+    title: it.title,
+    artist,
+    album: it.album?.name ?? '',
+    duration: it.duration || 0,
+    fileName: artist ? `${artist} - ${it.title}` : it.title,
+    art: it.thumbnail ? largeThumbnail(it.thumbnail) : undefined,
+  };
+}

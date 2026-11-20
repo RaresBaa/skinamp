@@ -74,6 +74,16 @@ const api: PlayerApi = {
     show: () => {},
     setFullscreen: (on) => document.body.classList.toggle('fullscreen', on),
   },
+  ytm: {
+    load: () => {},
+    command: () => {},
+    cover: async () => null,
+    more: async () => ({ tracks: [] }),
+    onStatus: () => {},
+    onFrame: () => {},
+    onQueue: () => {},
+    openWindow: () => {},
+  },
   devOptions: () => ({ screenshot: false, autoplay: params.has('file') && params.has('track') }),
   captureScreenshot: async () => {},
 };
