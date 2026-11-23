@@ -2,7 +2,7 @@
 // preload/ytPlayerPreload.ts) and relays between it and the player in the main window.
 import { BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
-import type { YtPlayerCommand, YtPlayerStatus } from '../../shared/ytmusic';
+import type { YtPlayerCommand, YtPlayerStatus, YtVideoSignal } from '../../shared/ytmusic';
 import { YTM_ORIGIN } from './innertube';
 import { YTM_PARTITION, ytSession } from './session';
 
@@ -53,6 +53,20 @@ export class YtPlayerHost {
     });
     ipcMain.on('ytp:frame', (e, freq: Uint8Array, wave: Uint8Array) => {
       if (fromPage(e)) this.opts.target()?.send('ytm:frame', freq, wave);
+    });
+    // The video connection's set-up: page → player (see videoSignal for the way back).
+    ipcMain.on('ytp:video-signal', (e, m: YtVideoSignal) => {
+      if (fromPage(e) && m && typeof m === 'object') this.opts.target()?.send('ytm:video-signal', m);
+    });
+    // A real click on a button of YouTube's player (it ignores clicks made by scripts).
+    ipcMain.on('ytp:press', (e, x: unknown, y: unknown) => {
+      if (!fromPage(e) || typeof x !== 'number' || typeof y !== 'number') return;
+      const [w, h] = this.win!.getContentSize();
+      if (!(x >= 0 && y >= 0 && x < w && y < h)) return;
+      const wc = this.win!.webContents;
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
     });
     ipcMain.on('ytp:navigate', (e, videoId: unknown) => {
       if (fromPage(e) && typeof videoId === 'string' && videoId === this.desired.videoId) this.navigate();
@@ -166,6 +180,11 @@ export class YtPlayerHost {
         break;
     }
     this.send(cmd);
+  }
+
+  /** The player's answer or hello, for the page's video connection (a page that isn't there yet offers by itself). */
+  videoSignal(m: YtVideoSignal): void {
+    if (this.win && !this.win.isDestroyed()) this.win.webContents.send('ytp:video-signal', m);
   }
 
   dispose(): void {

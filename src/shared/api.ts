@@ -1,6 +1,6 @@
 // Contract between main process, preload and renderer.
 
-import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter } from './ytmusic';
+import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter, YtVideoSignal } from './ytmusic';
 
 export interface Track {
   /** Opaque URL served by the app's media protocol (never a raw file path), or ytm:<videoId>. */
@@ -163,6 +163,9 @@ export interface YtPlayerApi {
   more(token: string): Promise<{ tracks: Track[]; continuation?: string }>;
   onStatus(cb: (s: YtPlayerStatus) => void): void;
   onFrame(cb: (freq: Uint8Array, wave: Uint8Array) => void): void;
+  /** The video connection's set-up, to and from the hidden page. */
+  videoSignal(m: YtVideoSignal): void;
+  onVideoSignal(cb: (m: YtVideoSignal) => void): void;
   /** Tracks sent from the YouTube Music window; `continuation` extends a radio. */
   onQueue(cb: (tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => void): void;
   openWindow(): void;

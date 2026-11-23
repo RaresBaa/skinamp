@@ -88,7 +88,16 @@ export interface YtPlayerStatus {
   adSkippable?: boolean;
   error?: string;
   sampleRate?: number;
+  /** The page shows a moving picture (a music video, or an ad), streamed to the player. */
+  video?: boolean;
 }
+
+/**
+ * Sets up the WebRTC connection that carries the hidden page's video to the player.
+ * The page offers (sid numbers its attempts); the player answers, or says hello when it
+ * (re)starts so the page offers again.
+ */
+export type YtVideoSignal = { type: 'hello' } | { type: 'offer' | 'answer'; sid: number; sdp: string };
 
 export type YtPlayerCommand =
   | { type: 'play' }

@@ -3,6 +3,37 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (YouTube Music videos, ad skipping)
+
+### Done
+
+- **Music videos in the skins.** The hidden page captures its `<video>` (`captureStream`) and
+  sends the picture over a local WebRTC connection: the page offers, the player answers, the
+  main process relays (`ytp:video-signal` / `ytm:video-signal`), no ICE servers, no trickle.
+  The status carries `video` (a picture with a size); `PlayerCore` then puts the stream in its
+  `<video>` (`srcObject`), so every skin's video area and fullscreen show it. A capture stops
+  getting frames when YouTube swaps the media (ad → song) while its track still says 'live',
+  so the page captures again on `loadedmetadata` / `resize`. mDNS host-candidate hiding is off
+  (`WebRtcHideLocalIpsWithMdns`) so the two ends connect without a lookup.
+- **Ads skip themselves when YouTube allows.** YouTube ignores script clicks (`isTrusted`), so
+  the page sends the Skip button's position and the main process clicks it with
+  `sendInputEvent` (`ytp:press`). This also fixes the window's Skip ad button and Ctrl+Shift+A,
+  which never worked. Ads without a Skip button play to the end.
+- Winamp classic: a right-click on a slider (EQ, volume, balance, seek) no longer moves it.
+
+### Verified (in the app, Winamp classic skin, signed out)
+
+- A music video (dQw4w9WgXcQ): the ad shows in Winamp's video window, its Skip button is pressed
+  as it appears (5 s into a 95 s ad), then the video shows at 640 px while it plays.
+- An audio-only song (lYBUbBu4W08): ad shown and skipped, then no picture: the video window
+  closes.
+
+### Not verified
+
+- WMP / VLC / K-Jöfol skins' video areas and fullscreen with a YouTube video (same `<video>`
+  element as local files, so expected to work). Audio/video sync was not measured (the picture
+  goes through a WebRTC encoder, so it may trail the sound slightly).
+
 ## 2026-11-23 (liking YouTube Music songs)
 
 ### Done
@@ -313,3 +344,17 @@ Roadmap is the plan; this file is the record.
 **Known gaps**
 
 - Playlist editing, lyrics (liking came 2026-11-23); YouTube Music pages inside skins; gapless playback.
+
+**Todo, later**
+
+- Navidrome (Subsonic API) support: browse, search and stream a self-hosted server, with its
+  playlists, stars and scrobbling, as a remote source like YouTube Music.
+- Winamp classic: separate windows, as in Winamp. The main window, EQ, playlist and video
+  window are stacked in one app window today (`relayout` in winampClassic.ts). Each should be
+  its own window, dragged by its title bar, snapping to the others and to screen edges, with
+  snapped windows following the main window, and positions saved. Needs an SDK call for native
+  skins to open and move extra windows (WMP skins already get them, main.ts's
+  `setWindowOpenHandler` `view:` windows).
+- YouTube Music video: check it in WMP / VLC / K-Jöfol video areas and fullscreen, and measure
+  audio/video sync (the picture goes through a WebRTC encoder; the audio could be delayed to
+  match with a DelayNode in the hidden page's graph if it trails).

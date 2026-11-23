@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextAction, PlayerApi, SkinFile, SubtitleFile, Track } from '../shared/api';
-import type { YtPlayerStatus, YtQueueMode } from '../shared/ytmusic';
+import type { YtPlayerStatus, YtQueueMode, YtVideoSignal } from '../shared/ytmusic';
 
 const trackListeners: ((t: Track[]) => void)[] = [];
 const skinListeners: ((s: SkinFile) => void)[] = [];
@@ -104,6 +104,10 @@ const api: PlayerApi = {
     },
     onFrame: (cb) => {
       ipcRenderer.on('ytm:frame', (_e, freq: Uint8Array, wave: Uint8Array) => cb(freq, wave));
+    },
+    videoSignal: (m) => ipcRenderer.send('ytm:video-signal', m),
+    onVideoSignal: (cb) => {
+      ipcRenderer.on('ytm:video-signal', (_e, m: YtVideoSignal) => cb(m));
     },
     onQueue: (cb) => {
       ipcRenderer.on('ytm:queue', (_e, tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => cb(tracks, mode, start, continuation));

@@ -31,7 +31,9 @@ protocol.registerSchemesAsPrivileged([mediaScheme(), registerSkinScheme()]);
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 // The media keys are ours (src/main/shortcuts.ts): Chromium's own handling would also pause the
 // playing element, or drive the hidden YouTube page's own queue.
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+// WebRtcHideLocalIpsWithMdns: the hidden YouTube page streams its video to the player over a
+// local WebRTC connection; plain host addresses connect it without an mDNS lookup.
+app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,WebRtcHideLocalIpsWithMdns');
 
 let win: BrowserWindow | null = null;
 

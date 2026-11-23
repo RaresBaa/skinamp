@@ -87,6 +87,8 @@ const api: PlayerApi = {
     more: async () => ({ tracks: [] }),
     onStatus: () => {},
     onFrame: () => {},
+    videoSignal: () => {},
+    onVideoSignal: () => {},
     onQueue: () => {},
     openWindow: () => {},
   },

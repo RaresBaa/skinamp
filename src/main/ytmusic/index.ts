@@ -3,7 +3,7 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import type { Track, YtEnqueueRequest } from '../../shared/api';
-import { itemToTrack, ytmUrl, type YtItem, type YtPlayerCommand, type YtQueueMode, type YtSearchFilter } from '../../shared/ytmusic';
+import { itemToTrack, ytmUrl, type YtItem, type YtPlayerCommand, type YtQueueMode, type YtSearchFilter, type YtVideoSignal } from '../../shared/ytmusic';
 import { LIBRARY_PAGES, YTM_ORIGIN, type LibraryPage } from './innertube';
 import { YtPlayerHost } from './player';
 import { coverDataUrl, hasSignInCookie, innerTube, signOut, YTM_PARTITION, ytSession } from './session';
@@ -259,6 +259,14 @@ export function registerYtMusic(host: YtMusicHost): void {
           preamp: n(c.preamp),
           balance: n(c.balance),
         });
+    }
+  });
+  ipcMain.on('ytm:video-signal', (e, m: unknown) => {
+    if (!fromMain(e) || !m || typeof m !== 'object') return;
+    const s = m as YtVideoSignal;
+    if (s.type === 'hello') return player?.videoSignal({ type: 'hello' });
+    if (s.type === 'answer' && Number.isInteger(s.sid) && typeof s.sdp === 'string' && s.sdp.length < 200_000) {
+      player?.videoSignal({ type: 'answer', sid: s.sid, sdp: s.sdp });
     }
   });
   ipcMain.handle('ytm:cover', (e, url: unknown) => (fromMain(e) && typeof url === 'string' ? coverDataUrl(url) : null));

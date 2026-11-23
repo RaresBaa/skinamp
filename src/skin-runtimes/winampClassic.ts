@@ -82,6 +82,8 @@ function canvas(parent: HTMLElement, x: number, y: number, w: number, h: number)
 
 /** Calls fn while the mouse is held after a mousedown, with the position relative to `target`. */
 function drag(target: HTMLElement, e: MouseEvent, fn: (x: number, y: number) => void, done?: () => void): void {
+  // Only the left button drags: a right-click opens the menu and leaves sliders alone.
+  if (e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
   const at = (ev: MouseEvent) => {
@@ -654,6 +656,7 @@ function paintVolume(v: number): void {
   if (hasVolThumb) setSprite(volThumb, 'volume', volDragging ? 0 : 15, 422);
 }
 volume.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
   volDragging = true;
   drag(volume, e, (x) => {
     const v = Math.max(0, Math.min(1, (x - 7) / (68 - 14)));
@@ -682,6 +685,7 @@ function paintBalance(b: number, active = false): void {
 }
 let balDragging = false;
 balance.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
   balDragging = true;
   drag(balance, e, (x) => {
     let b = Math.max(-1, Math.min(1, ((x - 7) / (38 - 14)) * 2 - 1));

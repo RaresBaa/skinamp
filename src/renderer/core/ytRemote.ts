@@ -9,6 +9,10 @@ export class YtRemote implements RemoteEngine {
   private wave = new Uint8Array(2048).fill(128);
   private frameAt = 0;
   sampleRate = 48000;
+  /** The hidden page's picture arrives over this (it offers, we answer). */
+  private pc: RTCPeerConnection | null = null;
+  private videoCb?: (stream: MediaStream | null) => void;
+  private stream: MediaStream | null = null;
 
   constructor(private readonly api: YtPlayerApi) {
     api.onFrame((f, w) => {
@@ -16,6 +20,42 @@ export class YtRemote implements RemoteEngine {
       this.wave.set(w.subarray(0, this.wave.length));
       this.frameAt = performance.now();
     });
+    api.onVideoSignal((m) => {
+      if (m.type === 'offer') void this.answer(m);
+    });
+    // A page that's already there offered before we listened: ask again.
+    api.videoSignal({ type: 'hello' });
+  }
+
+  private async answer(m: { sid: number; sdp: string }): Promise<void> {
+    this.pc?.close();
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = pc;
+    pc.addEventListener('track', (e) => {
+      // Show frames as they come rather than smoothing them out: the audio doesn't wait either.
+      const r = e.receiver as RTCRtpReceiver & { jitterBufferTarget?: number | null; playoutDelayHint?: number };
+      try {
+        r.jitterBufferTarget = 0;
+      } catch {
+        r.playoutDelayHint = 0;
+      }
+      this.stream = new MediaStream([e.track]);
+      this.videoCb?.(this.stream);
+    });
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await gathered(pc);
+      if (this.pc !== pc) return;
+      this.api.videoSignal({ type: 'answer', sid: m.sid, sdp: pc.localDescription!.sdp });
+    } catch (err) {
+      console.warn('[ytm] video connection failed', err);
+    }
+  }
+
+  onVideo(cb: (stream: MediaStream | null) => void): void {
+    this.videoCb = cb;
+    if (this.stream) cb(this.stream);
   }
 
   handles(url: string): boolean {
@@ -67,7 +107,16 @@ export class YtRemote implements RemoteEngine {
     this.api.onStatus((s) => {
       if (s.sampleRate) this.sampleRate = s.sampleRate;
       if (!s.videoId) return;
-      cb({ url: ytmUrl(s.videoId), state: s.state, position: s.position, duration: s.duration, ad: s.ad, error: s.error });
+      cb({ url: ytmUrl(s.videoId), state: s.state, position: s.position, duration: s.duration, ad: s.ad, error: s.error, video: s.video });
     });
   }
+}
+
+/** Waits for the host candidates: they go across in the SDP (no trickle ICE). */
+function gathered(c: RTCPeerConnection): Promise<void> {
+  if (c.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    c.addEventListener('icegatheringstatechange', () => c.iceGatheringState === 'complete' && resolve());
+    setTimeout(resolve, 2000);
+  });
 }

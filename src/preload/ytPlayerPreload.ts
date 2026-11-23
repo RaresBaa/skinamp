@@ -4,11 +4,14 @@
 //  - routes its audio through the player's 10-band EQ, preamp and balance, and an analyser
 //    whose frames feed the skins' visualizers (Web Audio; YouTube plays through MediaSource,
 //    so the audio is same-origin and readable);
+//  - streams the picture of music videos (and ads) to the player over a local WebRTC
+//    connection, so skins show it where they show local videos;
 //  - loads videos with the page's own player API and stops YouTube Music from moving on to
 //    tracks of its own queue: the player's playlist decides what plays next.
-// Ads play like they do on the site (reported as such, never skipped or blocked).
+// Ads play like they do on the site and are never blocked; YouTube's own "Skip ad" button is
+// pressed as soon as YouTube shows it (ads it doesn't offer to skip play to the end).
 import { ipcRenderer, webFrame } from 'electron';
-import type { YtPlayerCommand, YtPlayerStatus } from '../shared/ytmusic';
+import type { YtPlayerCommand, YtPlayerStatus, YtVideoSignal } from '../shared/ytmusic';
 
 type LoadCommand = { type: 'load'; videoId: string; autoplay: boolean };
 interface Init {
@@ -64,8 +67,107 @@ function status(): YtPlayerStatus {
     adSkippable: ad && !!skipButton(),
     error: error || undefined,
     sampleRate: graph?.ctx.sampleRate,
+    video: hasPicture(),
   };
 }
+
+// ── The picture: the page's <video>, captured and sent to the player over WebRTC ──
+// Both ends are on this machine, so there are no ICE servers: host candidates connect them.
+let pc: RTCPeerConnection | null = null;
+let sender: RTCRtpSender | null = null;
+/** Numbers the connection attempts, so a late answer to an old offer is ignored. */
+let sid = 0;
+let captured: MediaStream | null = null;
+
+let capturedAt = 0;
+
+/**
+ * The <video>'s picture as a track. A capture stops getting frames when YouTube swaps the
+ * element's media (an ad, then the song) while its track still says 'live', so new media
+ * (see attach) drops it, and so does a track that ended.
+ */
+function pictureTrack(): MediaStreamTrack | null {
+  const v = video;
+  if (!v) return null;
+  const live = () => captured?.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+  if (live() || Date.now() - capturedAt < 1000) return live();
+  capturedAt = Date.now();
+  try {
+    captured = (v as HTMLVideoElement & { captureStream(): MediaStream }).captureStream();
+    captured.addEventListener('addtrack', syncPicture);
+    captured.addEventListener('removetrack', syncPicture);
+  } catch (err) {
+    console.warn('[skinamp] cannot capture the video', err);
+    captured = null;
+  }
+  return live();
+}
+
+/** New media in the <video>: capture it afresh and send that. */
+function recapture(): void {
+  captured = null;
+  capturedAt = 0;
+  syncPicture();
+}
+
+/** A moving picture to show: songs without a video play audio only (0×0). */
+const hasPicture = () => !!video && video.videoWidth > 0 && !!pictureTrack();
+
+function syncPicture(): void {
+  if (!sender) return;
+  const t = pictureTrack();
+  if (sender.track !== t) void sender.replaceTrack(t).catch(() => {});
+}
+
+/** Waits for the host candidates (no trickle ICE: they're in the SDP that goes across). */
+function gathered(c: RTCPeerConnection): Promise<void> {
+  if (c.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => c.iceGatheringState === 'complete' && resolve();
+    c.addEventListener('icegatheringstatechange', done);
+    setTimeout(resolve, 2000);
+  });
+}
+
+async function offerPicture(): Promise<void> {
+  pc?.close();
+  const my = ++sid;
+  const c = new RTCPeerConnection({ iceServers: [] });
+  pc = c;
+  sender = c.addTransceiver('video', { direction: 'sendonly' }).sender;
+  syncPicture();
+  try {
+    await c.setLocalDescription(await c.createOffer());
+    await gathered(c);
+    if (my !== sid) return;
+    ipcRenderer.send('ytp:video-signal', { type: 'offer', sid: my, sdp: c.localDescription!.sdp } satisfies YtVideoSignal);
+  } catch (err) {
+    console.warn('[skinamp] video connection failed', err);
+  }
+}
+
+async function acceptAnswer(m: { sid: number; sdp: string }): Promise<void> {
+  const c = pc;
+  if (!c || m.sid !== sid || c.signalingState !== 'have-local-offer') return;
+  try {
+    await c.setRemoteDescription({ type: 'answer', sdp: m.sdp });
+    // It never leaves the machine: let it keep the video's own quality.
+    const p = sender!.getParameters();
+    if (p.encodings?.length) {
+      p.encodings[0].maxBitrate = 12_000_000;
+      p.degradationPreference = 'maintain-resolution';
+      await sender!.setParameters(p).catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[skinamp] video connection failed', err);
+  }
+}
+
+ipcRenderer.on('ytp:video-signal', (_e, m: YtVideoSignal) => {
+  if (m?.type === 'hello') void offerPicture();
+  else if (m?.type === 'answer') void acceptAnswer(m);
+});
+void offerPicture();
 
 /** Where the track itself (not an ad) last was. */
 let contentPos = 0;
@@ -105,8 +207,28 @@ function checkEndedByAd(): void {
   }
 }
 
+/**
+ * Presses a button of YouTube's player. YouTube ignores script clicks (`isTrusted` is false),
+ * so the main process clicks at its centre with real input events.
+ */
+function press(b: HTMLElement): void {
+  const r = b.getBoundingClientRect();
+  ipcRenderer.send('ytp:press', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+}
+
+let skippedAt = 0;
+/** Presses YouTube's "Skip ad" the moment it's offered (at most once a second). */
+function skipAdWhenOffered(): void {
+  if (!isAd() || Date.now() - skippedAt < 1000) return;
+  const b = skipButton();
+  if (!b) return;
+  skippedAt = Date.now();
+  press(b);
+}
+
 let sentAt = 0;
 function report(force = false): void {
+  skipAdWhenOffered();
   checkEndedByAd();
   applyRate();
   const now = Date.now();
@@ -205,6 +327,11 @@ async function guard(): Promise<void> {
 function attach(v: HTMLVideoElement): void {
   video = v;
   graph = null;
+  recapture();
+  v.addEventListener('resize', () => {
+    recapture();
+    report(true);
+  });
   v.addEventListener('playing', () => {
     // YouTube Music autoplaying something nobody asked for (its next track, a page load
     // with autoplay off): stop it before it's reported.
@@ -225,6 +352,7 @@ function attach(v: HTMLVideoElement): void {
   v.addEventListener('timeupdate', () => report());
   v.addEventListener('durationchange', () => report(true));
   v.addEventListener('loadedmetadata', () => {
+    recapture();
     ensureGraph();
     applyVolume();
     report(true);
@@ -236,6 +364,9 @@ function attach(v: HTMLVideoElement): void {
     setState('ended');
   });
 }
+
+// The skip button appears without the <video> doing anything: watch the player for it.
+new MutationObserver(skipAdWhenOffered).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
 
 // YouTube Music creates its <video> after start-up; it then keeps the same element.
 setInterval(() => {
@@ -252,7 +383,9 @@ setInterval(() => {
       report(true);
     }
   }
+  skipAdWhenOffered();
   checkEndedByAd();
+  syncPicture();
   if (lastState === 'playing' || lastState === 'buffering') report();
 }, 500);
 
@@ -307,7 +440,10 @@ ipcRenderer.on('ytp:cmd', (_e, cmd: YtPlayerCommand | LoadCommand) => {
       applyRate();
       break;
     case 'skipAd':
-      skipButton()?.click();
+      {
+        const b = skipButton();
+        if (b) press(b);
+      }
       report(true);
       break;
     case 'eq':

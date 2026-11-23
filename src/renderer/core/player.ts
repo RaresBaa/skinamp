@@ -33,6 +33,8 @@ export interface RemoteStatus {
   /** An ad plays before the track. */
   ad: boolean;
   error?: string;
+  /** The remote page shows a moving picture (a music video, or an ad). */
+  video?: boolean;
 }
 
 /**
@@ -57,6 +59,8 @@ export interface RemoteEngine {
   waveform(out: Uint8Array): void;
   readonly sampleRate: number;
   onStatus(cb: (s: RemoteStatus) => void): void;
+  /** The remote picture as a live stream; shown in the <video> element while `video` says so. */
+  onVideo?(cb: (stream: MediaStream | null) => void): void;
 }
 
 export interface MediaTrackInfo {
@@ -200,6 +204,9 @@ export class PlayerCore {
   private remoteAt = 0;
   private remoteDur = 0;
   private remoteOpened = false;
+  /** The remote engine's picture, and whether its current track has one. */
+  private remoteStream: MediaStream | null = null;
+  private remoteVideo = false;
 
   private listeners = new Map<PlayerEvent, Set<() => void>>();
   private audioCtx?: AudioContext;
@@ -292,8 +299,9 @@ export class PlayerCore {
   }
 
   private updateVideoSize(): void {
-    const w = this.media.videoWidth;
-    const h = this.media.videoHeight;
+    const picture = !this.remoteOn || this.remoteVideo;
+    const w = picture ? this.media.videoWidth : 0;
+    const h = picture ? this.media.videoHeight : 0;
     if (this.switching && !w) return; // the old source is gone, the new one isn't in yet
     if (w === this.videoWidth && h === this.videoHeight) return;
     this.videoWidth = w;
@@ -450,6 +458,20 @@ export class PlayerCore {
   attachRemote(engine: RemoteEngine): void {
     this.remote = engine;
     engine.onStatus((s) => this.onRemoteStatus(s));
+    engine.onVideo?.((stream) => {
+      this.remoteStream = stream;
+      this.showRemoteVideo();
+    });
+  }
+
+  /** Puts the remote picture in the <video> element while the remote track has one. */
+  private showRemoteVideo(): void {
+    const want = this.remoteOn && this.remoteVideo ? this.remoteStream : null;
+    if (this.media.srcObject !== want && (want || this.remoteOn)) {
+      this.media.srcObject = want;
+      if (want) void this.media.play().catch(() => {});
+    }
+    this.updateVideoSize();
   }
 
   /** Whether the current track plays through the remote engine. */
@@ -466,6 +488,8 @@ export class PlayerCore {
       this.media.load();
     }
     this.remoteOn = true;
+    this.remoteVideo = false;
+    this.showRemoteVideo();
     this.remoteCued = !autoplay;
     this.remotePos = 0;
     this.remoteAt = performance.now();
@@ -498,12 +522,19 @@ export class PlayerCore {
     if (!this.remoteOn) return;
     this.remoteOn = false;
     this.remoteCued = false;
+    this.remoteVideo = false;
+    // A set srcObject would win over the local file's src.
+    this.media.srcObject = null;
     this.remote?.stop();
   }
 
   private onRemoteStatus(s: RemoteStatus): void {
     const t = this.current;
     if (!this.remoteOn || this.remoteCued || !t || s.url !== t.url) return;
+    if (s.video !== undefined && s.video !== this.remoteVideo) {
+      this.remoteVideo = s.video;
+      this.showRemoteVideo();
+    }
     if (s.ad) {
       // Ads play as they would on the site; the track waits.
       if (this.wantPlay) this.setState('buffering');
