@@ -5,6 +5,14 @@
   "description": "Cross-platform skinnable media player with Windows Media Player (.wmz) skin support",
   "license": "GPL-2.0-only",
   "author": "RaresBaa",
+  "homepage": "https://github.com/RaresBaa/skinamp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RaresBaa/skinamp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RaresBaa/skinamp/issues"
+  },
   "main": "dist/main/main.js",
   "private": true,
   "scripts": {

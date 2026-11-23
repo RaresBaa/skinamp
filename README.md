@@ -29,7 +29,7 @@ npm start                # build + launch
 
 With Nix (Linux): `nix run` builds and starts it, `nix build` leaves it in `./result`, and
 `nix develop` gives a shell with Node, ffmpeg and nixpkgs' Electron for `npm install` / `npm start`.
-Ready-made Windows and Linux builds are on the GitHub releases page.
+Ready-made Windows and Linux builds are on the [releases page](https://github.com/RaresBaa/skinamp/releases).
 
 - Drop audio/video files on the window, or right-click → **Open files…**
 - **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
@@ -210,5 +210,8 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ## License
 
-GPL v2 ([LICENSE](LICENSE)). The bundled ffmpeg binary ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static))
+Copyright (C) 2026 RaresBaa. Skinamp is free software, released under the GNU General Public
+License version 2 ([LICENSE](LICENSE)). Source: <https://github.com/RaresBaa/skinamp>.
+
+The bundled ffmpeg binary ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static))
 is a separate program under its own license (GPL v3), run as a child process.
