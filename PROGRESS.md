@@ -3,6 +3,26 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (app icon)
+
+### Done
+
+- **App icon**: `build/icon.svg` is the source. `npm run icon` renders it with Electron's Chromium
+  (no image libraries) into `build/icons/<n>x<n>.png` (16 to 1024) and `build/icon.ico` (16 to
+  256, PNG entries); the outputs are committed, so CI doesn't render. electron-builder uses them
+  for the Windows exe / installer and the Linux packages, every window gets `dist/icon.png`
+  (`browser-window-created`, for Linux and `electron .`), and the Nix package installs them into
+  `share/icons/hicolor` for its desktop entry.
+
+### Verified
+
+- `npm run dist`: no "default Electron icon" warning; the exe's icon is the new one.
+- `electron .`: the taskbar shows the icon. Typecheck, `npm test`.
+
+### Not verified
+
+- Linux packages and the flake (as before).
+
 ## 2026-11-23 (shortcuts, small gaps)
 
 ### Done
@@ -86,7 +106,7 @@ Roadmap is the plan; this file is the record.
 - The flake (no Nix on this machine): needs `nix build` / `nix run` on Linux, then `flake.lock`
   committed.
 - The workflow and the Linux packages: only run once a tag is pushed.
-- No app icon yet (electron-builder uses Electron's), no code signing.
+- No code signing. (The app icon came later the same day.)
 
 ## 2026-11-23 (later)
 

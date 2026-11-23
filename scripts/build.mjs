@@ -33,6 +33,8 @@ const copyStatic = () => {
   mkdirSync('dist/ytmusic', { recursive: true });
   cpSync('src/ytmusic/index.html', 'dist/ytmusic/index.html');
   cpSync('src/ytmusic/ytmusic.css', 'dist/ytmusic/ytmusic.css');
+  // Window icon (build/icons comes from build/icon.svg: npm run icon).
+  cpSync('build/icons/256x256.png', 'dist/icon.png');
 };
 
 if (watch) {

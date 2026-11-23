@@ -27,6 +27,7 @@
               fileset = lib.fileset.unions [
                 ./package.json
                 ./package-lock.json
+                ./build
                 ./scripts
                 ./src
               ];
@@ -60,6 +61,10 @@
               makeWrapper ${lib.getExe pkgs.electron} $out/bin/skinamp \
                 --add-flags $out/lib/skinamp \
                 --set SKINAMP_FFMPEG ${lib.getExe pkgs.ffmpeg}
+              for n in 16 24 32 48 64 128 256 512; do
+                install -Dm644 build/icons/''${n}x''${n}.png $out/share/icons/hicolor/''${n}x''${n}/apps/skinamp.png
+              done
+              install -Dm644 build/icon.svg $out/share/icons/hicolor/scalable/apps/skinamp.svg
               runHook postInstall
             '';
 
@@ -67,7 +72,7 @@
               (pkgs.makeDesktopItem {
                 name = "skinamp";
                 exec = "skinamp %U";
-                icon = "multimedia-player";
+                icon = "skinamp";
                 desktopName = "Skinamp";
                 genericName = "Media Player";
                 comment = packageJson.description;

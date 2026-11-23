@@ -659,6 +659,13 @@ app.whenReady().then(() => {
   if (process.argv.includes('--ytmusic')) openYtMusicWindow();
 });
 
+// Every window (player, skin views, library, YouTube Music) gets the app icon. A packaged
+// Windows build also has it in the .exe; this covers Linux and `electron .` in development.
+const appIcon = join(__dirname, '../icon.png');
+app.on('browser-window-created', (_e, bw) => {
+  if (process.platform !== 'darwin') bw.setIcon(appIcon);
+});
+
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
   stopStream();

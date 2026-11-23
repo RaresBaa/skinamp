@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Skinamp's icon. Source for build/icons/*.png and build/icon.ico (npm run icon). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ad1ff"/>
+      <stop offset="0.55" stop-color="#3b6bff"/>
+      <stop offset="1" stop-color="#6a3cf0"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dcefff"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <path d="M272 64h480a208 208 0 0 1 208 208v40C760 420 520 448 64 372V272A208 208 0 0 1 272 64z" fill="url(#gloss)"/>
+  <circle cx="512" cy="512" r="300" fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="40"/>
+  <path d="M430 352 L690 512 L430 672 Z" fill="url(#play)" stroke="url(#play)" stroke-width="64" stroke-linejoin="round"/>
+</svg>
