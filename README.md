@@ -3,8 +3,8 @@
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
 **Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins**, **K-Jöfol skins** and **VLC `.vlt` skins**.
-It also plays **YouTube Music**: search and browse it in its own window, and its songs play
-in whatever skin is loaded. Planned: an importer for Winamp 3/5 skins.
+It also plays **YouTube Music** and your own **Navidrome** (Subsonic) server: browse and
+search each in its own window, and their songs play in whatever skin is loaded. Planned: an importer for Winamp 3/5 skins.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
@@ -40,6 +40,7 @@ Ready-made Windows and Linux builds are on the [releases page](https://github.co
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
 - **YouTube Music:** right-click → **YouTube Music…** opens a window with Home, search (all, songs, videos, albums, artists, playlists, with suggestions), album / artist / playlist pages and, once signed in, your library (liked songs, playlists, albums, artists, history). Click a song to play it: on an album or playlist page the list plays from there, elsewhere the song starts its radio, which keeps growing as it plays. Each row and card has Play / Play next / Add to playlist; right-click for Start radio and links to the artist and album. Signed in, song rows have a heart to like or unlike them (liked ones keep it shown), and Ctrl+H likes the song playing. **Play** replaces the player's playlist; the others add to it. The tracks then play in the current skin like local files: seek, volume, the equalizer, balance and visualizers all work. **Sign in** opens music.youtube.com in a window of its own: you sign in with Google there, and the player never sees your password. Music videos show in the skin's video area like a local video would (songs without a video keep showing the cover art and visualizers). Without signing in, YouTube plays ads before and after tracks; they play as on the site, and the player presses YouTube's own **Skip ad** button as soon as YouTube offers it (ads YouTube doesn't let you skip play to the end). `--ytmusic` opens the window at startup.
+- **Navidrome:** right-click → **Navidrome → Open Navidrome…** (Ctrl+N), then enter the server address, user name and password. Any server with the Subsonic API works. The password is checked once and not stored. The player keeps the token Subsonic logins use, encrypted by the OS where it can. The window has recently added, recently played, most played, random and all albums, then artists, playlists, starred items and search. Album, artist and playlist pages have Play, Play next, Add to playlist and a star. A song clicked in a list plays the list from there. Ctrl+H or the star button stars and unstars songs, and the right-click menu shows whether the playing song is starred. Songs stream through the player itself, so the server's address and login never reach a skin. Seeking, the equalizer and visualizers work as with local files. Formats Chromium can't play are transcoded to MP3 by the server. The player reports what it plays: "now playing" when a song starts, and a scrobble after half the song or 4 minutes. Saved playlists keep Navidrome songs as `<server>/rest/stream?id=…` (no credentials) and load them back while connected to that server. `--navidrome` opens the window at startup.
 - Space = play/pause. Mouse wheel over the default skin = volume.
 - **Keyboard shortcuts** (F1 lists them all; the right-click menu shows them too). They work whatever skin is loaded; skins' own keys (Winamp's Z X C V B…) keep working. Keys marked * also work in the YouTube Music and skin library windows; the others only in the player, so text boxes keep Ctrl+arrows and the like.
 
@@ -54,7 +55,8 @@ Ready-made Windows and Linux builds are on the [releases page](https://github.co
   | Media keys | Play/pause, stop, next, previous (system-wide) | F1 * | This list |
   | Ctrl+Y | Open YouTube Music | Ctrl+Q * | Quit |
   | Ctrl+Shift+Y * | Search YouTube Music | Ctrl+R * | Start a YouTube Music radio from the current song |
-  | Ctrl+Shift+A * | Skip the YouTube ad | Ctrl+H * | Like / unlike the playing YouTube Music song |
+  | Ctrl+Shift+A * | Skip the YouTube ad | Ctrl+H * | Like / unlike the playing YouTube Music song, star / unstar a Navidrome one |
+  | Ctrl+N | Open Navidrome | Ctrl+Shift+N * | Search Navidrome |
 
   *Ctrl+R* works for local files too: it finds the song on YouTube Music by its artist and title, and the radio plays after the current song without touching the rest of the playlist. In the YouTube Music window: Ctrl+F = search, Alt+← = back, Ctrl+1 = Home, Ctrl+2…7 = liked songs, playlists, albums, artists, songs, history, Ctrl+W or Esc = close. The skin library closes with Ctrl+W or Esc too. The media keys can't be taken if another program already holds them, and under Wayland they depend on the desktop.
 - **Video:** in the default skin, a video panel slides out beside the disc. Double-click it (or use its ⛶ button) for fullscreen, where Esc or a double-click exits, Space pauses, ←/→ seek, ↑/↓ change the volume, C cycles subtitles and A cycles audio tracks. Native skins show video in a `data-video` region, and WMP skins in their `VIDEO` elements.
@@ -96,6 +98,10 @@ src/main/        Electron main: frameless transparent windows, IPC, media:// and
   libraryBrowser.ts  The skin library browser window (previews read straight from the packages)
 src/library/     The library browser page (its own preload: src/preload/libraryPreload.ts)
 src/ytmusic/     The YouTube Music window (preload: src/preload/ytmusicPreload.ts)
+src/navidrome/   The Navidrome window (preload: src/preload/navidromePreload.ts)
+src/main/navidrome/  subsonic.ts (Subsonic API client), index.ts (login, window, IPC, and the
+                 media://nd/ and media://nd-art/ hosts that proxy streams and covers);
+                 src/renderer/core/ndScrobble.ts reports plays
 src/main/ytmusic/  YouTube Music: innertube.ts (API client), parse.ts (responses → shared/ytmusic.ts model),
                  session.ts (the persist:ytmusic session), player.ts (hidden music.youtube.com page),
                  index.ts (windows + IPC). The page's preload, src/preload/ytPlayerPreload.ts, drives its
@@ -216,7 +222,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - ✅ **Liking songs** (signed in): a heart on song rows in the window, Like / Remove from liked songs in their right-click menu, and Ctrl+H or right-click → YouTube Music → **Like this song** for the one playing.
    - Later: the YouTube Music pages inside skins (SDK `search` / `browse` commands), editing playlists, lyrics, gapless transitions (each track loads in the page, about a second).
    - Caveats: unofficial API, so it can break when YouTube changes it. Respect its terms: no downloading and no ad stripping.
-10. **Navidrome** (later): browse and stream a self-hosted Navidrome / Subsonic server (Subsonic API: library, search, playlists, stars, scrobbling), as a remote source next to local files and YouTube Music.
+10. ✅ **Navidrome / Subsonic**: a window to browse and search your server (album lists, artists, playlists, stars), playing through the player's own media protocol (Range requests pass through; the server transcodes formats Chromium can't play). Also stars (Ctrl+H), scrobbling and saved playlists. Later: editing the server's playlists, ratings, internet radio stations, podcasts, lyrics (OpenSubsonic `getLyricsBySongId`).
 
 ## Releases
 

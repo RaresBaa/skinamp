@@ -27,6 +27,8 @@ export type ShortcutAction =
   | 'ytm-radio'
   | 'ytm-skip-ad'
   | 'ytm-like'
+  | 'nd-open'
+  | 'nd-search'
   | 'shortcuts-help'
   | 'quit';
 
@@ -35,7 +37,7 @@ export interface Shortcut {
   /** Electron accelerator, also shown in menus. */
   accelerator: string;
   label: string;
-  group: 'Playback' | 'Playlist and files' | 'Skins and window' | 'YouTube Music' | 'App';
+  group: 'Playback' | 'Playlist and files' | 'Skins and window' | 'YouTube Music' | 'Navidrome' | 'App';
   /** 'player': only in the player's own windows (keys that text boxes need elsewhere). */
   scope: 'player' | 'all';
 }
@@ -64,7 +66,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { action: 'ytm-search', accelerator: 'Ctrl+Shift+Y', label: 'Search YouTube Music', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-radio', accelerator: 'Ctrl+R', label: 'Start a radio from the current song', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-skip-ad', accelerator: 'Ctrl+Shift+A', label: 'Skip the ad', group: 'YouTube Music', scope: 'all' },
-  { action: 'ytm-like', accelerator: 'Ctrl+H', label: 'Like / unlike the playing song', group: 'YouTube Music', scope: 'all' },
+  { action: 'ytm-like', accelerator: 'Ctrl+H', label: 'Like / unlike the playing song (Navidrome: star)', group: 'YouTube Music', scope: 'all' },
+
+  { action: 'nd-open', accelerator: 'Ctrl+N', label: 'Open Navidrome', group: 'Navidrome', scope: 'player' },
+  { action: 'nd-search', accelerator: 'Ctrl+Shift+N', label: 'Search Navidrome', group: 'Navidrome', scope: 'all' },
 
   { action: 'shortcuts-help', accelerator: 'F1', label: 'Keyboard shortcuts', group: 'App', scope: 'all' },
   { action: 'quit', accelerator: 'Ctrl+Q', label: 'Quit', group: 'App', scope: 'all' },
@@ -74,10 +79,11 @@ export const SHORTCUTS: readonly Shortcut[] = [
 export const OTHER_KEYS: readonly { keys: string; label: string; where: string }[] = [
   { keys: 'Media keys', label: 'Play / pause, stop, next, previous', where: 'system-wide, even in the background' },
   { keys: 'Space', label: 'Play / pause', where: 'Built-in skin' },
-  { keys: 'Ctrl+F', label: 'Search', where: 'YouTube Music, skin library' },
-  { keys: 'Alt+Left', label: 'Back', where: 'YouTube Music' },
+  { keys: 'Ctrl+F', label: 'Search', where: 'YouTube Music, Navidrome, skin library' },
+  { keys: 'Alt+Left', label: 'Back', where: 'YouTube Music, Navidrome' },
   { keys: 'Ctrl+1 … Ctrl+7', label: 'Home, liked songs, playlists, albums, artists, songs, history', where: 'YouTube Music' },
-  { keys: 'Ctrl+W / Esc', label: 'Close the window', where: 'YouTube Music, skin library' },
+  { keys: 'Ctrl+1 … Ctrl+6', label: 'Recently added, artists, playlists, starred, recently played, most played', where: 'Navidrome' },
+  { keys: 'Ctrl+W / Esc', label: 'Close the window', where: 'YouTube Music, Navidrome, skin library' },
   { keys: 'Z X C V B', label: 'Previous, play, pause, stop, next', where: 'Winamp skins' },
   { keys: 'R / S', label: 'Repeat / shuffle', where: 'Winamp skins' },
   { keys: 'Alt+G / Alt+E', label: 'Equalizer / playlist window', where: 'Winamp skins' },

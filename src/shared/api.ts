@@ -1,9 +1,13 @@
 // Contract between main process, preload and renderer.
 
+import type { NdAccount, NdAlbumList, NdEnqueueRequest, NdPage, NdQueueMode } from './navidrome';
 import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter, YtVideoSignal } from './ytmusic';
 
 export interface Track {
-  /** Opaque URL served by the app's media protocol (never a raw file path), or ytm:<videoId>. */
+  /**
+   * Opaque URL served by the app's media protocol (never a raw file path; media://nd/<id> for a
+   * Navidrome song), or ytm:<videoId>.
+   */
   url: string;
   title: string;
   artist: string;
@@ -13,7 +17,7 @@ export interface Track {
   fileName: string;
   /** data: URL of embedded cover art, if any. */
   cover?: string;
-  /** Remote artwork (YouTube Music), fetched into `cover` when the track plays. */
+  /** Remote artwork (YouTube Music, or a media:// URL for Navidrome), fetched into `cover` when the track plays. */
   art?: string;
   /** Audio bitrate in kbps, sample rate in Hz and channel count, when the file says. */
   bitrate?: number;
@@ -175,6 +179,42 @@ export interface YtPlayerApi {
   toggleLike(videoId: string): Promise<boolean>;
 }
 
+/** window.nd in the Navidrome window. */
+export interface NavidromeWindowApi {
+  account(): Promise<NdAccount>;
+  /** Checks the login with the server and keeps it; rejects with a message to show. */
+  connect(server: string, user: string, password: string): Promise<NdAccount>;
+  disconnect(): Promise<void>;
+  albums(list: NdAlbumList, offset: number): Promise<NdPage>;
+  album(id: string): Promise<NdPage>;
+  artist(id: string): Promise<NdPage>;
+  playlist(id: string): Promise<NdPage>;
+  artists(): Promise<NdPage>;
+  playlists(): Promise<NdPage>;
+  starred(): Promise<NdPage>;
+  search(query: string): Promise<NdPage>;
+  /** Resolves to the number of tracks added. */
+  enqueue(req: NdEnqueueRequest): Promise<number>;
+  /** Stars or unstars; resolves to the new status. */
+  setStar(kind: 'song' | 'album' | 'artist', id: string, on: boolean): Promise<boolean>;
+  onAccountChanged(cb: () => void): void;
+  /** The song the player is on ('' when it isn't playing a Navidrome song). */
+  onNowPlaying(cb: (songId: string) => void): void;
+  onStarred(cb: (id: string, starred: boolean) => void): void;
+  onFocusSearch(cb: () => void): void;
+}
+
+/** window.api.nd in the player. */
+export interface NdPlayerApi {
+  /** submission false: "now playing" ('' = not a Navidrome song); true: played long enough to count. */
+  scrobble(songId: string, submission: boolean): void;
+  /** Stars the song, or unstars it if it's starred; resolves to the new status. */
+  toggleStar(songId: string): Promise<boolean>;
+  /** Tracks sent from the Navidrome window. */
+  onQueue(cb: (tracks: Track[], mode: NdQueueMode, start: number) => void): void;
+  openWindow(): void;
+}
+
 export type ContextAction =
   | 'open-files'
   | 'open-folder'
@@ -282,6 +322,7 @@ export interface PlayerApi {
   };
 
   ytm: YtPlayerApi;
+  nd: NdPlayerApi;
 
   /** Dev flags from the command line (--screenshot=…, --autoplay, --import). */
   devOptions(): { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean };

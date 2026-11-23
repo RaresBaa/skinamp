@@ -18,6 +18,8 @@ import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
 import { decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId } from '../src/shared/playlistFile';
 import { decodeCursor } from '../src/renderer/skins/import/cursor';
 import { BUILTIN_PRESETS, dbToEqValue, eqValueToDb, parseEqf, writeEqf } from '../src/skin-runtimes/winampEq';
+import { makeToken, normalizeServer, Subsonic } from '../src/main/navidrome/subsonic';
+import { ndArtUrl, ndSongId, ndUrl } from '../src/shared/navidrome';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -401,6 +403,61 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
     threw = true;
   }
   check('winamp eqf: rejects other files', threw);
+}
+
+// ---- Navidrome / Subsonic ----
+{
+  const { token, salt } = makeToken('sesame', 'c19b2d');
+  check('subsonic: token = md5(password + salt)', salt === 'c19b2d' && token === createHash('md5').update('sesamec19b2d').digest('hex'));
+  check('subsonic: a fresh salt each time', makeToken('x').salt !== makeToken('x').salt);
+  check('subsonic: server addresses', normalizeServer('music.example.com/') === 'https://music.example.com' &&
+    normalizeServer('http://10.0.0.2:4533/app/#/album/x') === 'http://10.0.0.2:4533' &&
+    normalizeServer('https://h.example/nd/rest/ping') === 'https://h.example/nd' &&
+    normalizeServer('ftp://x') === null && normalizeServer('https://u:p@x') === null && normalizeServer(' ') === null);
+
+  check('navidrome urls: song id round trip, transcode flag', ndSongId(ndUrl('abc-1')) === 'abc-1' && ndSongId(ndUrl('a b')) === null &&
+    ndUrl('x', true) === 'media://nd/x?mp3' && ndSongId('media://nd/x?mp3') === 'x' && ndSongId('media://track/x') === null);
+  check('navidrome urls: cover art with a size', ndArtUrl('al-1_2', 300) === 'media://nd-art/al-1_2?size=300');
+
+  const seen: string[] = [];
+  const answers: Record<string, unknown> = {
+    ping: { status: 'ok', type: 'navidrome', serverVersion: '0.64.2 (10114574)' },
+    getAlbum: { status: 'ok', album: { id: 'al1', name: 'Blue', artist: 'Joni', artistId: 'ar1', year: 1971, songCount: 2, coverArt: 'al-al1',
+      song: [{ id: 's1', title: 'All I Want', artist: 'Joni', album: 'Blue', albumId: 'al1', track: 1, duration: 212, suffix: 'FLAC', bitRate: 900, starred: '2024-01-01' },
+             { id: 's2', title: 'My Old Man', artist: 'Joni', album: 'Blue', track: 2, duration: 213, suffix: 'mp3' }] } },
+    getAlbumList2: { status: 'ok', albumList2: { album: Array.from({ length: 60 }, (_, i) => ({ id: `a${i}`, name: `A${i}` })) } },
+    getArtists: { status: 'ok', artists: { index: [{ name: 'J', artist: { id: 'ar1', name: 'Joni', albumCount: 1 } }, { name: 'K', artist: [] }] } },
+    getStarred2: { status: 'ok', starred2: { song: [{ id: 's1', title: 'All I Want' }] } },
+    star: { status: 'failed', error: { code: 40, message: 'Wrong username or password' } },
+  };
+  const fake = async (url: string) => {
+    seen.push(url);
+    const method = new URL(url).pathname.split('/').pop()!;
+    return new Response(JSON.stringify({ 'subsonic-response': answers[method] ?? { status: 'failed', error: { code: 70, message: 'not found' } } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const sub = new Subsonic({ server: 'https://m.example', user: 'me', token: 't0k', salt: 's4lt' }, fake as never);
+  check('subsonic: ping names the server', (await sub.ping()) === 'Navidrome 0.64.2');
+  const q = new URL(seen[0]).searchParams;
+  check('subsonic: token auth, json, client name, no password', seen[0].startsWith('https://m.example/rest/ping?') && q.get('u') === 'me' && q.get('t') === 't0k' && q.get('s') === 's4lt' && q.get('f') === 'json' && q.get('c') === 'skinamp' && !q.has('p'));
+  const album = await sub.album('al1');
+  const [s1, s2] = album.sections[0].items;
+  check('subsonic: album page head', album.head?.kind === 'album' && album.head.title === 'Blue' && album.head.subtitle === 'Joni · 1971' && album.head.coverArt === 'al-al1');
+  check('subsonic: album songs', s1.kind === 'song' && s1.suffix === 'flac' && s1.starred === true && s1.duration === 212 && s1.subtitle === 'Joni · Blue' && s2.starred === false && s2.track === 2);
+  const list = await sub.albumList('newest', 60);
+  check('subsonic: album list pages (next offset when full)', list.sections[0].items.length === 60 && list.next === 120 && new URL(seen[seen.length - 1]).searchParams.get('offset') === '60');
+  const artists = await sub.artists();
+  check('subsonic: artists by letter (one artist as an object, empty letters dropped)', artists.sections.length === 1 && artists.sections[0].title === 'J' && artists.sections[0].items[0].subtitle === '1 album');
+  check('subsonic: starred skips empty sections', (await sub.starred()).sections.map((x) => x.title).join() === 'Songs');
+  let msg = '';
+  try {
+    await sub.setStar('song', 's1', true);
+  } catch (err) {
+    msg = (err as Error).message;
+  }
+  check('subsonic: errors carry the server message', msg === 'Wrong username or password');
+  const stream = new URL(sub.streamUrl('s1', false));
+  const mp3 = new URL(sub.streamUrl('s1', true));
+  check('subsonic: stream raw, or transcoded to mp3', stream.searchParams.get('format') === 'raw' && mp3.searchParams.get('format') === 'mp3' && mp3.searchParams.get('id') === 's1');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

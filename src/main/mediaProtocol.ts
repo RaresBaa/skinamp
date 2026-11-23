@@ -1,7 +1,8 @@
 // Serves local media to the renderer through `media://track/<id>`, and, for formats Chromium
 // can't play, a live ffmpeg remux/transcode through `media://stream/<id>?t=<start>&a=<audio>`.
 // Only files the user explicitly opened or dropped are registered, so skin
-// scripts running in the renderer cannot read arbitrary files.
+// scripts running in the renderer cannot read arbitrary files. Other hosts (serveMediaHost)
+// proxy remote sources: `media://nd/<songId>` and `media://nd-art/<id>` (navidrome/index.ts).
 import { protocol } from 'electron';
 import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -61,9 +62,17 @@ export function mediaScheme(): Electron.CustomScheme {
   return { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } };
 }
 
+/** Other hosts of the scheme, served elsewhere (media://nd/… streams from Navidrome). */
+const remoteHosts = new Map<string, (request: Request, url: URL) => Promise<Response>>();
+export function serveMediaHost(host: string, fn: (request: Request, url: URL) => Promise<Response>): void {
+  remoteHosts.set(host, fn);
+}
+
 export function handleMediaProtocol(): void {
   protocol.handle(MEDIA_SCHEME, async (request) => {
     const url = new URL(request.url);
+    const remote = remoteHosts.get(url.hostname);
+    if (remote) return remote(request, url);
     const id = url.pathname.replace(/^\//, '');
     if (url.hostname === 'stream') {
       const path = registered.get(id);

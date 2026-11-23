@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src media: data:"
+    />
+    <title>Navidrome</title>
+    <link rel="stylesheet" href="navidrome.css" />
+  </head>
+  <body>
+    <nav id="side" aria-label="Navidrome">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>Navidrome</div>
+      <div id="libnav" hidden>
+        <button data-nav="newest" class="nav">Recently added</button>
+        <button data-nav="recent" class="nav">Recently played</button>
+        <button data-nav="frequent" class="nav">Most played</button>
+        <button data-nav="random" class="nav">Random</button>
+        <button data-nav="alphabeticalByName" class="nav">All albums</button>
+        <h3>Library</h3>
+        <button data-nav="artists" class="nav">Artists</button>
+        <button data-nav="playlists" class="nav">Playlists</button>
+        <button data-nav="starred" class="nav">Starred</button>
+        <button data-nav="search" class="nav">Search</button>
+      </div>
+      <span class="spacer"></span>
+      <div id="account">
+        <span id="who">Not connected</span>
+        <button id="sign" hidden>Disconnect</button>
+      </div>
+    </nav>
+    <div id="body">
+      <header id="top">
+        <button id="back" title="Back (Alt+←)" aria-label="Back" disabled>←</button>
+        <form id="searchform" role="search">
+          <input id="q" type="search" placeholder="Search songs, albums, artists" aria-label="Search" autocomplete="off" spellcheck="false" />
+        </form>
+      </header>
+      <main id="page" tabindex="-1"></main>
+    </div>
+    <div id="menu" role="menu" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="navidrome.js"></script>
+  </body>
+</html>

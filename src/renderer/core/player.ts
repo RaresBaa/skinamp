@@ -452,6 +452,16 @@ export class PlayerCore {
     });
     if (autoplay) void this.play();
     else this.setState('stopped');
+    // Cover art the server serves (Navidrome: media://nd-art/…), read once into a data: URL.
+    const t = this.playlist[index];
+    if (t.art?.startsWith('media://') && !t.cover) {
+      void artDataUrl(t.art).then((data) => {
+        if (!data || this.current !== t) return;
+        t.cover = data;
+        this.emit('track');
+        if (this.media.readyState >= 1) this.emit('opened');
+      });
+    }
   }
 
   /** Plugs in the engine for tracks the <video> element can't play (YouTube Music). */
@@ -1069,4 +1079,21 @@ export function formatTime(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const mm = h ? String(m).padStart(2, '0') : String(m);
   return `${h ? h + ':' : ''}${mm}:${String(s).padStart(2, '0')}`;
+}
+
+async function artDataUrl(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith('image/') || blob.size > 4_000_000) return null;
+    return await new Promise((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(typeof r.result === 'string' ? r.result : null);
+      r.onerror = () => resolve(null);
+      r.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
 }

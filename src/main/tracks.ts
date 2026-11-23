@@ -7,6 +7,7 @@ import {
   decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId, type PlaylistWriteEntry,
 } from '../shared/playlistFile';
 import { ytmUrl, ytmVideoId } from '../shared/ytmusic';
+import { ndPlaylistLocation, ndTrackFromLocation } from './navidrome';
 import { isMediaPath, pathForUrl, registerMedia } from './mediaProtocol';
 
 const MAX_TRACKS = 20_000;
@@ -113,6 +114,12 @@ export async function tracksFromPlaylist(path: string): Promise<Track[]> {
       });
       continue;
     }
+    const [ndArtist, ndTitle] = splitLabel(e.title);
+    const nd = await ndTrackFromLocation(e.location, ndTitle, ndArtist, e.duration ?? 0);
+    if (nd) {
+      out.push(nd);
+      continue;
+    }
     const file = localPath(e.location, base);
     if (!file || !isMediaPath(file)) continue;
     try {
@@ -148,13 +155,13 @@ function localPath(location: string, base: string): string | null {
   return isAbsolute(p) ? p : resolve(base, p);
 }
 
-/** Writes a playlist of the player's tracks. Only local files and YouTube Music tracks are written. */
+/** Writes a playlist of the player's tracks. Local files, YouTube Music and Navidrome tracks are written. */
 export async function savePlaylist(path: string, items: { url: string; title: string; artist: string; duration: number }[]): Promise<number> {
   const entries: PlaylistWriteEntry[] = [];
   for (const it of items) {
     const file = pathForUrl(it.url);
     const id = ytmVideoId(it.url);
-    const location = file ?? (id ? `https://music.youtube.com/watch?v=${id}` : null);
+    const location = file ?? (id ? `https://music.youtube.com/watch?v=${id}` : await ndPlaylistLocation(it.url));
     if (location) entries.push({ location, title: it.title, artist: it.artist, duration: it.duration });
   }
   const text = extname(path).toLowerCase() === '.pls' ? writePls(entries) : writeM3u(entries);

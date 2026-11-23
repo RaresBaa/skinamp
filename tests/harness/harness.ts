@@ -94,6 +94,12 @@ const api: PlayerApi = {
     onQueue: () => {},
     openWindow: () => {},
   },
+  nd: {
+    scrobble: () => {},
+    toggleStar: async () => false,
+    onQueue: () => {},
+    openWindow: () => {},
+  },
   devOptions: () => ({ screenshot: false, autoplay: params.has('file') && params.has('track') }),
   captureScreenshot: async () => {},
 };

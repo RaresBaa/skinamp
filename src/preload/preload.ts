@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ContextAction, PlayerApi, SkinFile, SubtitleFile, Track } from '../shared/api';
 import type { YtPlayerStatus, YtQueueMode, YtVideoSignal } from '../shared/ytmusic';
+import type { NdQueueMode } from '../shared/navidrome';
 
 const trackListeners: ((t: Track[]) => void)[] = [];
 const skinListeners: ((s: SkinFile) => void)[] = [];
@@ -95,6 +96,14 @@ const api: PlayerApi = {
     close: (target) => ipcRenderer.send('win:close', target),
     show: (target) => ipcRenderer.send('win:show', target),
     setFullscreen: (on) => ipcRenderer.send('win:fullscreen', on),
+  },
+  nd: {
+    scrobble: (songId, submission) => ipcRenderer.send('nd:scrobble', songId, submission),
+    toggleStar: (songId) => ipcRenderer.invoke('nd:toggle-star', songId),
+    onQueue: (cb) => {
+      ipcRenderer.on('nd:queue', (_e, tracks: Track[], mode: NdQueueMode, start: number) => cb(tracks, mode, start));
+    },
+    openWindow: () => ipcRenderer.send('nd:open-window'),
   },
   ytm: {
     load: (videoId, autoplay) => ipcRenderer.send('ytm:load', videoId, autoplay),

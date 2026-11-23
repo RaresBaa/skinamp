@@ -13,6 +13,7 @@ import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from
 import { savePlaylist, tracksFromPaths } from './tracks';
 import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
 import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd, ytNowPlayingLike } from './ytmusic';
+import { ndNowPlayingStar, openNavidromeWindow, registerNavidrome } from './navidrome';
 import { installShortcuts, showShortcutsHelp } from './shortcuts';
 import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
 
@@ -284,6 +285,8 @@ function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
     case 'ytm-open': return openYtMusicWindow();
     case 'ytm-search': return openYtMusicWindow(true);
     case 'ytm-skip-ad': return skipYtAd();
+    case 'nd-open': return openNavidromeWindow();
+    case 'nd-search': return openNavidromeWindow(true);
     case 'shortcuts-help': return showShortcutsHelp(from);
     case 'quit': return app.quit();
     default:
@@ -481,6 +484,7 @@ function registerIpc(): void {
   ipcMain.handle('library:open-folder', () => shell.openPath(libraryDir()));
   registerLibraryBrowser({ mainWindow: () => win, libraryDir, listLibrary, isInLibrary });
   registerYtMusic({ mainWindow: () => win });
+  registerNavidrome({ mainWindow: () => win });
 
   // Native html-engine skins are served from memory over skin://.
   ipcMain.handle('skin:mount-html', (e, bytes: unknown) => {
@@ -601,6 +605,7 @@ function registerIpc(): void {
     const pick = (kind: 'audio' | 'subtitle', index: number) => () => owner.webContents.send('menu:track', kind, index);
     const m = mediaMenu;
     const like = ytNowPlayingLike();
+    const star = ndNowPlayingStar();
     Menu.buildFromTemplate([
       { label: 'Open files…', ...keys('open-files'), click: send('open-files') },
       { label: 'Add folder…', ...keys('open-folder'), click: send('open-folder') },
@@ -626,6 +631,21 @@ function registerIpc(): void {
             click: send('ytm-like'),
           },
           { label: 'Skip the ad', ...keys('ytm-skip-ad'), click: () => skipYtAd() },
+        ],
+      },
+      {
+        label: 'Navidrome',
+        submenu: [
+          { label: 'Open Navidrome…', ...keys('nd-open'), click: () => openNavidromeWindow() },
+          { label: 'Search…', ...keys('nd-search'), click: () => openNavidromeWindow(true) },
+          {
+            label: 'Star this song',
+            type: 'checkbox',
+            checked: star.starred === true,
+            enabled: !!star.id,
+            ...keys('ytm-like'),
+            click: send('ytm-like'),
+          },
         ],
       },
       {
@@ -713,6 +733,7 @@ app.whenReady().then(() => {
   createWindow();
   if (process.argv.includes('--library')) openLibraryBrowser();
   if (process.argv.includes('--ytmusic')) openYtMusicWindow();
+  if (process.argv.includes('--navidrome')) openNavidromeWindow();
 });
 
 // Every window (player, skin views, library, YouTube Music) gets the app icon. A packaged

@@ -1,0 +1,353 @@
+// Navidrome (any Subsonic server) in the player: the login, the Navidrome window, and the
+// media://nd/ and media://nd-art/ hosts that stream songs and cover art from the server, so the
+// player's <audio> element plays them like local files and no renderer sees the credentials.
+import { BrowserWindow, ipcMain, net, safeStorage } from 'electron';
+import { join } from 'node:path';
+import type { Track } from '../../shared/api';
+import {
+  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, isNdId, ndArtUrl, ndSongId, ndUrl,
+  type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdQueueMode,
+} from '../../shared/navidrome';
+import { NATIVE_EXTENSIONS, serveMediaHost } from '../mediaProtocol';
+import { loadSettings, saveSettings } from '../settings';
+import { makeToken, normalizeServer, Subsonic, SubsonicError, type SubsonicLogin } from './subsonic';
+
+export interface NavidromeHost {
+  mainWindow(): BrowserWindow | null;
+}
+
+let browser: BrowserWindow | null = null;
+/** The client for the saved login (undefined: not read yet). */
+let client: Promise<Subsonic | null> | undefined;
+let serverName = '';
+/** The Navidrome song playing, and whether it's starred (looked up when it starts). */
+let nowPlaying: { id: string; starred?: boolean } = { id: '' };
+
+const MODES: NdQueueMode[] = ['play', 'next', 'queue'];
+const fetchFn = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => net.fetch(url, { ...init, cache: 'no-store' } as RequestInit);
+
+// ───────── login ─────────
+
+async function loadLogin(): Promise<SubsonicLogin | null> {
+  const s = loadSettings().navidrome;
+  if (!s || typeof s.server !== 'string' || typeof s.user !== 'string' || typeof s.token !== 'string' || typeof s.salt !== 'string') return null;
+  let token = s.token;
+  if (s.enc) {
+    try {
+      token = (await safeStorage.decryptStringAsync(Buffer.from(s.token, 'base64'))).result;
+    } catch {
+      return null;
+    }
+  }
+  return { server: s.server, user: s.user, token, salt: s.salt };
+}
+
+async function saveLogin(login: SubsonicLogin | null): Promise<void> {
+  if (!login) return saveSettings({ navidrome: undefined });
+  // The token stands in for the password (Subsonic's protocol): keep it encrypted when the OS can.
+  const enc = await safeStorage.isAsyncEncryptionAvailable().catch(() => false);
+  const token = enc ? (await safeStorage.encryptStringAsync(login.token)).toString('base64') : login.token;
+  saveSettings({ navidrome: { server: login.server, user: login.user, salt: login.salt, token, enc } });
+}
+
+function api(): Promise<Subsonic | null> {
+  client ??= loadLogin().then((login) => (login ? new Subsonic(login, fetchFn) : null));
+  return client;
+}
+
+async function need(): Promise<Subsonic> {
+  const c = await api();
+  if (!c) throw new Error('Connect to a Navidrome server first');
+  return c;
+}
+
+async function account(): Promise<NdAccount> {
+  const c = await api();
+  if (!c) return { connected: false };
+  if (!serverName) serverName = await c.ping().catch(() => '');
+  return { connected: true, server: c.login.server, user: c.login.user, serverName: serverName || undefined };
+}
+
+async function connect(server: unknown, user: unknown, password: unknown): Promise<NdAccount> {
+  const base = typeof server === 'string' ? normalizeServer(server) : null;
+  if (!base) throw new Error('Enter the server address, like https://music.example.com');
+  if (typeof user !== 'string' || !user.trim() || user.length > 200) throw new Error('Enter your user name');
+  if (typeof password !== 'string' || !password || password.length > 1000) throw new Error('Enter your password');
+  const c = new Subsonic({ server: base, user: user.trim(), ...makeToken(password) }, fetchFn);
+  serverName = await c.ping();
+  client = Promise.resolve(c);
+  await saveLogin(c.login);
+  notifyAccount();
+  return account();
+}
+
+async function disconnect(): Promise<void> {
+  client = Promise.resolve(null);
+  serverName = '';
+  nowPlaying = { id: '' };
+  await saveLogin(null);
+  notifyAccount();
+}
+
+function notifyAccount(): void {
+  if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:account');
+}
+
+// ───────── songs as player tracks ─────────
+
+const NATIVE = new Set(NATIVE_EXTENSIONS);
+
+export function ndTrack(s: NdItem): Track | null {
+  if (s.kind !== 'song' || !isNdId(s.id)) return null;
+  const ext = s.suffix ?? '';
+  return {
+    url: ndUrl(s.id, !!ext && !NATIVE.has(ext)),
+    title: s.title,
+    artist: s.artist ?? '',
+    album: s.album ?? '',
+    duration: s.duration ?? 0,
+    fileName: `${[s.artist, s.title].filter(Boolean).join(' - ')}${ext ? `.${ext}` : ''}`,
+    art: s.coverArt && isNdId(s.coverArt) ? ndArtUrl(s.coverArt, 600) : undefined,
+    bitrate: s.bitRate,
+  };
+}
+
+async function resolve(req: NdEnqueueRequest): Promise<{ tracks: Track[]; start: number }> {
+  const c = await need();
+  let songs: NdItem[] = [];
+  let start = 0;
+  if (Array.isArray(req.songs)) {
+    songs = req.songs.slice(0, 2000).filter((s) => s && typeof s === 'object');
+    start = Math.max(0, Math.min(songs.length - 1, Number(req.start) || 0));
+  } else if (isNdId(req.albumId)) songs = (await c.album(req.albumId)).sections[0]?.items ?? [];
+  else if (isNdId(req.playlistId)) songs = (await c.playlist(req.playlistId)).sections[0]?.items ?? [];
+  else if (isNdId(req.artistId)) songs = await c.artistSongs(req.artistId);
+  const tracks: Track[] = [];
+  let startTrack = 0;
+  songs.forEach((s, i) => {
+    const t = ndTrack(s);
+    if (!t) return;
+    if (i === start) startTrack = tracks.length;
+    tracks.push(t);
+  });
+  return { tracks, start: startTrack };
+}
+
+/** For playlists: the location written for a Navidrome track (no credentials), and back. */
+export async function ndPlaylistLocation(url: string): Promise<string | null> {
+  const id = ndSongId(url);
+  const c = id ? await api() : null;
+  if (!id || !c) return null;
+  return `${c.login.server}/rest/stream?id=${encodeURIComponent(id)}${url.endsWith('?mp3') ? '&format=mp3' : ''}`;
+}
+
+export async function ndTrackFromLocation(location: string, title: string, artist: string, duration: number): Promise<Track | null> {
+  if (!/^https?:\/\/.*\/rest\/stream/.test(location)) return null;
+  const c = await api();
+  if (!c || !location.startsWith(`${c.login.server}/rest/stream`)) return null;
+  let u: URL;
+  try {
+    u = new URL(location);
+  } catch {
+    return null;
+  }
+  const id = u.searchParams.get('id');
+  if (!isNdId(id)) return null;
+  return {
+    url: ndUrl(id, u.searchParams.get('format') === 'mp3'),
+    title: title || id,
+    artist,
+    album: '',
+    duration,
+    fileName: [artist, title].filter(Boolean).join(' - ') || id,
+    // Navidrome finds a song's cover from the song's own id.
+    art: ndArtUrl(id, 600),
+  };
+}
+
+// ───────── media://nd/<songId>, media://nd-art/<coverId> ─────────
+
+const PASS_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag'];
+
+async function proxy(target: string, request: Request, extra: Record<string, string> = {}): Promise<Response> {
+  const headers: Record<string, string> = {};
+  const range = request.headers.get('range');
+  if (range) headers.Range = range;
+  let res: Response;
+  try {
+    res = await fetchFn(target, { headers });
+  } catch (err) {
+    return new Response(`Navidrome: ${(err as Error).message}`, { status: 502 });
+  }
+  // Errors come back as a Subsonic JSON (or XML) answer instead of the file.
+  const type = res.headers.get('content-type') ?? '';
+  if (!res.ok || /json|xml/.test(type)) {
+    void res.body?.cancel();
+    return new Response('Navidrome refused the request', { status: res.ok ? 502 : res.status });
+  }
+  const out = new Headers({ 'Access-Control-Allow-Origin': '*', ...extra });
+  for (const h of PASS_HEADERS) {
+    const v = res.headers.get(h);
+    if (v) out.set(h, v);
+  }
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
+function idOf(url: URL): string | null {
+  try {
+    const id = decodeURIComponent(url.pathname.replace(/^\//, ''));
+    return isNdId(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function serveMedia(): void {
+  serveMediaHost(ND_HOST, async (request, url) => {
+    const id = idOf(url);
+    const c = await api();
+    if (!id || !c) return new Response('not found', { status: 404 });
+    return proxy(c.streamUrl(id, url.search === '?mp3'), request);
+  });
+  serveMediaHost(ND_ART_HOST, async (request, url) => {
+    const id = idOf(url);
+    const c = await api();
+    if (!id || !c) return new Response('not found', { status: 404 });
+    const size = Number(url.searchParams.get('size')) || undefined;
+    return proxy(c.coverUrl(id, size && Math.max(32, Math.min(1200, size))), request, { 'Cache-Control': 'max-age=86400' });
+  });
+}
+
+// ───────── the Navidrome window ─────────
+
+export function openNavidromeWindow(focusSearch = false): void {
+  if (browser && !browser.isDestroyed()) {
+    if (browser.isMinimized()) browser.restore();
+    browser.focus();
+    if (focusSearch) browser.webContents.send('ndwin:focus-search');
+    return;
+  }
+  browser = new BrowserWindow({
+    width: 1000,
+    height: 700,
+    minWidth: 560,
+    minHeight: 400,
+    title: 'Navidrome',
+    backgroundColor: '#101216',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/navidromePreload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  browser.setMenu(null);
+  browser.webContents.on('will-navigate', (e) => e.preventDefault());
+  browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  browser.once('ready-to-show', () => browser?.show());
+  if (focusSearch) browser.webContents.once('did-finish-load', () => browser?.webContents.send('ndwin:focus-search'));
+  browser.on('closed', () => (browser = null));
+  void browser.loadFile(join(__dirname, '../navidrome/index.html'));
+}
+
+function showStar(id: string, starred: boolean): void {
+  if (nowPlaying.id === id) nowPlaying.starred = starred;
+  if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:starred', id, starred);
+}
+
+/** Stars or unstars a song (`on` omitted: toggles it). Resolves to the new status. */
+export async function setNdStar(id: string, on?: boolean): Promise<boolean> {
+  const c = await need();
+  const next = on ?? !(nowPlaying.id === id && nowPlaying.starred !== undefined ? nowPlaying.starred : (await c.song(id)).starred);
+  await c.setStar('song', id, next);
+  showStar(id, next);
+  return next;
+}
+
+/** For the player menu: the Navidrome song playing and whether it's starred. */
+export function ndNowPlayingStar(): { id: string; starred?: boolean } {
+  return { ...nowPlaying };
+}
+
+const message = (err: unknown) => (err instanceof SubsonicError || err instanceof Error ? err.message : String(err));
+
+export function registerNavidrome(host: NavidromeHost): void {
+  serveMedia();
+
+  const fromBrowser = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => !!browser && !browser.isDestroyed() && e.sender === browser.webContents;
+  const handle = (channel: string, fn: (...args: any[]) => Promise<unknown>) =>
+    ipcMain.handle(channel, async (e, ...args) => {
+      if (!fromBrowser(e)) throw new Error('not allowed');
+      try {
+        return await fn(...args);
+      } catch (err) {
+        // Only the message crosses over (Electron prefixes it otherwise).
+        throw new Error(message(err));
+      }
+    });
+
+  handle('ndwin:account', () => account());
+  handle('ndwin:connect', (server, user, password) => connect(server, user, password));
+  handle('ndwin:disconnect', async () => disconnect());
+  handle('ndwin:albums', async (type: unknown, offset: unknown) => {
+    const t = ND_ALBUM_LISTS.includes(type as NdAlbumList) ? (type as NdAlbumList) : 'newest';
+    return (await need()).albumList(t, Math.max(0, Math.min(100_000, Math.floor(Number(offset) || 0))));
+  });
+  handle('ndwin:album', async (id: unknown) => (isNdId(id) ? (await need()).album(id) : Promise.reject(new Error('bad album'))));
+  handle('ndwin:artist', async (id: unknown) => (isNdId(id) ? (await need()).artist(id) : Promise.reject(new Error('bad artist'))));
+  handle('ndwin:playlist', async (id: unknown) => (isNdId(id) ? (await need()).playlist(id) : Promise.reject(new Error('bad playlist'))));
+  handle('ndwin:artists', async () => (await need()).artists());
+  handle('ndwin:playlists', async () => (await need()).playlists());
+  handle('ndwin:starred', async () => (await need()).starred());
+  handle('ndwin:search', async (q: unknown) => {
+    if (typeof q !== 'string' || !q.trim() || q.length > 300) throw new Error('bad query');
+    return (await need()).search(q.trim());
+  });
+  handle('ndwin:enqueue', async (req: unknown) => {
+    const r = req as NdEnqueueRequest;
+    const main = host.mainWindow();
+    if (!r || typeof r !== 'object' || !MODES.includes(r.mode) || !main) return 0;
+    const { tracks, start } = await resolve(r);
+    if (tracks.length) main.webContents.send('nd:queue', tracks, r.mode, start);
+    return tracks.length;
+  });
+  handle('ndwin:star', async (kind: unknown, id: unknown, on: unknown) => {
+    if (!isNdId(id) || typeof on !== 'boolean' || !['song', 'album', 'artist'].includes(kind as string)) throw new Error('bad item');
+    if (kind === 'song') return setNdStar(id, on);
+    await (await need()).setStar(kind as 'album' | 'artist', id, on);
+    return on;
+  });
+  ipcMain.on('ndwin:now-playing', (e) => {
+    if (fromBrowser(e)) e.sender.send('ndwin:now-playing', nowPlaying.id);
+  });
+
+  // ── The player (main window) ──
+  const fromMain = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => e.sender === host.mainWindow()?.webContents;
+  ipcMain.on('nd:open-window', (e) => fromMain(e) && openNavidromeWindow());
+  // The player reports what it plays: "now playing" when a song starts (an empty id when it
+  // plays something else), a scrobble once it has played long enough.
+  ipcMain.on('nd:scrobble', async (e, id: unknown, submission: unknown) => {
+    if (!fromMain(e) || (id !== '' && !isNdId(id))) return;
+    const c = await api();
+    if (!submission) {
+      if (id !== nowPlaying.id) {
+        nowPlaying = { id: id as string };
+        if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:now-playing', id);
+        if (id && c) void c.song(id as string).then((s) => nowPlaying.id === id && (nowPlaying.starred = s.starred), () => undefined);
+      }
+      if (!id) return;
+    }
+    if (!c || !id) return;
+    c.scrobble(id as string, submission === true).catch((err) => console.warn('[navidrome] scrobble', message(err)));
+  });
+  ipcMain.handle('nd:toggle-star', async (e, id: unknown) => {
+    if (!fromMain(e) || !isNdId(id)) throw new Error('bad song');
+    try {
+      return await setNdStar(id);
+    } catch (err) {
+      throw new Error(message(err));
+    }
+  });
+}

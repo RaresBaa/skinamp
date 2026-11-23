@@ -6,6 +6,8 @@ export interface Settings {
   lastSkinPath?: string;
   alwaysOnTop?: boolean;
   windowPosition?: [number, number];
+  /** The Navidrome / Subsonic login (navidrome/index.ts): `token` is encrypted when `enc`. */
+  navidrome?: { server: string; user: string; salt: string; token: string; enc?: boolean };
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json');

@@ -5,6 +5,9 @@ import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
 import { YtRemote } from './core/ytRemote';
 import { ytmVideoId } from '../shared/ytmusic';
+import { ndSongId } from '../shared/navidrome';
+import { installNdScrobbler } from './core/ndScrobble';
+import type { Track } from '../shared/api';
 import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
@@ -21,6 +24,7 @@ const toastEl = document.getElementById('toast')!;
 const player = new PlayerCore();
 player.backend = window.api.media;
 player.attachRemote(new YtRemote(window.api.ytm));
+installNdScrobbler(player, window.api.nd);
 installVideoFullscreen(player);
 let skin: SkinInstance | null = null;
 let skinKind: 'default' | 'wmp' | 'html' = 'default';
@@ -194,6 +198,22 @@ function installYtMusicQueue(): void {
   });
 }
 
+/** Songs picked in the Navidrome window: "Play" replaces the playlist, the others add to it. */
+function installNavidromeQueue(): void {
+  window.api.nd.onQueue((tracks: Track[], mode, start) => {
+    if (mode === 'play') {
+      player.clear();
+      player.add(tracks, false);
+      player.load(start, true);
+    } else if (mode === 'next') {
+      player.insert(player.index >= 0 ? player.index + 1 : player.playlist.length, tracks);
+    } else {
+      player.add(tracks, false);
+    }
+    toast(mode === 'play' ? `Navidrome: ${tracks[start]?.title ?? ''}` : `${tracks.length} track(s) ${mode === 'next' ? 'play next' : 'added to the playlist'}`);
+  });
+}
+
 /** A YouTube Music radio from the current song: its own, or the best match for a local file's tags. */
 async function startRadio(): Promise<void> {
   const t = player.current;
@@ -210,11 +230,21 @@ async function startRadio(): Promise<void> {
   }
 }
 
-/** Likes the playing YouTube Music song on the signed-in account, or unlikes it. */
+/** Likes the playing YouTube Music song on the signed-in account (or stars a Navidrome song), or undoes it. */
 async function toggleLike(): Promise<void> {
   const t = player.current;
+  const songId = t ? ndSongId(t.url) : null;
+  if (t && songId) {
+    try {
+      const on = await window.api.nd.toggleStar(songId);
+      toast(on ? `Starred "${t.title}"` : `Unstarred "${t.title}"`);
+    } catch (err) {
+      toast(`Navidrome: ${String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`, 5000);
+    }
+    return;
+  }
   const videoId = t ? ytmVideoId(t.url) : null;
-  if (!t || !videoId) return toast('Only YouTube Music songs can be liked');
+  if (!t || !videoId) return toast('Only YouTube Music and Navidrome songs can be liked');
   try {
     const liked = await window.api.ytm.toggleLike(videoId);
     toast(liked ? `Liked "${t.title}"` : `Removed "${t.title}" from your liked songs`);
@@ -236,6 +266,7 @@ async function boot(): Promise<void> {
 
   window.api.onTracksAdded((tracks) => player.add(tracks));
   installYtMusicQueue();
+  installNavidromeQueue();
   window.api.media.onSubtitlesDropped((files) => {
     if (!player.current) return toast('Play a video first, then drop its subtitles');
     files.forEach((f) => player.addSubtitleFile(f));

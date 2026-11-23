@@ -3,6 +3,51 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (Navidrome)
+
+### Done
+
+- **Subsonic client** (`src/main/navidrome/subsonic.ts`):
+  - Token login: md5(password + salt). The password is never sent or stored.
+  - Album lists, album, artist and playlist pages, artists, playlists, starred items, search3, getSong.
+  - Star / unstar, scrobble.
+  - Errors carry the server's message. API calls time out after 30 s.
+- **Login** (`src/main/navidrome/index.ts`): the token and salt go in settings.json, the token encrypted with `safeStorage` (async API) when the OS offers it.
+- **Streaming:** `media://nd/<songId>` and `media://nd-art/<coverId>` are new hosts of the media scheme (`serveMediaHost`). The main process fetches from the server with `net.fetch`.
+  - Range and the content headers pass through. Error answers (JSON / XML) become 502.
+  - Songs whose suffix Chromium can't play get `?mp3`, so the server transcodes.
+  - Covers: a track's `art` can be a media:// URL. The player reads it into `cover` as a data: URL, so every skin gets it the usual way.
+- **The Navidrome window** (`src/navidrome/`):
+  - A connect form, with a warning for plain http to a non-local address.
+  - Pages: recently added / played, most played, random, all albums ("Load more"), artists by letter, playlists, starred, search.
+  - Album / artist / playlist pages with Play, Play next, Add and a star. Rows show the track number on album pages.
+  - Right-click menus, Back, Ctrl+1…6, Ctrl+F, Esc. The playing song is highlighted.
+- **The player:**
+  - `nd:queue`: Play replaces the playlist, Play next and Add insert.
+  - Ctrl+H stars or unstars a Navidrome song. Right-click → Navidrome has Open, Search and a "Star this song" check.
+  - Shortcuts: Ctrl+N and Ctrl+Shift+N.
+  - Scrobbling (`ndScrobble.ts`): "now playing" when a song starts playing, then a scrobble after half the song or 4 minutes of playing time. Songs under 30 s aren't scrobbled.
+- **Playlists** keep Navidrome songs as `<server>/rest/stream?id=…[&format=mp3]`, and load them back while connected to that server.
+- Tests: token, server addresses, URL helpers, the client's requests and parsing against recorded answers, error messages.
+
+### Verified (in the app, against demo.navidrome.org, DevTools input)
+
+- A wrong password shows "Wrong username or password". demo/demo connects, and the first page shows covers through `media://nd-art/`.
+- Clicking song 2 on an album queued all 9 songs and played song 2 with its cover. The window highlighted the row.
+- `media://nd/` Range requests come back as 206 with the right byte range. An unknown id returns 502.
+- Ctrl+H's call starred and unstarred the playing song, and the window's star followed both times.
+- Search (songs, albums, artists), an artist page, playlists (158), starred, artists by letter, and Back all work. The demo is slow: the artist index takes 6–10 s.
+- After a restart, the login was restored (decrypted) and an album played in the Winamp classic skin: titles in the playlist, cover in the skin's state.
+- A playlist file with two demo songs and one from another server loaded the two (with covers) and skipped the other. The transcoded (`format=mp3`) one played and seeked to 120 s.
+- The saved token is DPAPI-encrypted. Disconnecting removes it, and `media://nd/` then returns 404.
+
+### Not verified
+
+- Saving a playlist through the dialog (the screen was locked): the location code is the same as the loader's format above.
+- The scrobble itself (no warnings were logged; the demo's play counts are shared by everyone).
+- Servers other than Navidrome (Gonic, Airsonic…), and LDAP / reverse-proxy logins that refuse token authentication.
+- ALAC in .m4a: the suffix says m4a, so it's requested raw, and Chromium can't decode ALAC.
+
 ## 2026-11-23 (separate Winamp windows)
 
 ### Done
