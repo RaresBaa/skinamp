@@ -344,7 +344,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   // Keys go to the skin: focus its frame once it loads and whenever the window is activated
   // (the window's own document has nothing that takes keys while a native skin is shown).
   const focusFrame = () => {
-    if (document.activeElement !== frame) frame.focus();
+    // Not while the fullscreen overlay is up: its keys (Esc, Space, arrows) need the focus.
+    if (!core.fullscreen && document.activeElement !== frame) frame.focus();
   };
   frame.addEventListener('load', focusFrame);
   window.addEventListener('focus', focusFrame);

@@ -551,19 +551,29 @@ function registerIpc(): void {
   });
 
   // Fullscreen video. Native fullscreen is unreliable for frameless transparent windows,
-  // so the main window is simply resized to cover its display, then put back.
+  // so the main window is simply resized to cover a display, then put back. The display is the
+  // one under the pointer, where the video was double-clicked (a skin's video window can be on
+  // another monitor than the main window). A native skin's own windows belong to the main
+  // window, so Windows keeps them above it: they hide meanwhile.
   let restoreBounds: Electron.Rectangle | null = null;
+  let hiddenForFullscreen: BrowserWindow[] = [];
   ipcMain.on('win:fullscreen', (e, on: unknown) => {
     const bw = sender(e);
     if (!bw || bw !== win) return;
     if (on === true && !restoreBounds) {
       restoreBounds = bw.getBounds();
-      const d = screen.getDisplayMatching(restoreBounds);
+      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      hiddenForFullscreen = [...viewWindows]
+        .filter(([name, child]) => name.startsWith('skinwin:') && !child.isDestroyed() && child.isVisible())
+        .map(([, child]) => child);
+      hiddenForFullscreen.forEach((child) => child.hide());
       bw.setBounds(d.bounds);
       bw.focus();
     } else if (on !== true && restoreBounds) {
       bw.setBounds(restoreBounds);
       restoreBounds = null;
+      hiddenForFullscreen.forEach((child) => !child.isDestroyed() && child.showInactive());
+      hiddenForFullscreen = [];
     }
   });
 

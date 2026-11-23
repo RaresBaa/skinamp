@@ -393,9 +393,10 @@ function startWindowDrag(e: MouseEvent, id: AnyWin): void {
   const start = new Map<AnyWin, [number, number]>();
   for (const g of group) if (pos[g]) start.set(g, [...pos[g]!]);
   const [ax, ay] = pos[id]!;
-  const scr = (e.view ?? window).screen;
+  // The screen the dragged window is on now (it can cross to another monitor during the drag).
+  const view = e.view ?? window;
   sk.window.startDrag(e, (x, y) => {
-    const [dx, dy] = snap(group, start, Math.round(x - ax), Math.round(y - ay), scr);
+    const [dx, dy] = snap(group, start, Math.round(x - ax), Math.round(y - ay), view.screen);
     for (const [g, [sx, sy]] of start) pos[g] = [sx + dx, sy + dy];
     placeWindows();
   });

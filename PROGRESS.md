@@ -54,11 +54,29 @@ Roadmap is the plan; this file is the record.
 - Minimizing hides them; restoring shows them.
 - `npm test` and `npm run typecheck` pass.
 
+### Then, with the real mouse (guictl, three 1920 px monitors side by side)
+
+- Dragging the main window by (50, 40) moved all four windows by exactly that.
+- An EQ dropped 5 px from the main window's left edge snapped flush, with its bottom lined up
+  with the playlist's top.
+- The main window moved onto the right-hand monitor with its docked video window. The
+  playlist, no longer docked once the EQ was gone, stayed behind. Positions survived a restart
+  across monitors.
+- Released 5 px short of the right edge of the first monitor, the window snapped to it. The
+  edge snap now uses the screen the window is on during the drag, not the one it started on.
+- Dragging an EQ band in the EQ window set it, and X typed there started playback.
+- **Fixed: fullscreen from the separate video window.**
+  - The EQ and playlist windows covered the fullscreen video: Windows keeps owned windows above
+    their owner. The skin's windows now hide during fullscreen and come back after.
+  - Fullscreen went to the main window's monitor. It now uses the monitor under the pointer.
+  - Esc did nothing, because activating the main window gave focus back to the skin frame
+    (htmlSkin's `focusFrame`). Focus now stays alone while fullscreen is on.
+  - Verified: double-clicking the video window on the second monitor went fullscreen there
+    with nothing on top, and Esc brought all four windows back.
+
 ### Not verified
 
-- Real mouse drags. DevTools' synthetic events move with the window, so drags were tested in
-  one step.
-- Multiple monitors or mixed DPI.
+- Mixed DPI.
 - The shaded main window is reported as 39 px tall (Windows' minimum window height). The
   extra strip is transparent and click-through, as before.
 
