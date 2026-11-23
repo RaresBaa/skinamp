@@ -12,7 +12,7 @@ import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
 import { isTar, untar } from '../../../shared/tar';
 import runtimeSource from '../../../skin-runtimes/vlc.ts?bundle';
 import {
-  bool, DEFAULT_FONT, evalBool, num, parsePoints, Bezier, Placement,
+  bitmapFontMetrics, bool, DEFAULT_FONT, evalBool, readIniConstants, num, parsePoints, Bezier, Placement,
   type Box, type VltBitmap, type VltConfig, type VltFont, type VltMenuItem, type VltNode,
 } from '../../../skin-runtimes/vlcCore';
 import { decodeImage, type Bitmap } from '../wmp/resources';
@@ -90,6 +90,7 @@ export async function importVlt(fileName: string, bytes: Uint8Array): Promise<Im
   const out = new Map<string, Uint8Array>();
   const config: VltConfig = { name: '', about: '', bitmaps: {}, fonts: {}, menus: {}, windows: [] };
   const decoded = new Map<string, Bitmap>(); // bitmap id → its pixels (frames stacked), for the preview
+  const constants = new Map<string, string>(); // <IniFile> values, "<id>.<section>.<key>" lower-cased
 
   // Bitmaps and sub-bitmaps: one PNG each, alphacolor keyed out.
   let n = 0;
@@ -143,12 +144,30 @@ export async function importVlt(fileName: string, bytes: Uint8Array): Promise<Im
       out.set(`html/${url}`, data);
       config.fonts[a.id] = { family: `vlt-font-${fontN++}, ${DEFAULT_FONT.family}`, size, url };
     } else if (node.tag === 'BITMAPFONT' && a.id) {
-      warnings.push(`bitmap font "${a.id}" is drawn with the default font`);
-      config.fonts[a.id] = { ...DEFAULT_FONT };
+      const data = find(a.file);
+      const kind = (a.type ?? 'digits').toLowerCase() === 'text' ? 'text' : 'digits';
+      let img: Bitmap | null = null;
+      try {
+        img = data ? await decodeImage(a.file ?? a.id, data) : null;
+      } catch {
+        img = null;
+      }
+      if (!img) {
+        // VLC drops a bitmap font it can't load; a font list (font="a;b") then tries the next one.
+        warnings.push(`could not load bitmap font ${a.file ?? a.id}`);
+        continue;
+      }
+      const url = await savePng(img, `font${a.id}`);
+      config.fonts[a.id] = { ...DEFAULT_FONT, size: bitmapFontMetrics(kind).height, bitmap: { url, kind } };
     } else if (node.tag === 'POPUPMENU' && a.id) {
       config.menus[a.id] = node.children.map((c): VltMenuItem => (c.tag === 'MENUSEPARATOR' ? { label: '-', action: 'none' } : { label: c.attrs.label ?? '', action: c.attrs.action ?? 'none' }));
     } else if (node.tag === 'INIFILE') {
-      warnings.push('IniFile variables are not supported');
+      const data = find(a.file);
+      if (!data || !a.id) {
+        warnings.push(`missing IniFile ${a.file ?? ''}`);
+        continue;
+      }
+      readIniConstants(a.id, decodeText(data), constants);
     }
   }
 
@@ -159,6 +178,7 @@ export async function importVlt(fileName: string, bytes: Uint8Array): Promise<Im
     config.windows.push(toNode(w));
   }
   if (!config.windows.length) throw new Error('the theme has no window with a layout');
+  resolveLists(config, constants);
   checkReferences(config, warnings);
 
   const info = theme.children.find((c) => c.tag === 'THEMEINFO')?.attrs ?? {};
@@ -262,6 +282,28 @@ const IMAGE_ATTRS: Record<string, string[]> = {
   PLAYLIST: ['bgimage'], PLAYTREE: ['bgimage', 'itemimage', 'openimage', 'closedimage'],
 };
 
+/**
+ * Image and font attributes may list fallbacks, "a;b" (VLC's Winamp 2 theme uses them for
+ * images some skins lack): each becomes the first id the theme defines.
+ */
+function resolveLists(cfg: VltConfig, constants: Map<string, string>): void {
+  const walk = (n: VltNode) => {
+    // Colours may name an <IniFile> constant (VLC's Builder::getColor looks them up first).
+    for (const [k, v] of Object.entries(n.a)) {
+      if (/color[12]?$/.test(k)) n.a[k] = constants.get(v.trim().toLowerCase()) ?? v;
+    }
+    for (const attr of [...(IMAGE_ATTRS[n.tag] ?? []), 'font']) {
+      const v = n.a[attr];
+      if (!v?.includes(';')) continue;
+      const ids = v.split(';').map((s) => s.trim()).filter(Boolean);
+      const pool: Record<string, unknown> = attr === 'font' ? cfg.fonts : cfg.bitmaps;
+      n.a[attr] = ids.find((id) => id in pool) ?? ids[0] ?? 'none';
+    }
+    n.c?.forEach(walk);
+  };
+  cfg.windows.forEach(walk);
+}
+
 /** Warns once about each bitmap or font the windows use but the theme does not define. */
 function checkReferences(cfg: VltConfig, warnings: string[]): void {
   const missing = new Set<string>();
@@ -271,7 +313,8 @@ function checkReferences(cfg: VltConfig, warnings: string[]): void {
       if (id && id !== 'none' && !cfg.bitmaps[id]) missing.add(`image "${id}"`);
     }
     const font = n.a.font;
-    if (font && font !== 'defaultfont' && (n.tag === 'TEXT' || n.tag === 'PLAYLIST' || n.tag === 'PLAYTREE') && !cfg.fonts[font]) missing.add(`font "${font}"`);
+    const known = (font ?? '').split(';').some((f) => f.trim() === 'defaultfont' || !!cfg.fonts[f.trim()]);
+    if (font && !known && (n.tag === 'TEXT' || n.tag === 'PLAYLIST' || n.tag === 'PLAYTREE')) missing.add(`font "${font}"`);
     n.c?.forEach(walk);
   };
   cfg.windows.forEach(walk);

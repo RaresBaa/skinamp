@@ -22,6 +22,52 @@ export interface VltFont {
   size: number;
   /** Packaged font file, loaded with @font-face under `family`. */
   url?: string;
+  /** A <BitmapFont>: glyphs cut from a Winamp-style image (see bitmapFontMetrics). */
+  bitmap?: { url: string; kind: BitmapFontKind };
+}
+
+export type BitmapFontKind = 'digits' | 'text';
+
+export interface BitmapFontMetrics {
+  height: number;
+  /** Glyph width drawn, and the pen advance after it. */
+  glyphW: number;
+  advance: number;
+  /** Advance for characters the font has no glyph for. */
+  skip: number;
+  glyphs: Map<string, [number, number]>;
+}
+
+/**
+ * VLC's bitmap fonts (skins2 bitmap_font.cpp), made for Winamp images: "digits" reads
+ * numbers.bmp / nums_ex.bmp (9×13 digits on a 12 px pitch, 6 px for anything else, so "01:03"
+ * lands where Winamp draws it), "text" reads text.bmp (5×6 letters, digits on the second row).
+ * VLC knows only the letters, digits and "-" there; the rest of text.bmp's punctuation is
+ * added from Winamp's layout.
+ */
+export function bitmapFontMetrics(kind: BitmapFontKind): BitmapFontMetrics {
+  const glyphs = new Map<string, [number, number]>();
+  if (kind === 'digits') {
+    for (let i = 0; i <= 9; i++) glyphs.set(String(i), [i * 9, 0]);
+    glyphs.set('-', [99, 0]);
+    return { height: 13, glyphW: 9, advance: 12, skip: 6, glyphs };
+  }
+  for (let i = 0; i < 26; i++) {
+    glyphs.set(String.fromCharCode(65 + i), [i * 5, 0]);
+    glyphs.set(String.fromCharCode(97 + i), [i * 5, 0]);
+  }
+  const row1 = "0123456789….:()-'!_+\\/[]^&%,=$#";
+  [...row1].forEach((ch, i) => glyphs.set(ch, [i * 5, 6]));
+  glyphs.set('"', [26 * 5, 0]);
+  glyphs.set('@', [27 * 5, 0]);
+  return { height: 6, glyphW: 5, advance: 5, skip: 5, glyphs };
+}
+
+/** Pixel width of a string in a bitmap font. */
+export function bitmapTextWidth(text: string, m: BitmapFontMetrics): number {
+  let w = 0;
+  for (const ch of text) w += m.glyphs.has(ch) ? m.advance : m.skip;
+  return w;
 }
 
 /** An element of a Window subtree, with lower-cased attribute names. */
@@ -331,4 +377,23 @@ export function formatText(tpl: string, v: TextVars): string {
       default: return all;
     }
   });
+}
+
+/**
+ * <IniFile id="pledit" file="pledit.txt"/>: every key becomes a constant "pledit.<section>.<key>",
+ * lower-cased, as VLC's ini_file.cpp registers them.
+ */
+export function readIniConstants(id: string, text: string, out: Map<string, string>): void {
+  let section = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/^\uFEFF/, '').trim();
+    if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+    const sec = /^\[(.+)\]$/.exec(line);
+    if (sec) {
+      section = sec[1].trim();
+      continue;
+    }
+    const eq = line.indexOf('=');
+    if (eq > 0) out.set(`${id}.${section}.${line.slice(0, eq).trim()}`.toLowerCase(), line.slice(eq + 1).trim());
+  }
 }

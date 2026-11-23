@@ -1,3 +1,4 @@
+import { addFolder, loadPlaylistFile, savePlaylistFile } from './core/playlistIo';
 import type { SkinFile } from '../shared/api';
 import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
@@ -223,6 +224,19 @@ async function boot(): Promise<void> {
   });
   window.api.onMenuAction(async (action) => {
     if (action === 'open-files') player.add(await window.api.openFiles());
+    if (action === 'open-folder') {
+      const n = await addFolder(player);
+      if (n) toast(`Added ${n} file${n > 1 ? 's' : ''}`);
+    }
+    if (action === 'load-playlist') {
+      const n = await loadPlaylistFile(player);
+      if (n === 0) toast('No playable entries in that playlist');
+    }
+    if (action === 'save-playlist') {
+      if (!player.playlist.length) return toast('The playlist is empty');
+      const r = await savePlaylistFile(player);
+      if (r) toast(`Saved ${r.count} entr${r.count === 1 ? 'y' : 'ies'}`);
+    }
     if (action === 'load-subtitles') {
       const file = await window.api.media.pickSubtitle();
       if (file) player.addSubtitleFile(file);

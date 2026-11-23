@@ -40,6 +40,9 @@ export class YtRemote implements RemoteEngine {
   setVolume(volume: number, muted: boolean): void {
     this.api.command({ type: 'volume', volume, muted });
   }
+  setRate(rate: number): void {
+    this.api.command({ type: 'rate', rate });
+  }
   setEq(enabled: boolean, gains: number[], preamp: number, balance: number): void {
     this.api.command({ type: 'eq', enabled, gains: [...gains], preamp, balance });
   }

@@ -38,6 +38,9 @@ window.addEventListener('drop', async (e) => {
 const api: PlayerApi = {
   platform: process.platform,
   openFiles: () => ipcRenderer.invoke('media:open'),
+  openFolder: () => ipcRenderer.invoke('media:open-folder'),
+  loadPlaylist: () => ipcRenderer.invoke('playlist:load'),
+  savePlaylist: (items) => ipcRenderer.invoke('playlist:save', items),
   pickSkin: () => ipcRenderer.invoke('skin:pick'),
   pickSkinsToImport: () => ipcRenderer.invoke('skin:pick-import'),
   saveToLibrary: (fileName, bytes, remember) => ipcRenderer.invoke('library:save', fileName, bytes, remember),

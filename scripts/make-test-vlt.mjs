@@ -216,7 +216,7 @@ const playlist = `<!-- included by theme.xml -->
     <Image image="pl.title" action="move"/>
     <Button x="282" y="2" up="pl.close" action="plwin.hide()" tooltiptext="Close"/>
     <Playtree id="list" x="4" y="22" width="276" height="114" font="defaultfont" fgcolor="#C8D2E0" playcolor="#F0AA28" selcolor="#3C5270" bgcolor1="#26344A" bgcolor2="#2C3C56" flat="true" rightbottom="rightbottom">
-      <Slider x="284" y="0" points="(0,110),(0,0)" up="cursor" lefttop="righttop" rightbottom="rightbottom"/>
+      <Slider x="284" y="22" points="(0,110),(0,0)" up="cursor" lefttop="righttop" rightbottom="rightbottom"/>
     </Playtree>
     <Image image="grip" x="288" y="128" action="resizeS" lefttop="rightbottom" rightbottom="rightbottom"/>
   </Layout>

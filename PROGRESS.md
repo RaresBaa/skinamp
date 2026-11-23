@@ -3,6 +3,57 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23
+
+### Done: the importers' smaller gaps
+
+- **Playlists in the player** (`shared/playlistFile.ts`, `main/tracks.ts`, `renderer/core/playlistIo.ts`):
+  load `.m3u` / `.m3u8` / `.pls` / `.xspf` (relative and `file://` paths, YouTube links become
+  YouTube Music tracks, missing files and other URLs are skipped), save as `.m3u8` or `.pls`, and
+  "Add folder" (recursive, in name order). Playlist files and folders also work from Open, drops
+  and the command line. Context menu: Add folder…, Playlist ▸ Load / Save.
+- **Player**: repeat-one and playback speed (0.25–4×, pitch kept; on YouTube Music it never
+  applies to ads), the track's bitrate / sample rate / channels.
+- **SDK**: `playlist.addFolder/addUrl/load/save`, `player.setRepeatOne/setRate`, `waveform()`,
+  `window.moveTo/moveBy`; the snapshot has `repeatOne`, `rate`, `track.bitrate/sampleRate/channels`.
+- **Winamp classic**: double size (Ctrl+D, clutter bar "D"), the clutter bar's O/A/I/D/V
+  buttons, oscilloscope (click the visualizer: spectrum → scope → off), skin cursors
+  (`.cur` / `.ani` → PNG + hot spot, `import/cursor.ts`), a video window framed with `gen.bmp`
+  (with its letters) that opens while a video plays, resizable playlist (25 × 29 steps, with the
+  bottom tiles and visualizer box), Add URL / Add folder / Load / Save list / File info, kbps and
+  kHz, mono/stereo from the channel count.
+- **VLC**: `<BitmapFont>` (VLC's digits/text metrics), `font="a;b"` and image fallback lists,
+  `<IniFile>` constants in colours, `<win>.maximize()` / `unmaximize()` / `isMaximized`,
+  `vlc.faster()` / `vlc.slower()` and `$R`, `playlist.setRepeat` / `isRepeat`,
+  `playlist.load()` / `save()`, Playtree item icons. Windows docked left of or above the main
+  one now go there (the host window moves). A list's `<Slider>` is placed like the list's
+  siblings, as VLC does (it was placed inside the list).
+- **K-Jöfol**: dock mode (`DockModeButton` / `UnDockModeButton`), window shade (double-click
+  the background), the playlist window (`PlaylistBmp`, `PlaylistWindow…Button`, list, counts),
+  `IncludeRCFile`, the pitch knob and `PitchText` (0.8–1.2× speed, as Noatun), `MP3KbpsWindow` /
+  `MP3KhzWindow`, oscilloscope (click the analyzer). The seek region no longer blocks clicks
+  on the controls under it.
+
+### Verified
+
+- `npm test`: new checks for playlist parsing/writing, YouTube links, cursors, VLC bitmap-font
+  metrics, IniFile constants, `.rc` includes. All pass.
+- Harness (headless Chrome): Winamp's `base-2.91.wsz` (cursors, video window, double size,
+  scope, playlist resize); VLC's `default.vlt` (playlist, maximize) and VLC's own `winamp2.xml`
+  packaged with `base-2.91` bitmaps (bitmap fonts land on Winamp's digit positions, IniFile
+  colours); a test theme with the playlist docked above; Noatun's four K-Jöfol skins (main,
+  dock, shade, playlist, scope, seek, pitch).
+- Electron: `base-2.91.wsz` playing `samples/test-video.webm` in the `gen.bmp` video window.
+- Playlist load/save against real files (relative paths, a YouTube link, a missing file, a
+  stream URL).
+
+### Known gaps
+
+- WMP: stock images (`RT_IMAGE`), keyboard events on single elements, drops on extra view windows.
+- VLC: a real tree (our playlist is flat), playback-speed sliders.
+- K-Jöfol: dock mode doesn't follow other applications' windows (Noatun's does).
+- Winamp classic: the playlist's window-shade mode, EQ presets, saving the window state.
+
 ## 2026-11-20
 
 ### Done

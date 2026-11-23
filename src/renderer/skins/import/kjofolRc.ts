@@ -17,7 +17,11 @@ export interface Rc {
   about: string;
 }
 
-export function parseRc(src: string): Rc {
+/**
+ * Parses an .rc file. `IncludeRCFile name` reads another file in place (K-Jöfol's default skin
+ * keeps its playlist window in kjofol.pl); `include` returns that file's text.
+ */
+export function parseRc(src: string, include?: (name: string) => string | undefined, depth = 0): Rc {
   const lines = new Map<string, RcLine>();
   const about: string[] = [];
   for (const raw of src.split(/\r?\n/)) {
@@ -27,6 +31,15 @@ export function parseRc(src: string): Rc {
     const key = words[0].toLowerCase();
     if (key === 'about') {
       about.push(line.slice(6));
+      continue;
+    }
+    if (key === 'includercfile' && include && depth < 4 && words[1]) {
+      const text = include(baseName(words.slice(1).join(' ')));
+      if (text !== undefined) {
+        const sub = parseRc(text, include, depth + 1);
+        sub.lines.forEach((v, k) => lines.set(k, v));
+        if (sub.about) about.push(sub.about);
+      }
       continue;
     }
     lines.set(key, { key, args: words.slice(1).map((w) => w.toLowerCase()) });

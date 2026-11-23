@@ -9,12 +9,14 @@ import { isSkinPackage, readSkinPackage, readText, textFile, writeSkinPackage } 
 import { fromJson, toJson } from '../src/renderer/skins/import/wmz';
 import { skinArgOk } from '../src/shared/skinProtocolTypes';
 import { parseRc, rcPressed, rcRect } from '../src/renderer/skins/import/kjofolRc';
-import { Bezier, evalBool, formatText, layoutLimits, parseActions, parsePoints, Placement, vlcTime } from '../src/skin-runtimes/vlcCore';
+import { Bezier, bitmapFontMetrics, bitmapTextWidth, evalBool, formatText, readIniConstants, layoutLimits, parseActions, parsePoints, Placement, vlcTime } from '../src/skin-runtimes/vlcCore';
 import { isTar, untar } from '../src/shared/tar';
 import { createHash } from 'node:crypto';
 import { parseDuration, parsePage, parseQueue } from '../src/main/ytmusic/parse';
 import { InnerTube, sapisidHash } from '../src/main/ytmusic/innertube';
 import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
+import { decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId } from '../src/shared/playlistFile';
+import { decodeCursor } from '../src/renderer/skins/import/cursor';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -170,6 +172,11 @@ check('rc: pressed image BMPn / DARKEN / none', rcPressed(play) === 2 && rcPress
 check('rc: args are lower-cased words', play.args[4] === 'play' && rc.lines.get('backgroundimage')?.args[0] === 'main.bmp');
 check('rc: empty rects are rejected', rcRect(rc.lines.get('stopbutton')) === undefined);
 check('rc: about lines joined, comments skipped', rc.about === 'Made by Someone.' && rc.lines.size === 4);
+{
+  const files: Record<string, string> = { 'skin.pl': 'PlaylistBmp pl.png\nPlayButton 1 1 2 2', 'loop.pl': 'IncludeRCFile loop.pl\nSeekImage s.png' };
+  const inc = parseRc('PlayButton 5 5 9 9\nIncludeRCFile Skin.PL\nIncludeRCFile missing.pl\nIncludeRCFile loop.pl', (n) => files[n]);
+  check('rc: IncludeRCFile is read in place (later lines win), loops stop', inc.lines.get('playlistbmp')?.args[0] === 'pl.png' && rcRect(inc.lines.get('playbutton'))?.join() === '1,1,1,1' && inc.lines.has('seekimage'));
+}
 
 // ---- VLC skins2 ----
 // Placement: the default theme's title bar (a zero-width panel stretched to the right edge) and a
@@ -294,6 +301,62 @@ const fakeYt = new InnerTube({
 const more = await fakeYt.more('search:q:TOKEN1');
 check('ytm: query-style continuation request', calls[0].url.includes('/youtubei/v1/search?') && calls[0].url.includes('ctoken=TOKEN1') && calls[0].body.context.client.clientName === 'WEB_REMIX' && more.items[0]?.title === 'Veridis Quo');
 check('ytm: signed-in requests carry SAPISIDHASH', /^SAPISIDHASH \d+_[0-9a-f]{40}$/.test(calls[0].headers.Authorization ?? ''));
+
+// ---- playlist files ----
+const m3u = parsePlaylist('#EXTM3U\r\n#EXTINF:215,Daft Punk - One More Time\r\nmusic\\one.mp3\r\n\r\n# comment\r\n/abs/two.flac\r\n');
+check('m3u: entries with #EXTINF', m3u.length === 2 && m3u[0].title === 'Daft Punk - One More Time' && m3u[0].duration === 215 && m3u[0].location === 'music\\one.mp3');
+check('m3u: plain entry has no title', m3u[1].location === '/abs/two.flac' && m3u[1].title === undefined);
+const pls = parsePlaylist('[playlist]\nFile2=b.ogg\nTitle2=B\nFile1=a.mp3\nLength1=-1\nNumberOfEntries=2\n', 'x.pls');
+check('pls: ordered by number, -1 length = unknown', pls.map((e) => e.location).join() === 'a.mp3,b.ogg' && pls[0].duration === undefined && pls[1].title === 'B');
+const xspf = parsePlaylist('<?xml version="1.0"?><playlist><trackList><track><location>file:///C:/M/a%20b.mp3</location><title>T &amp; U</title><creator>Me</creator><duration>61000</duration></track></trackList></playlist>');
+check('xspf: location, creator - title, ms duration', xspf[0]?.location === 'file:///C:/M/a%20b.mp3' && xspf[0].title === 'Me - T & U' && xspf[0].duration === 61);
+const written = writeM3u([{ location: 'C:\\M\\a.mp3', title: 'A', artist: 'X', duration: 61.4 }, { location: 'https://music.youtube.com/watch?v=abcdefghijk', title: 'Y', artist: '', duration: 0 }]);
+const reread = parsePlaylist(written);
+check('m3u: write → read round trip', reread.length === 2 && reread[0].title === 'X - A' && reread[0].duration === 61 && reread[1].duration === undefined && reread[1].location.endsWith('abcdefghijk'));
+const plsRound = parsePlaylist(writePls([{ location: '/a.mp3', title: 'A', artist: '', duration: 5 }]));
+check('pls: write → read round trip', plsRound.length === 1 && plsRound[0].location === '/a.mp3' && plsRound[0].duration === 5 && plsRound[0].title === 'A');
+check('playlist: UTF-8 BOM and cp1252 fallback', decodePlaylist(new Uint8Array([0xef, 0xbb, 0xbf, 0x41])) === 'A' && decodePlaylist(new Uint8Array([0x63, 0x61, 0x66, 0xe9])) === 'café');
+check('youtube links → video id',
+  youTubeVideoId('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=x') === 'dQw4w9WgXcQ' &&
+  youTubeVideoId('https://youtu.be/dQw4w9WgXcQ?t=3') === 'dQw4w9WgXcQ' &&
+  youTubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ') === 'dQw4w9WgXcQ' &&
+  youTubeVideoId('https://example.com/watch?v=dQw4w9WgXcQ') === null && youTubeVideoId('C:\\a.mp3') === null);
+check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !isPlaylistName('c.mp3'));
+
+// ---- Windows cursors ----
+{
+  // A 2×2 1-bit .cur, hot spot (1, 0). Rows bottom-up: XOR bits then AND bits, 4-byte strides.
+  // Top row: black (XOR 0, AND 0), white (XOR 1, AND 0). Bottom row: transparent (AND 1), inverted (XOR 1, AND 1).
+  const dib = [
+    ...[40, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 1, 0, 1, 0], ...new Array(24).fill(0), // BITMAPINFOHEADER (height ×2)
+    0, 0, 0, 0, 255, 255, 255, 0, // palette: black, white
+    0b01000000, 0, 0, 0, // XOR bottom row: x=1 set
+    0b01000000, 0, 0, 0, // XOR top row: x=1 set
+    0b11000000, 0, 0, 0, // AND bottom row: both masked
+    0b00000000, 0, 0, 0, // AND top row: none
+  ];
+  const cur = new Uint8Array([0, 0, 2, 0, 1, 0, 2, 2, 2, 0, 1, 0, 0, 0, dib.length, 0, 0, 0, 22, 0, 0, 0, ...dib]);
+  const c = decodeCursor(cur);
+  const px = (x: number, y: number) => Array.from(c!.data.slice((y * 2 + x) * 4, (y * 2 + x) * 4 + 4)).join(',');
+  check('cursor: size and hot spot', !!c && c.width === 2 && c.height === 2 && c.hotX === 1 && c.hotY === 0);
+  check('cursor: black, white, transparent, inverted → black', !!c && px(0, 0) === '0,0,0,255' && px(1, 0) === '255,255,255,255' && px(0, 1).endsWith(',0') && px(1, 1) === '0,0,0,255');
+  check('cursor: not a cursor', decodeCursor(new Uint8Array([1, 2, 3, 4, 5, 6])) === null);
+}
+
+// ---- VLC bitmap fonts and IniFile constants ----
+{
+  const digits = bitmapFontMetrics('digits');
+  // winamp2.xml right-aligns "$t" in a 72 px box at x 30: "01:03" must land on Winamp's 48, 60, 78, 90.
+  const w = bitmapTextWidth('01:03', digits);
+  const start = 30 + 72 - w;
+  check('vlc bitmap digits: Winamp positions', w === 54 && start === 48 && start + 2 * 12 + 6 === 78);
+  check('vlc bitmap digits: minus from nums_ex', digits.glyphs.get('-')?.[0] === 99 && !digits.glyphs.has(':'));
+  const text = bitmapFontMetrics('text');
+  check('vlc bitmap text: letters, digits row, "-"', text.glyphs.get('b')?.join() === '5,0' && text.glyphs.get('B')?.join() === '5,0' && text.glyphs.get('7')?.join() === '35,6' && text.glyphs.get('-')?.join() === '75,6');
+  const consts = new Map<string, string>();
+  readIniConstants('pledit', '[Text]\r\nNormal=#00FF00\r\nNormalBG=#000000\r\n', consts);
+  check('vlc IniFile: <id>.<section>.<key>, lower-cased', consts.get('pledit.text.normal') === '#00FF00' && consts.get('pledit.text.normalbg') === '#000000');
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

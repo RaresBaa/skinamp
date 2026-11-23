@@ -15,6 +15,10 @@ export interface Track {
   cover?: string;
   /** Remote artwork (YouTube Music), fetched into `cover` when the track plays. */
   art?: string;
+  /** Audio bitrate in kbps, sample rate in Hz and channel count, when the file says. */
+  bitrate?: number;
+  sampleRate?: number;
+  channels?: number;
 }
 
 /** One stream of a media file, as ffmpeg reports it. */
@@ -160,6 +164,9 @@ export interface YtPlayerApi {
 
 export type ContextAction =
   | 'open-files'
+  | 'open-folder'
+  | 'load-playlist'
+  | 'save-playlist'
   | 'load-subtitles'
   | 'load-skin'
   | 'import-skins'
@@ -172,6 +179,12 @@ export interface PlayerApi {
   platform: NodeJS.Platform;
   /** Shows an open dialog and returns the picked tracks. */
   openFiles(): Promise<Track[]>;
+  /** Folder picker; the media files in the chosen folders (recursively), in name order. */
+  openFolder(): Promise<Track[]>;
+  /** Open dialog for an .m3u / .m3u8 / .pls / .xspf playlist; null if cancelled. */
+  loadPlaylist(): Promise<Track[] | null>;
+  /** Save dialog; writes the local files and YouTube Music tracks of `items`. Null if cancelled. */
+  savePlaylist(items: { url: string; title: string; artist: string; duration: number }[]): Promise<{ path: string; count: number } | null>;
   /** Shows an open dialog for a skin (.skinamp, .wmz or .wsz); null if cancelled. */
   pickSkin(): Promise<SkinFile | null>;
   /** Multi-select dialog of .wmz / .wsz files to convert into the library. */

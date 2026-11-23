@@ -12,6 +12,9 @@ const frame = document.getElementById('frame')!;
 const api: PlayerApi = {
   platform: 'win32',
   openFiles: async () => [],
+  openFolder: async () => [],
+  loadPlaylist: async () => null,
+  savePlaylist: async () => null,
   pickSkin: async () => null,
   lastSkin: async () => {
     const file = params.get('file');

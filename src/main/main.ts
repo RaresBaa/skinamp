@@ -10,7 +10,8 @@ import { describeSidecar, findSidecars, isSubtitlePath, languageName, readSubtit
 import { handleSkinProtocol, mountSkin, registerSkinScheme, unmountSkin } from './skinProtocol';
 import { loadSettings, saveSettings } from './settings';
 import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
-import { tracksFromPaths } from './tracks';
+import { savePlaylist, tracksFromPaths } from './tracks';
+import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
 import { disposeYtMusic, openYtMusicWindow, registerYtMusic } from './ytmusic';
 
 const argValue = (name: string) =>
@@ -18,7 +19,9 @@ const argValue = (name: string) =>
 
 const screenshotPath = argValue('screenshot');
 const cliSkin = argValue('skin');
-const cliMedia = process.argv.slice(1).filter((a) => !a.startsWith('-') && MEDIA_EXTENSIONS.includes(extname(a).slice(1).toLowerCase()));
+const cliMedia = process.argv
+  .slice(1)
+  .filter((a) => !a.startsWith('-') && [...MEDIA_EXTENSIONS, ...PLAYLIST_EXTENSIONS].includes(extname(a).slice(1).toLowerCase()));
 
 // Must happen before 'ready', in a single call.
 protocol.registerSchemesAsPrivileged([mediaScheme(), registerSkinScheme()]);
@@ -227,10 +230,48 @@ function registerIpc(): void {
     const opts: Electron.OpenDialogOptions = {
       title: 'Open media',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'Media', extensions: MEDIA_EXTENSIONS }, { name: 'All files', extensions: ['*'] }],
+      filters: [
+        { name: 'Media and playlists', extensions: [...MEDIA_EXTENSIONS, ...PLAYLIST_EXTENSIONS] },
+        { name: 'Media', extensions: MEDIA_EXTENSIONS },
+        { name: 'Playlists', extensions: PLAYLIST_EXTENSIONS },
+        { name: 'All files', extensions: ['*'] },
+      ],
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
     return res.canceled ? [] : tracksFromPaths(res.filePaths);
+  });
+  ipcMain.handle('media:open-folder', async (e) => {
+    const parent = sender(e);
+    const opts: Electron.OpenDialogOptions = { title: 'Add folder', properties: ['openDirectory', 'multiSelections'] };
+    const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+    return res.canceled ? [] : tracksFromPaths(res.filePaths);
+  });
+  ipcMain.handle('playlist:load', async (e) => {
+    const parent = sender(e);
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Load playlist',
+      properties: ['openFile'],
+      filters: [{ name: 'Playlists', extensions: PLAYLIST_EXTENSIONS }, { name: 'All files', extensions: ['*'] }],
+    };
+    const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
+    return res.canceled || !res.filePaths[0] ? null : tracksFromPaths([res.filePaths[0]]);
+  });
+  ipcMain.handle('playlist:save', async (e, items: unknown) => {
+    const parent = sender(e);
+    if (!parent || parent !== win || !Array.isArray(items)) return null;
+    const list = items
+      .slice(0, 100_000)
+      .filter((it): it is { url: string; title: string; artist: string; duration: number } =>
+        !!it && typeof it === 'object' && typeof it.url === 'string' && typeof it.title === 'string' &&
+        typeof it.artist === 'string' && typeof it.duration === 'number');
+    const res = await dialog.showSaveDialog(parent, {
+      title: 'Save playlist',
+      defaultPath: 'Playlist.m3u8',
+      filters: [{ name: 'M3U playlist (UTF-8)', extensions: ['m3u8', 'm3u'] }, { name: 'PLS playlist', extensions: ['pls'] }],
+    });
+    if (res.canceled || !res.filePath) return null;
+    const count = await savePlaylist(res.filePath, list);
+    return { path: res.filePath, count };
   });
 
   // ── Track details, subtitles ──
@@ -445,6 +486,14 @@ function registerIpc(): void {
     const m = mediaMenu;
     Menu.buildFromTemplate([
       { label: 'Open files…', click: send('open-files') },
+      { label: 'Add folder…', click: send('open-folder') },
+      {
+        label: 'Playlist',
+        submenu: [
+          { label: 'Load playlist…', click: send('load-playlist') },
+          { label: 'Save playlist…', click: send('save-playlist') },
+        ],
+      },
       { label: 'YouTube Music…', click: () => openYtMusicWindow() },
       {
         label: 'Audio track',

@@ -27,6 +27,8 @@ let expected = init.videoId;
 let wantPlay = init.autoplay;
 let volume = { volume: init.volume, muted: init.muted };
 let eq = init.eq;
+/** Playback speed for tracks. Ads always play at normal speed. */
+let rate = 1;
 let lastState: YtPlayerStatus['state'] = expected ? 'loading' : 'idle';
 let error = '';
 
@@ -106,6 +108,7 @@ function checkEndedByAd(): void {
 let sentAt = 0;
 function report(force = false): void {
   checkEndedByAd();
+  applyRate();
   const now = Date.now();
   if (!force && now - sentAt < 200) return;
   sentAt = now;
@@ -125,6 +128,12 @@ const currentVideoId = () => mainWorld<string>(`(() => { try { return ${PLAYER}?
 function applyVolume(): void {
   const v = Math.round(Math.max(0, Math.min(1, volume.volume)) * 100);
   void mainWorld(`(() => { const p = ${PLAYER}; if (!p?.setVolume) return; p.setVolume(${v}); ${volume.muted ? 'p.mute()' : 'p.unMute()'}; })()`);
+}
+
+function applyRate(): void {
+  if (!video) return;
+  const want = isAd() ? 1 : rate;
+  if (video.playbackRate !== want) video.playbackRate = want;
 }
 
 function applyEq(): void {
@@ -292,6 +301,10 @@ ipcRenderer.on('ytp:cmd', (_e, cmd: YtPlayerCommand | LoadCommand) => {
     case 'volume':
       volume = { volume: cmd.volume, muted: cmd.muted };
       applyVolume();
+      break;
+    case 'rate':
+      rate = cmd.rate;
+      applyRate();
       break;
     case 'skipAd':
       skipButton()?.click();

@@ -8,6 +8,10 @@ export interface SnapshotTrack {
   duration: number;
   /** data: URL of embedded cover art, if any. */
   cover?: string;
+  /** kbps, Hz and channel count, when known. */
+  bitrate?: number;
+  sampleRate?: number;
+  channels?: number;
 }
 
 export interface PlayerSnapshot {
@@ -22,6 +26,10 @@ export interface PlayerSnapshot {
   balance: number;
   shuffle: boolean;
   repeat: boolean;
+  /** Replays the current track (wins over repeat). */
+  repeatOne: boolean;
+  /** Playback speed, 1 = normal. */
+  rate: number;
   track: SnapshotTrack | null;
   playlist: { url: string; title: string; artist: string; duration: number }[];
   index: number;
@@ -52,6 +60,8 @@ export const SKIN_COMMANDS = {
   setFullscreen: ['boolean'], setVideoFit: ['string'], setAudioTrack: ['number'], setSubtitleTrack: ['number'],
   setBalance: ['number'], setEqPreamp: ['number'],
   removeTracks: ['numbers'], reorderPlaylist: ['numbers'], clearPlaylist: [],
+  addFolder: [], addUrl: ['string'], loadPlaylist: [], savePlaylist: [],
+  setRepeatOne: ['boolean'], setRate: ['number'], moveWindow: ['number', 'number'], moveWindowBy: ['number', 'number'],
 } as const satisfies Record<string, readonly SkinArgType[]>;
 
 /** 'numbers' = an array of finite numbers (at most 100 000). */

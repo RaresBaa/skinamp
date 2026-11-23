@@ -204,6 +204,8 @@ export function registerYtMusic(host: YtMusicHost): void {
         return player?.command({ type: 'seek', seconds: n(c.seconds) });
       case 'volume':
         return player?.command({ type: 'volume', volume: n(c.volume), muted: c.muted === true });
+      case 'rate':
+        return player?.command({ type: 'rate', rate: Math.max(0.25, Math.min(4, n(c.rate) || 1)) });
       case 'eq':
         return player?.command({
           type: 'eq',

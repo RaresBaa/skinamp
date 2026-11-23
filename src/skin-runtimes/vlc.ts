@@ -6,14 +6,14 @@
 // like any hand-written native skin.
 //
 // VLC opens one OS window per <Window>. A native skin has one window, so the visible windows
-// are stacked top to bottom inside it, in theme order (like docked Winamp windows), and the
-// host window follows their combined size. Controls are placed with VLC's anchor rules
+// are composed inside it where the theme docks them (or stacked below), and the host window
+// follows their combined size, moving when a window docks left of or above the main one. Controls are placed with VLC's anchor rules
 // (vlcCore.ts Placement), so resizable layouts reflow as they do in VLC.
 import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
 import {
-  bool, Bezier, DEFAULT_FONT, evalBool, formatText, layoutLimits, num, parseActions, parsePoints, Placement,
-  type Box, type VltBitmap, type VltConfig, type VltFont, type VltNode,
+  bitmapFontMetrics, bitmapTextWidth, bool, Bezier, DEFAULT_FONT, evalBool, formatText, layoutLimits, num, parseActions,
+  parsePoints, Placement, type BitmapFontMetrics, type Box, type VltBitmap, type VltConfig, type VltFont, type VltNode,
 } from './vlcCore';
 
 export type { VltConfig } from './vlcCore';
@@ -79,7 +79,14 @@ function drawBitmap(g: CanvasRenderingContext2D, id: string | undefined, x: numb
   }
 }
 
-const fontOf = (id: string | undefined): VltFont => (id && cfg.fonts[id]) || DEFAULT_FONT;
+/** A control's font; `font="a;b"` lists fallbacks (the first the theme could load). */
+const fontOf = (id: string | undefined): VltFont => {
+  for (const f of (id ?? '').split(';')) {
+    const font = cfg.fonts[f.trim()];
+    if (font) return font;
+  }
+  return DEFAULT_FONT;
+};
 
 // ───────────── variables ─────────────
 
@@ -100,6 +107,7 @@ function boolVar(name: string): boolean {
     case 'vlc.isontop': return local.onTop;
     case 'playlist.israndom': return !!s?.shuffle;
     case 'playlist.isloop': return !!s?.repeat;
+    case 'playlist.isrepeat': return !!s?.repeatOne;
     case 'equalizer.isenabled': return !!s?.eq.enabled;
   }
   const dot = name.lastIndexOf('.');
@@ -107,7 +115,8 @@ function boolVar(name: string): boolean {
   const prop = n.slice(dot + 1);
   if (prop === 'isvisible') return !!windows.find((w) => w.id === obj)?.visible;
   if (prop === 'isactive') return windows.some((w) => w.visible && w.active.id === obj);
-  return false; // isRepeat (repeat one), isMaximized, dvd.isActive, isRecording…
+  if (prop === 'ismaximized') return !!windows.find((w) => w.id === obj)?.maximized;
+  return false; // dvd.isActive, isRecording…
 }
 
 const isDb = (v: string) => /^equalizer\.(preamp|band\(\s*\d+\s*\))$/i.test(v);
@@ -152,7 +161,7 @@ function textVars() {
     duration: s?.track && s.duration > 0 ? s.duration : null,
     volume: s?.volume ?? 0,
     help: local.help,
-    rate: 1,
+    rate: s?.rate ?? 1,
   };
 }
 
@@ -180,13 +189,30 @@ function run(actions: string | undefined, at?: { x: number; y: number }): void {
       case 'vlc.ontop': local.onTop = !local.onTop; unsupported('always on top (use the player menu)'); render(); continue;
       case 'vlc.minimize': sk.window.minimize(); continue;
       case 'vlc.quit': sk.window.close(); continue;
-      case 'playlist.add': case 'dialogs.file': case 'dialogs.filesimple': case 'dialogs.directory': case 'dialogs.media':
+      case 'playlist.add': case 'dialogs.file': case 'dialogs.filesimple': case 'dialogs.media':
         sk.player.openFiles(); continue;
+      case 'dialogs.directory':
+        if (typeof sk.playlist.addFolder === 'function') sk.playlist.addFolder();
+        else sk.player.openFiles();
+        continue;
+      case 'playlist.load': case 'playtree.load':
+        if (typeof sk.playlist.load === 'function') sk.playlist.load();
+        else unsupported('loading playlists');
+        continue;
+      case 'playlist.save': case 'playtree.save':
+        if (typeof sk.playlist.save === 'function') sk.playlist.save();
+        else unsupported('saving playlists');
+        continue;
+      case 'vlc.faster': setRate(1); continue;
+      case 'vlc.slower': setRate(-1); continue;
       case 'playlist.next': sk.player.next(); continue;
       case 'playlist.previous': sk.player.previous(); continue;
       case 'playlist.setrandom': sk.player.setShuffle(on); continue;
       case 'playlist.setloop': sk.player.setRepeat(on); continue;
-      case 'playlist.setrepeat': if (on) unsupported('repeat one'); continue;
+      case 'playlist.setrepeat':
+        if (typeof sk.player.setRepeatOne === 'function') sk.player.setRepeatOne(on);
+        else if (on) unsupported('repeat one');
+        continue;
       case 'playlist.del': case 'playtree.del': deleteSelected(); continue;
       case 'playlist.sort': case 'playtree.sort': sortPlaylist(); continue;
       case 'equalizer.enable': sk.player.setEqEnabled(true); continue;
@@ -208,12 +234,24 @@ function run(actions: string | undefined, at?: { x: number; y: number }): void {
       else if (m === 'setlayout') {
         const lay = win.layouts.find((l) => l.id === a.arg);
         if (lay) win.active = lay;
-      } else if (m === 'maximize' || m === 'unmaximize') unsupported('maximize');
+      } else if (m === 'maximize' || m === 'unmaximize') {
+        maximize(win, m === 'maximize');
+        continue;
+      }
       compose();
       continue;
     }
     unsupported(`${a.object}.${a.method}()`);
   }
+}
+
+/** VLC's rate steps for vlc.faster() / vlc.slower(). */
+const RATES = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4];
+function setRate(dir: 1 | -1): void {
+  if (typeof sk.player.setRate !== 'function') return unsupported('playback speed');
+  const r = state?.rate ?? 1;
+  const next = dir > 0 ? RATES.find((x) => x > r + 0.001) : [...RATES].reverse().find((x) => x < r - 0.001);
+  if (next) sk.player.setRate(next);
 }
 
 function deleteSelected(): void {
@@ -619,18 +657,51 @@ class TextCtl extends Ctl {
   readonly dom = document.createElement('div');
   private span = document.createElement('span');
   private last = '';
+  /** A <BitmapFont>: the text is drawn from its glyph image (VLC ignores `color` then). */
+  private bmp?: { img: HTMLImageElement; m: BitmapFontMetrics };
   constructor(node: VltNode, placement: Placement) {
     super(node, placement);
     const f = fontOf(this.a.font);
     this.dom.className = 'vlt-c vlt-text';
     this.dom.appendChild(this.span);
     Object.assign(this.dom.style, { font: `${f.size}px ${f.family}`, color: this.a.color ?? '#000000', height: `${lineHeight(f)}px` });
+    if (f.bitmap) {
+      const img = new Image();
+      img.onload = () => {
+        this.last = '';
+        if (this.shown) this.update();
+      };
+      img.src = f.bitmap.url;
+      this.bmp = { img, m: bitmapFontMetrics(f.bitmap.kind) };
+      Object.assign(this.span.style, { display: 'inline-block', lineHeight: '0', verticalAlign: 'top' });
+    }
+  }
+  private setText(text: string): void {
+    if (!this.bmp) {
+      this.span.textContent = text;
+      return;
+    }
+    const { img, m } = this.bmp;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, bitmapTextWidth(text, m));
+    c.height = m.height;
+    c.style.imageRendering = 'pixelated';
+    const g = c.getContext('2d')!;
+    let x = 0;
+    for (const ch of text) {
+      const at = m.glyphs.get(ch);
+      if (at && img.naturalWidth && at[0] + m.glyphW <= img.naturalWidth && at[1] + m.height <= img.naturalHeight) {
+        g.drawImage(img, at[0], at[1], m.glyphW, m.height, x, 0, m.glyphW, m.height);
+      }
+      x += at ? m.advance : m.skip;
+    }
+    this.span.replaceChildren(c);
   }
   update(): void {
     const text = formatText(this.a.text ?? '', textVars());
     if (text === this.last && this.dom.isConnected) return;
     this.last = text;
-    this.span.textContent = text;
+    this.setText(text);
     this.span.getAnimations().forEach((a) => a.cancel());
     const box = this.rect.width;
     const w = this.span.offsetWidth;
@@ -639,7 +710,7 @@ class TextCtl extends Ctl {
     this.span.style.marginLeft = scroll || align === 'left' ? '0' : align === 'right' ? `${box - w}px` : `${(box - w) / 2}px`;
     if (scroll) {
       // Scrolls the text out to the left and back in, like VLC's text ticker.
-      this.span.textContent = `${text}   ${text}   `;
+      this.setText(`${text}   ${text}   `);
       const period = this.span.offsetWidth / 2;
       this.span.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${period}px)` }], { duration: period * 40, iterations: Infinity });
     }
@@ -656,7 +727,7 @@ class TextCtl extends Ctl {
     return this.a.help ?? '';
   }
 }
-const lineHeight = (f: VltFont) => Math.ceil(f.size * 1.25);
+const lineHeight = (f: VltFont) => (f.bitmap ? bitmapFontMetrics(f.bitmap.kind).height : Math.ceil(f.size * 1.25));
 
 /** Playlist / Playtree (shown flat): rows of the player's playlist. */
 class ListCtl extends Ctl {
@@ -670,8 +741,12 @@ class ListCtl extends Ctl {
     const bg = bitmap(this.a.bgimage);
     if (bg) Object.assign(this.dom.style, { backgroundImage: `url("${bg.url}")`, backgroundRepeat: 'repeat' });
   }
+  /** A Playtree (not flat) draws its items with itemimage, indented like tree leaves. */
+  private icon(): VltBitmap | undefined {
+    return this.node.tag === 'PLAYTREE' && !bool(this.a.flat) ? bitmap(this.a.itemimage) : undefined;
+  }
   private rowH(): number {
-    return lineHeight(fontOf(this.a.font));
+    return Math.max(lineHeight(fontOf(this.a.font)), this.icon()?.h ?? 0);
   }
   private firstRow(): number {
     const n = state?.playlist.length ?? 0;
@@ -685,12 +760,21 @@ class ListCtl extends Ctl {
     const count = Math.min(list.length - first, Math.ceil(this.rect.height / h));
     const rows: HTMLElement[] = [];
     const hasBg = !!bitmap(this.a.bgimage);
+    const icon = this.icon();
     for (let k = 0; k < count; k++) {
       const i = first + k;
       const row = document.createElement('div');
       const it = list[i];
       row.textContent = `${i + 1}. ${[it.artist, it.title].filter(Boolean).join(' - ') || it.url.split(/[\\/]/).pop()}`;
       row.style.height = row.style.lineHeight = `${h}px`;
+      if (icon) {
+        const ic = document.createElement('span');
+        Object.assign(ic.style, {
+          display: 'inline-block', width: `${icon.w}px`, height: `${icon.h}px`, verticalAlign: 'middle', marginRight: '3px',
+          backgroundImage: `url("${icon.url}")`, backgroundRepeat: 'no-repeat',
+        });
+        row.prepend(ic);
+      }
       if (i === state?.index) row.style.color = this.a.playcolor ?? '#FF0000';
       if (selection.has(i)) row.style.background = this.a.selcolor ?? '#0000FF';
       else if (!hasBg) row.style.background = (i % 2 ? this.a.bgcolor2 : this.a.bgcolor1) ?? '#FFFFFF';
@@ -822,14 +906,11 @@ class Layout {
       this.controls.push(ctl);
       this.dom.appendChild(ctl.dom);
       if (ctl instanceof SliderCtl) this.dom.appendChild(ctl.cursor);
-      // A list's own scroll slider is placed inside the list's box, like a panel child.
+      // A list's own scroll slider: placed like the list's siblings (VLC's skin parser gives it the
+      // enclosing panel's offset, not the list's; default.vlt puts it right of its 469 px list at x 487).
       if (ctl instanceof ListCtl) {
         const sl = n.c?.find((c) => c.tag === 'SLIDER');
-        if (sl) {
-          const sub: LNode[] = [];
-          this.build([{ ...sl, a: { ...sl.a, value: sl.a.value ?? 'playlist.slider' } }], sub, placement.resolve(box), 0, 0);
-          out.push({ placement, panel: sub });
-        }
+        if (sl) this.build([{ ...sl, a: { ...sl.a, value: sl.a.value ?? 'playlist.slider' } }], out, box, ox, oy);
       }
     }
   }
@@ -858,6 +939,8 @@ class Win {
   top = 0;
   /** Theme position (screen pixels), when the theme gives one. */
   readonly pos: { x: number; y: number } | null;
+  /** Size and host position to restore, while maximized. */
+  maximized: { w: number; h: number; x: number; y: number } | null = null;
   constructor(node: VltNode) {
     this.id = node.a.id ?? '';
     const placed = node.a.x !== undefined || node.a.y !== undefined;
@@ -873,38 +956,48 @@ class Win {
 
 const windows: Win[] = cfg.windows.map((w) => new Win(w));
 
+/** Where the anchor (first visible) window sat inside the host window at the last compose. */
+let anchorAt = { x: 0, y: 0 };
+
 /**
  * Arranges the visible windows inside the one host window and sizes it to fit. The first is the
  * anchor; another goes where the theme puts it relative to the anchor (themes dock playlists and
- * equalizers at the main window's right or bottom edge) when that is right of or below the anchor
- * and overlaps nothing, otherwise below everything placed so far. (Left of or above would need
- * the host window to move, which a skin cannot do.)
+ * equalizers at the main window's edges) when that overlaps nothing, otherwise below everything
+ * placed so far. When something sits left of or above the anchor, the host window grows that way
+ * and moves, so the anchor stays where it is on screen (`move: false` leaves that to the caller).
  */
-function compose(): void {
+function compose(opts: { move?: boolean } = {}): void {
   const shown = windows.filter((w) => w.visible && w.active);
   // Keep the player reachable when a theme hides everything.
   if (!shown.length && windows[0]) {
     windows[0].visible = true;
-    return compose();
+    return compose(opts);
   }
   const placed: Box[] = [];
   const overlaps = (r: Box) => placed.some((p) => r.left < p.left + p.width && p.left < r.left + r.width && r.top < p.top + p.height && p.top < r.top + r.height);
   const anchor = shown[0];
-  let w = 0;
-  let h = 0;
+  let bottom = 0;
   for (const win of shown) {
     const lay = win.active;
-    let r: Box = { left: 0, top: h, width: lay.width, height: lay.height };
-    if (win !== anchor && win.pos && anchor.pos) {
+    let r: Box = { left: 0, top: bottom, width: lay.width, height: lay.height };
+    if (win !== anchor && win.pos && anchor.pos && !anchor.maximized && !win.maximized) {
       const themed = { ...r, left: win.pos.x - anchor.pos.x, top: win.pos.y - anchor.pos.y };
-      if (themed.left >= 0 && themed.top >= 0 && !overlaps(themed)) r = themed;
+      if (!overlaps(themed)) r = themed;
     }
     placed.push(r);
-    win.left = r.left;
-    win.top = r.top;
-    w = Math.max(w, r.left + r.width);
-    h = Math.max(h, r.top + r.height);
+    bottom = Math.max(bottom, r.top + r.height);
   }
+  // Shift everything so the top-left-most window starts at (0, 0).
+  const minX = Math.min(0, ...placed.map((r) => r.left));
+  const minY = Math.min(0, ...placed.map((r) => r.top));
+  let w = 0;
+  let h = 0;
+  shown.forEach((win, i) => {
+    win.left = placed[i].left - minX;
+    win.top = placed[i].top - minY;
+    w = Math.max(w, win.left + placed[i].width);
+    h = Math.max(h, win.top + placed[i].height);
+  });
   for (const win of windows) {
     win.dom.replaceChildren();
     if (!shown.includes(win)) {
@@ -920,7 +1013,38 @@ function compose(): void {
   w = Math.max(1, w);
   h = Math.max(1, h);
   Object.assign(root.style, { width: `${w}px`, height: `${h}px` });
+  const at = { x: -minX, y: -minY };
+  if (opts.move !== false && (at.x !== anchorAt.x || at.y !== anchorAt.y) && typeof sk.window.moveBy === 'function') {
+    sk.window.moveBy(anchorAt.x - at.x, anchorAt.y - at.y);
+  }
+  anchorAt = at;
   sk.window.setSize(w, h);
+  render();
+}
+
+/**
+ * <win>.maximize(): the window's layout grows to the screen's work area (within its size limits)
+ * and the host window moves so it starts at the work area's corner; unmaximize() puts both back.
+ */
+function maximize(win: Win, on: boolean): void {
+  const lay = win.active;
+  if (on && !win.maximized) {
+    if (typeof sk.window.moveTo !== 'function') return unsupported('maximize');
+    win.maximized = { w: lay.width, h: lay.height, x: window.screenX, y: window.screenY };
+    const scr = window.screen as Screen & { availLeft?: number; availTop?: number };
+    const { minW, maxW, minH, maxH } = lay.limits;
+    lay.width = Math.max(minW, Math.min(maxW, scr.availWidth));
+    lay.height = Math.max(minH, Math.min(maxH, scr.availHeight));
+    compose({ move: false });
+    sk.window.moveTo((scr.availLeft ?? 0) - win.left, (scr.availTop ?? 0) - win.top);
+  } else if (!on && win.maximized) {
+    const m = win.maximized;
+    win.maximized = null;
+    lay.width = m.w;
+    lay.height = m.h;
+    compose({ move: false });
+    sk.window.moveTo(m.x, m.y);
+  }
   render();
 }
 

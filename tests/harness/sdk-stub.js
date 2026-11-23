@@ -23,6 +23,8 @@
     balance: 0,
     shuffle: false,
     repeat: false,
+    repeatOne: false,
+    rate: 1,
     track: n && playState !== 'stopped' ? { ...playlist[0], album: 'Album', cover: q.has('cover') ? COVER : undefined } : null,
     playlist,
     index: n && playState !== 'stopped' ? 0 : -1,
@@ -61,6 +63,8 @@
       case 'setMuted': state.muted = args[0]; break;
       case 'setShuffle': state.shuffle = args[0]; break;
       case 'setRepeat': state.repeat = args[0]; break;
+      case 'setRepeatOne': state.repeatOne = args[0]; break;
+      case 'setRate': state.rate = args[0]; break;
       case 'setEqGain': state.eq.gains[args[0]] = args[1]; break;
       case 'setEqEnabled': state.eq.enabled = args[0]; break;
       case 'setEqPreamp': state.eq.preamp = args[0]; break;
@@ -81,9 +85,12 @@
       return () => listeners.get(event).delete(cb);
     },
     player: Object.fromEntries(
-      ['play', 'pause', 'toggle', 'stop', 'next', 'previous', 'seek', 'setVolume', 'setMuted', 'setShuffle', 'setRepeat', 'playIndex', 'openFiles', 'setEqGain', 'setEqEnabled', 'setEqPreamp', 'setBalance'].map((k) => [k, (...a) => cmd(k, ...a)]),
+      ['play', 'pause', 'toggle', 'stop', 'next', 'previous', 'seek', 'setVolume', 'setMuted', 'setShuffle', 'setRepeat', 'setRepeatOne', 'setRate', 'playIndex', 'openFiles', 'setEqGain', 'setEqEnabled', 'setEqPreamp', 'setBalance'].map((k) => [k, (...a) => cmd(k, ...a)]),
     ),
-    playlist: { remove: (i) => cmd('removeTracks', i), reorder: (o) => cmd('reorderPlaylist', o), clear: () => cmd('clearPlaylist') },
+    playlist: {
+      remove: (i) => cmd('removeTracks', i), reorder: (o) => cmd('reorderPlaylist', o), clear: () => cmd('clearPlaylist'),
+      addFolder: () => cmd('addFolder'), addUrl: (u) => cmd('addUrl', u), load: () => cmd('loadPlaylist'), save: () => cmd('savePlaylist'),
+    },
     video: {
       setFullscreen: (on) => cmd('setFullscreen', on),
       toggleFullscreen: () => cmd('setFullscreen', !state.fullscreen),
@@ -93,12 +100,16 @@
     },
     window: {
       setSize: (w, h) => cmd('setSize', w, h),
+      moveTo: (x, y) => cmd('moveWindow', x, y),
+      moveBy: (x, y) => cmd('moveWindowBy', x, y),
       close: () => cmd('close'),
       minimize: () => cmd('minimize'),
       menu: () => commands.push(['menu']),
       startDrag: () => commands.push(['startDrag']),
     },
-    spectrum: () => () => {},
+    // Synthetic frames, so visualizers show something in screenshots.
+    spectrum: (n, cb) => { const t = setInterval(() => cb(Array.from({ length: n }, (_, i) => 0.9 - (0.7 * i) / n)), 50); return () => clearInterval(t); },
+    waveform: (n, cb) => { const t = setInterval(() => cb(Array.from({ length: n }, (_, i) => 0.7 * Math.sin((i / n) * Math.PI * 4))), 50); return () => clearInterval(t); },
     formatTime: (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`,
   });
 })();

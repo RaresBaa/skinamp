@@ -8,6 +8,7 @@ type SpectrumListener = (bands: number[]) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 const spectrumListeners = new Set<{ bands: number; cb: SpectrumListener }>();
+const waveListeners = new Set<{ samples: number; cb: SpectrumListener }>();
 let state: PlayerSnapshot | null = null;
 let solid = true;
 
@@ -40,7 +41,7 @@ window.addEventListener('message', (e) => {
     if (!prev || prev.position !== state.position || prev.duration !== state.duration) emit('time', state);
     if (!prev || prev.volume !== state.volume || prev.muted !== state.muted || prev.balance !== state.balance) emit('volume', state);
     if (!prev || prev.index !== state.index || JSON.stringify(prev.playlist) !== JSON.stringify(state.playlist)) emit('playlist', state);
-    if (!prev || prev.shuffle !== state.shuffle || prev.repeat !== state.repeat) emit('mode', state);
+    if (!prev || prev.shuffle !== state.shuffle || prev.repeat !== state.repeat || prev.repeatOne !== state.repeatOne || prev.rate !== state.rate) emit('mode', state);
     if (!prev || prev.eq.enabled !== state.eq.enabled || prev.eq.gains.join() !== state.eq.gains.join() || prev.eq.preamp !== state.eq.preamp) emit('eq', state);
     const v = state.video;
     const pv = prev?.video;
@@ -62,6 +63,9 @@ window.addEventListener('message', (e) => {
   } else if (m.type === 'spectrum' && m.data) {
     const data = m.data;
     spectrumListeners.forEach(({ bands, cb }) => cb(resample(data, bands)));
+  } else if (m.type === 'waveform' && m.data) {
+    const data = m.data;
+    waveListeners.forEach(({ samples, cb }) => cb(resample(data, samples)));
   }
 });
 
@@ -221,6 +225,10 @@ const api = {
     setMuted: (m: boolean) => cmd('setMuted', m),
     setShuffle: (on: boolean) => cmd('setShuffle', on),
     setRepeat: (on: boolean) => cmd('setRepeat', on),
+    /** Replay the current track when it ends. */
+    setRepeatOne: (on: boolean) => cmd('setRepeatOne', on),
+    /** Playback speed, 0.25…4 (1 = normal; the pitch is kept). */
+    setRate: (rate: number) => cmd('setRate', rate),
     playIndex: (i: number) => cmd('playIndex', i),
     openFiles: () => cmd('openFiles'),
     /** Equalizer band 0–9 (31 Hz … 16 kHz), −14…+14 dB. */
@@ -237,6 +245,14 @@ const api = {
     /** New order: `order[k]` is the current index of the entry that moves to position k. */
     reorder: (order: number[]) => cmd('reorderPlaylist', order),
     clear: () => cmd('clearPlaylist'),
+    /** Folder picker: adds the media files in it (and its sub-folders). */
+    addFolder: () => cmd('addFolder'),
+    /** Adds a YouTube / YouTube Music link (played through YouTube Music). Other links are ignored. */
+    addUrl: (url: string) => cmd('addUrl', url),
+    /** Open dialog for an .m3u / .m3u8 / .pls / .xspf file, which replaces the playlist. */
+    load: () => cmd('loadPlaylist'),
+    /** Save dialog: writes the playlist as .m3u8 or .pls. */
+    save: () => cmd('savePlaylist'),
   },
   video: {
     /** Fullscreen video in the player's own overlay. Esc or a double-click exits. */
@@ -251,6 +267,10 @@ const api = {
   },
   window: {
     setSize: (width: number, height: number) => cmd('setSize', width, height),
+    /** Moves the window's top-left corner to screen coordinates (window.screenX / screenY tell where it is). */
+    moveTo: (x: number, y: number) => cmd('moveWindow', x, y),
+    /** Moves the window by (dx, dy) pixels, e.g. to keep content in place while growing up or left. */
+    moveBy: (dx: number, dy: number) => cmd('moveWindowBy', dx, dy),
     close: () => cmd('close'),
     minimize: () => cmd('minimize'),
     menu: () => post({ type: 'menu' }),
@@ -265,6 +285,16 @@ const api = {
     return () => {
       spectrumListeners.delete(entry);
       if (!spectrumListeners.size) post({ type: 'spectrum', on: false });
+    };
+  },
+  /** The audio waveform, `samples` points of −1…1 every animation frame (an oscilloscope). Returns unsubscribe. */
+  waveform(samples: number, cb: SpectrumListener): () => void {
+    const entry = { samples: Math.max(1, Math.min(256, Math.round(samples))), cb };
+    waveListeners.add(entry);
+    post({ type: 'waveform', on: true });
+    return () => {
+      waveListeners.delete(entry);
+      if (!waveListeners.size) post({ type: 'waveform', on: false });
     };
   },
   formatTime,

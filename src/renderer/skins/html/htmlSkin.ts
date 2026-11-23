@@ -8,8 +8,12 @@ import { SKIN_COMMANDS, VIDEO_FITS, skinArgOk, type SkinArgType, type PlayerSnap
 import type { PlayerCore } from '../../core/player';
 import { getMainShell } from '../../shell/windowShell';
 import type { SkinInstance } from '../skin';
+import { addFolder, loadPlaylistFile, savePlaylistFile } from '../../core/playlistIo';
+import { youTubeVideoId } from '../../../shared/playlistFile';
+import { ytmUrl } from '../../../shared/ytmusic';
 
 const SPECTRUM_BANDS = 64;
+const WAVE_SAMPLES = 256;
 
 export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, core: PlayerCore, stage: HTMLElement): Promise<SkinInstance> {
   const url = await window.api.mountHtmlSkin(bytes);
@@ -51,7 +55,11 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       balance: core.balance,
       shuffle: core.shuffle,
       repeat: core.repeat,
-      track: t ? { url: t.url, title: t.title, artist: t.artist, album: t.album, duration: core.duration, cover } : null,
+      repeatOne: core.repeatOne,
+      rate: core.rate,
+      track: t
+        ? { url: t.url, title: t.title, artist: t.artist, album: t.album, duration: core.duration, cover, bitrate: t.bitrate, sampleRate: t.sampleRate, channels: t.channels }
+        : null,
       playlist: core.playlist.map((p) => ({ url: p.url, title: p.title, artist: p.artist, duration: p.duration })),
       index: core.index,
       eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)), preamp: core.eqPreampDb },
@@ -102,14 +110,32 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   };
   const offs = [core.onAny(pushState), core.on('video', placeVideo), core.on('fullscreen', placeVideo)];
 
-  // Spectrum stream while the skin is subscribed.
+  // Spectrum / waveform streams while the skin is subscribed.
   let spectrumRaf = 0;
+  let wantSpectrum = false;
+  let wantWave = false;
   const bins = new Uint8Array(core.analyserBins);
+  const wave = new Uint8Array(core.analyserBins * 2);
   const spectrumLoop = () => {
     spectrumRaf = requestAnimationFrame(spectrumLoop);
-    const data = new Array<number>(SPECTRUM_BANDS).fill(0);
-    if (core.frequencies(bins)) for (let i = 0; i < SPECTRUM_BANDS; i++) data[i] = bins[core.bandBin(i, SPECTRUM_BANDS)] / 255;
-    send({ type: 'spectrum', data });
+    if (wantSpectrum) {
+      const data = new Array<number>(SPECTRUM_BANDS).fill(0);
+      if (core.frequencies(bins)) for (let i = 0; i < SPECTRUM_BANDS; i++) data[i] = bins[core.bandBin(i, SPECTRUM_BANDS)] / 255;
+      send({ type: 'spectrum', data });
+    }
+    if (wantWave) {
+      // WAVE_SAMPLES points, −1…1, spread over the analyser's window.
+      const data = new Array<number>(WAVE_SAMPLES).fill(0);
+      if (core.waveform(wave)) for (let i = 0; i < WAVE_SAMPLES; i++) data[i] = (wave[Math.floor((i * wave.length) / WAVE_SAMPLES)] - 128) / 128;
+      send({ type: 'waveform', data });
+    }
+  };
+  const syncStreams = () => {
+    if ((wantSpectrum || wantWave) && !spectrumRaf) spectrumLoop();
+    if (!wantSpectrum && !wantWave && spectrumRaf) {
+      cancelAnimationFrame(spectrumRaf);
+      spectrumRaf = 0;
+    }
   };
 
   let drag: { offX: number; offY: number; release: () => void } | null = null;
@@ -134,6 +160,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       case 'setMuted': return core.setMuted(args[0] as boolean);
       case 'setShuffle': return void (core.shuffle = args[0] as boolean);
       case 'setRepeat': return void (core.repeat = args[0] as boolean);
+      case 'setRepeatOne': return void (core.repeatOne = args[0] as boolean);
+      case 'setRate': return core.setRate(args[0] as number);
       case 'playIndex': return core.load(Math.round(args[0] as number), true);
       case 'openFiles': return void window.api.openFiles().then((t) => core.add(t));
       case 'setEqGain': return core.setEqGain(Math.round(args[0] as number), args[1] as number);
@@ -143,10 +171,27 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       case 'removeTracks': return core.removeTracks(args[0] as number[]);
       case 'reorderPlaylist': return core.reorder(args[0] as number[]);
       case 'clearPlaylist': return core.clear();
+      case 'addFolder': return void addFolder(core);
+      case 'loadPlaylist': return void loadPlaylistFile(core);
+      case 'savePlaylist': return void (core.playlist.length && savePlaylistFile(core));
+      case 'addUrl': {
+        const id = youTubeVideoId((args[0] as string).trim().slice(0, 2000));
+        if (id) core.add([{ url: ytmUrl(id), title: `YouTube ${id}`, artist: '', album: '', duration: 0, fileName: id, art: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }], false);
+        return;
+      }
       case 'setSize': {
         const w = Math.max(16, Math.min(4096, Math.round(args[0] as number)));
         const h = Math.max(16, Math.min(4096, Math.round(args[1] as number)));
         return window.api.window.setSize(w, h);
+      }
+      case 'moveWindow': {
+        const [x, y] = [args[0] as number, args[1] as number].map((v) => Math.round(Math.max(-100_000, Math.min(100_000, v))));
+        return window.api.window.setPosition(x, y);
+      }
+      case 'moveWindowBy': {
+        const [dx, dy] = [args[0] as number, args[1] as number].map((v) => Math.round(Math.max(-100_000, Math.min(100_000, v))));
+        if (!dx && !dy) return;
+        return void window.api.window.getPosition().then(([x, y]) => window.api.window.setPosition(x + dx, y + dy));
       }
       case 'close': return window.api.window.close();
       case 'minimize': return window.api.window.minimize();
@@ -198,11 +243,12 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         break;
       }
       case 'spectrum':
-        if (m.on === true && !spectrumRaf) spectrumLoop();
-        if (m.on === false) {
-          cancelAnimationFrame(spectrumRaf);
-          spectrumRaf = 0;
-        }
+        if (typeof m.on === 'boolean') wantSpectrum = m.on;
+        syncStreams();
+        break;
+      case 'waveform':
+        if (typeof m.on === 'boolean') wantWave = m.on;
+        syncStreams();
         break;
       case 'cmd': {
         const name = m.name as SkinCommand;

@@ -48,6 +48,8 @@ export interface RemoteEngine {
   stop(): void;
   seek(seconds: number): void;
   setVolume(volume: number, muted: boolean): void;
+  /** Playback speed (the remote page applies it to the track, never to ads). */
+  setRate(rate: number): void;
   setEq(enabled: boolean, gains: number[], preampDb: number, balance: number): void;
   /** A remote cover image as a data: URL. */
   cover(url: string): Promise<string | null>;
@@ -95,6 +97,35 @@ export class PlayerCore {
   set repeat(v: boolean) {
     if (v === this._repeat) return;
     this._repeat = v;
+    this.emit('mode');
+  }
+  private _repeatOne = false;
+  /** Replay the current track when it ends (wins over `repeat`). */
+  get repeatOne(): boolean {
+    return this._repeatOne;
+  }
+  set repeatOne(v: boolean) {
+    if (v === this._repeatOne) return;
+    this._repeatOne = v;
+    this.emit('mode');
+  }
+  private _rate = 1;
+  /** Playback speed, 0.25…4 (pitch kept). Stays set across tracks. */
+  get rate(): number {
+    return this._rate;
+  }
+  setRate(rate: number): void {
+    const r = Math.max(0.25, Math.min(4, Math.round(rate * 100) / 100));
+    if (!Number.isFinite(r) || r === this._rate) return;
+    // The remote engine's position estimate runs at the old speed until now.
+    if (this.remoteOn) {
+      this.remotePos = this.position;
+      this.remoteAt = performance.now();
+    }
+    this._rate = r;
+    this.media.defaultPlaybackRate = r;
+    this.media.playbackRate = r;
+    if (this.remoteOn) this.remote?.setRate(r);
     this.emit('mode');
   }
   state: PlayState = 'stopped';
@@ -305,7 +336,7 @@ export class PlayerCore {
   }
   get position(): number {
     if (this.remoteOn) {
-      const moving = this.state === 'playing' ? (performance.now() - this.remoteAt) / 1000 : 0;
+      const moving = this.state === 'playing' ? ((performance.now() - this.remoteAt) / 1000) * this._rate : 0;
       const d = this.duration;
       return Math.max(0, d ? Math.min(d, this.remotePos + moving) : this.remotePos + moving);
     }
@@ -403,6 +434,7 @@ export class PlayerCore {
     if (this.remote?.handles(url)) return this.loadRemote(autoplay);
     this.leaveRemote();
     this.media.src = url;
+    this.media.playbackRate = this._rate;
     this.updateVideoSize();
     this.emit('track');
     this.emit('tracks');
@@ -441,6 +473,7 @@ export class PlayerCore {
     this.remoteOpened = false;
     this.detailsP = Promise.resolve(null);
     r.setVolume(this.media.volume, this.media.muted);
+    r.setRate(this._rate);
     this.applyEq();
     // Cued tracks are loaded by play(): YouTube can't start a merely cued video by itself.
     if (autoplay) r.load(t.url, true);
@@ -950,6 +983,7 @@ export class PlayerCore {
   }
 
   private onEnded(): void {
+    if (this.repeatOne) return this.load(this.index, true);
     const last = this.index >= this.playlist.length - 1;
     if (this.repeat || this.shuffle || !last) {
       this.next();

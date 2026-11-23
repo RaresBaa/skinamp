@@ -96,6 +96,7 @@ export type YtPlayerCommand =
   | { type: 'skipAd' }
   | { type: 'seek'; seconds: number }
   | { type: 'volume'; volume: number; muted: boolean }
+  | { type: 'rate'; rate: number }
   | { type: 'eq'; enabled: boolean; gains: number[]; preamp: number; balance: number };
 
 /** The player's playlist entry URL for a YouTube Music video. */

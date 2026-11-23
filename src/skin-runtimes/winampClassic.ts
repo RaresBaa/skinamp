@@ -6,8 +6,9 @@
 // the player only through the skinamp SDK, like any hand-written native skin.
 //
 // The three classic windows (main, equalizer, playlist) are stacked in one window, and
-// the EQ / PL buttons show or hide them. Sprite coordinates follow the classic skin
-// layout (as documented by Webamp, MIT).
+// the EQ / PL buttons show or hide them. A video window (framed with gen.bmp) opens below
+// them while a video plays. Sprite coordinates follow the classic skin layout (as
+// documented by Webamp, MIT).
 import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
 
@@ -23,6 +24,8 @@ export interface WszConfig {
   pledit: { normal: string; current: string; normalBg: string; selectedBg: string; font: string };
   /** region.txt polygons per section ("normal", "windowshade", "equalizer"…), as point lists. */
   region: Record<string, [number, number][][]>;
+  /** Skin cursors (normal.cur, posbar.cur…) as PNGs with their hot spots, by lower-case name. */
+  cursors?: Record<string, { url: string; x: number; y: number }>;
 }
 
 declare global {
@@ -38,6 +41,9 @@ const MAIN_H = 116;
 const SHADE_H = 14;
 const EQ_H = 116;
 const PL_H = 232;
+const VID_H = 232;
+/** 1, or 2 in double size (Ctrl+D). */
+let scale = 1;
 
 const has = (name: string) => !!cfg.images[name];
 const sheet = (name: string) => cfg.images[name];
@@ -79,7 +85,7 @@ function drag(target: HTMLElement, e: MouseEvent, fn: (x: number, y: number) => 
   e.stopPropagation();
   const at = (ev: MouseEvent) => {
     const r = target.getBoundingClientRect();
-    fn(ev.clientX - r.left, ev.clientY - r.top);
+    fn((ev.clientX - r.left) / scale, (ev.clientY - r.top) / scale);
   };
   at(e);
   const up = () => {
@@ -89,6 +95,12 @@ function drag(target: HTMLElement, e: MouseEvent, fn: (x: number, y: number) => 
   };
   document.addEventListener('mousemove', at);
   document.addEventListener('mouseup', up);
+}
+
+/** Gives an element one of the skin's cursors (normal.cur, posbar.cur…), if it has it. */
+function cursor(d: HTMLElement, name: string): void {
+  const c = cfg.cursors?.[name];
+  if (c) d.style.cursor = `url("${c.url}") ${c.x} ${c.y}, auto`;
 }
 
 /** A sprite button: `up` and `down` source positions on `name`. */
@@ -229,11 +241,19 @@ document.body.appendChild(app);
 const mainWin = el(app, 0, 0, W, MAIN_H, 'win');
 const eqWin = el(app, 0, MAIN_H, W, EQ_H, 'win');
 const plWin = el(app, 0, MAIN_H + EQ_H, W, PL_H, 'win');
+const vidWin = el(app, 0, 0, W, VID_H, 'win');
+app.style.transformOrigin = '0 0';
 
 let state: PlayerSnapshot | null = null;
 let shaded = false;
 let eqOpen = has('eqmain');
 let plOpen = has('pledit');
+let vidOpen = false;
+/** Playlist size: 275 + 25·n wide, 116 + 29·n tall (dragged from its bottom-right corner). */
+let plW = W;
+let plH = PL_H;
+/** Called after every relayout (the playlist re-lays itself out to its size). */
+const layoutHooks: (() => void)[] = [];
 const listeners: (() => void)[] = [];
 const onState = (fn: () => void) => listeners.push(fn);
 
@@ -259,11 +279,26 @@ function relayout(): void {
   if (eqOpen) y += EQ_H;
   plWin.style.display = plOpen ? '' : 'none';
   plWin.style.top = `${y}px`;
-  if (plOpen) y += PL_H;
+  plWin.style.width = `${plW}px`;
+  plWin.style.height = `${plH}px`;
+  if (plOpen) y += plH;
+  vidWin.style.display = vidOpen ? '' : 'none';
+  vidWin.style.top = `${y}px`;
+  if (vidOpen) y += VID_H;
+  const width = plOpen ? Math.max(W, plW) : W;
+  app.style.width = `${width}px`;
   app.style.height = `${y}px`;
-  sk.window.setSize(W, y);
+  app.style.transform = scale === 1 ? '' : `scale(${scale})`;
+  sk.window.setSize(width * scale, y * scale);
   setEqButton(eqOpen);
   setPlButton(plOpen);
+  setDoubleButton(scale > 1);
+  layoutHooks.forEach((fn) => fn());
+}
+
+function setDouble(on: boolean): void {
+  scale = on ? 2 : 1;
+  relayout();
 }
 
 // ═════════════ main window ═════════════
@@ -271,23 +306,66 @@ function relayout(): void {
 const mainFull = el(mainWin, 0, 0, W, MAIN_H, 'layer');
 setSprite(mainFull, 'main', 0, 0);
 mainFull.dataset.drag = '';
+cursor(mainFull, 'normal');
 
 // Title bar (double-click: window shade).
 const title = el(mainFull, 0, 0, W, 14);
 setSprite(title, 'titlebar', 27, 0);
 title.dataset.drag = '';
+cursor(title, 'titlebar');
 title.addEventListener('dblclick', () => {
   shaded = true;
   relayout();
 });
-button(mainFull, 'titlebar', 6, 3, 9, 9, [0, 0], [0, 9], () => sk.window.menu(), 'Menu');
-button(mainFull, 'titlebar', 244, 3, 9, 9, [9, 0], [9, 9], () => sk.window.minimize(), 'Minimize');
-button(mainFull, 'titlebar', 254, 3, 9, 9, [0, 18], [9, 18], () => {
+cursor(button(mainFull, 'titlebar', 6, 3, 9, 9, [0, 0], [0, 9], () => sk.window.menu(), 'Menu'), 'mainmenu');
+cursor(button(mainFull, 'titlebar', 244, 3, 9, 9, [9, 0], [9, 9], () => sk.window.minimize(), 'Minimize'), 'min');
+cursor(button(mainFull, 'titlebar', 254, 3, 9, 9, [0, 18], [9, 18], () => {
   shaded = true;
   relayout();
-}, 'Window shade');
-button(mainFull, 'titlebar', 264, 3, 9, 9, [18, 0], [18, 9], () => sk.window.close(), 'Close');
-setSprite(el(mainFull, 10, 22, 8, 43), 'titlebar', 304, 0);
+}, 'Window shade'), 'winbut');
+cursor(button(mainFull, 'titlebar', 264, 3, 9, 9, [18, 0], [18, 9], () => sk.window.close(), 'Close'), 'close');
+
+// Clutter bar: O (options), A (always on top), I (file info), D (double size), V (visualization).
+// A pressed or active button shows its "selected" sprite, from the strip under the bar.
+const clutter = el(mainFull, 10, 22, 8, 43);
+setSprite(clutter, 'titlebar', 304, 0);
+const clutterButton = (top: number, h: number, sx: number, title: string, onClick: () => void) => {
+  const b = el(clutter, 0, top, 8, h, 'btn');
+  b.title = title;
+  b.dataset.noDrag = '';
+  let active = false;
+  let pressed = false;
+  const paint = () => {
+    if (active || pressed) setSprite(b, 'titlebar', sx, 44 + top);
+    else b.style.backgroundImage = '';
+  };
+  b.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pressed = true;
+    paint();
+    const release = (ev: MouseEvent) => {
+      document.removeEventListener('mouseup', release);
+      pressed = false;
+      paint();
+      if (b.contains(ev.target as Node)) onClick();
+    };
+    document.addEventListener('mouseup', release);
+  });
+  return (on: boolean) => {
+    active = on;
+    paint();
+  };
+};
+clutterButton(3, 8, 304, 'Options', () => sk.window.menu());
+clutterButton(11, 7, 312, 'Always on top (in the player menu)', () => sk.window.menu());
+clutterButton(18, 7, 320, 'File info', () => {
+  const t = state?.track;
+  flash(t ? `${t.artist ? `${t.artist} - ` : ''}${t.title}${t.album ? ` (${t.album})` : ''}` : 'No file');
+});
+const setDoubleButton = clutterButton(25, 8, 328, 'Double size (Ctrl+D)', () => setDouble(scale === 1));
+clutterButton(33, 7, 336, 'Visualization mode', () => cycleVis());
 
 // Play state indicator.
 const playInd = el(mainFull, 26, 28, 9, 9);
@@ -329,6 +407,7 @@ onState(paintTime);
 
 // Song title marquee.
 const marquee = canvas(mainFull, 111, 27, 154, 6);
+cursor(marquee.canvas, 'songname');
 let marqueeText = '';
 let marqueeOverride = '';
 let marqueeOffset = 0;
@@ -365,21 +444,35 @@ function flash(msg: string): void {
   flashTimer = window.setTimeout(() => (marqueeOverride = ''), 1800);
 }
 
-// Stereo indicator (the player always outputs stereo).
+// Mono / stereo lights, from the file's channel count (stereo when unknown).
 const stereo = el(mainFull, 239, 41, 29, 12);
 const mono = el(mainFull, 212, 41, 27, 12);
 onState(() => {
   const on = state?.playState === 'playing';
-  setSprite(stereo, 'monoster', 0, on ? 0 : 12);
-  setSprite(mono, 'monoster', 29, 12);
+  const ch = state?.track?.channels ?? 2;
+  setSprite(stereo, 'monoster', 0, on && ch >= 2 ? 0 : 12);
+  setSprite(mono, 'monoster', 29, on && ch === 1 ? 0 : 12);
+});
+
+// Bitrate (kbps) and sample rate (kHz), in text.bmp's font.
+const kbps = canvas(mainFull, 111, 43, 15, 6);
+const khz = canvas(mainFull, 156, 43, 10, 6);
+onState(() => {
+  const t = state?.track;
+  const on = !!t && state?.playState !== 'stopped';
+  kbps.clearRect(0, 0, 15, 6);
+  khz.clearRect(0, 0, 10, 6);
+  if (on && t.bitrate) drawText(kbps, String(Math.min(999, t.bitrate)).padStart(3, ' '), 0, 0);
+  if (on && t.sampleRate) drawText(khz, String(Math.round(t.sampleRate / 1000)).padStart(2, ' ').slice(-2), 0, 0);
 });
 
 // Visualizer: spectrum analyser, click to turn it off and on.
 const vis = canvas(mainFull, 24, 43, 76, 16);
 const visEl = vis.canvas;
 visEl.dataset.noDrag = '';
-let visOn = true;
-let unsubVis: (() => void) | null = null;
+type VisMode = 'spectrum' | 'scope' | 'off';
+let visMode: VisMode = 'spectrum';
+let visSub: { mode: VisMode; off: () => void } | null = null;
 const peaks = new Array<number>(19).fill(0);
 const vc = (i: number) => `rgb(${(cfg.viscolor[i] ?? [0, 0, 0]).join(',')})`;
 function visBackground(): void {
@@ -404,20 +497,41 @@ function drawSpectrum(bands: number[]): void {
     }
   }
 }
-function syncVis(): void {
-  const want = visOn && state?.playState === 'playing';
-  if (want && !unsubVis) unsubVis = sk.spectrum(19, drawSpectrum);
-  if (!want && unsubVis) {
-    unsubVis();
-    unsubVis = null;
-    peaks.fill(0);
-    vis.clearRect(0, 0, 76, 16);
+// Oscilloscope: viscolor 18 (centre, brightest) … 22 (edges), as Winamp colours it.
+const SCOPE_COLOR = [3, 3, 2, 2, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
+function drawScope(samples: number[]): void {
+  visBackground();
+  let prev = -1;
+  for (let x = 0; x < 76; x++) {
+    const y = Math.max(0, Math.min(15, Math.round(7 - (samples[x] ?? 0) * 8)));
+    const from = prev < 0 ? y : Math.min(prev, y);
+    const to = prev < 0 ? y : Math.max(prev, y);
+    for (let yy = from; yy <= to; yy++) {
+      vis.fillStyle = vc(18 + SCOPE_COLOR[yy]);
+      vis.fillRect(x, yy, 1, 1);
+    }
+    prev = y;
   }
+}
+function syncVis(): void {
+  const want: VisMode = state?.playState === 'playing' ? visMode : 'off';
+  if ((visSub?.mode ?? 'off') === want) return;
+  visSub?.off();
+  visSub = null;
+  peaks.fill(0);
+  vis.clearRect(0, 0, 76, 16);
+  if (want === 'spectrum') visSub = { mode: want, off: sk.spectrum(19, drawSpectrum) };
+  else if (want === 'scope' && typeof sk.waveform === 'function') visSub = { mode: want, off: sk.waveform(76, drawScope) };
+}
+/** Spectrum → oscilloscope → off, like clicking Winamp's visualizer. */
+function cycleVis(): void {
+  visMode = visMode === 'spectrum' ? 'scope' : visMode === 'scope' ? 'off' : 'spectrum';
+  syncVis();
+  flash(visMode === 'spectrum' ? 'Spectrum analyzer' : visMode === 'scope' ? 'Oscilloscope' : 'Visualization off');
 }
 visEl.addEventListener('mousedown', (e) => {
   e.stopPropagation();
-  visOn = !visOn;
-  syncVis();
+  cycleVis();
 });
 onState(syncVis);
 
@@ -425,6 +539,7 @@ onState(syncVis);
 const hasVolThumb = (sheet('volume')?.h ?? 0) >= 433;
 const volume = el(mainFull, 107, 57, 68, 13, 'slider');
 volume.dataset.noDrag = '';
+cursor(volume, 'volbal');
 const volThumb = el(volume, 0, 1, 14, 11);
 let volDragging = false;
 function paintVolume(v: number): void {
@@ -452,6 +567,7 @@ onState(() => !volDragging && paintVolume(state?.volume ?? 0));
 const balSheet = has('balance') ? 'balance' : 'volume';
 const balance = el(mainFull, 177, 57, 38, 13, 'slider');
 balance.dataset.noDrag = '';
+cursor(balance, 'volbal');
 const balThumb = el(balance, 12, 1, 14, 11);
 function paintBalance(b: number, active = false): void {
   const idx = Math.round(Math.abs(b) * 27);
@@ -495,6 +611,7 @@ const setPlButton = toggle(mainFull, 'shufrep', 242, 58, 23, 12,
 // Seek bar.
 const posbar = el(mainFull, 16, 72, 248, 10, 'slider');
 posbar.dataset.noDrag = '';
+cursor(posbar, 'posbar');
 setSprite(posbar, 'posbar', 0, 0);
 const posThumb = el(posbar, 0, 0, 29, 10);
 let seeking: number | null = null;
@@ -544,11 +661,12 @@ onState(() => {
 const mainShade = el(mainWin, 0, 0, W, SHADE_H, 'layer');
 setSprite(mainShade, 'titlebar', 27, 29);
 mainShade.dataset.drag = '';
+cursor(mainShade, 'wsnormal');
 mainShade.addEventListener('dblclick', () => {
   shaded = false;
   relayout();
 });
-button(mainShade, 'titlebar', 6, 3, 9, 9, [0, 0], [0, 9], () => sk.window.menu(), 'Menu');
+cursor(button(mainShade, 'titlebar', 6, 3, 9, 9, [0, 0], [0, 9], () => sk.window.menu(), 'Menu'), 'mmenu');
 button(mainShade, 'titlebar', 244, 3, 9, 9, [9, 0], [9, 9], () => sk.window.minimize(), 'Minimize');
 button(mainShade, 'titlebar', 254, 3, 9, 9, [0, 27], [9, 27], () => {
   shaded = false;
@@ -582,13 +700,15 @@ if (has('eqmain')) {
   const eqBg = el(eqWin, 0, 0, W, EQ_H, 'layer');
   setSprite(eqBg, 'eqmain', 0, 0);
   eqBg.dataset.drag = '';
+  cursor(eqBg, 'eqnormal');
   const eqTitle = el(eqWin, 0, 0, W, 14);
   setSprite(eqTitle, 'eqmain', 0, 134);
   eqTitle.dataset.drag = '';
-  button(eqWin, 'eqmain', 264, 3, 9, 9, null, [0, 125], () => {
+  cursor(eqTitle, 'eqtitle');
+  cursor(button(eqWin, 'eqmain', 264, 3, 9, 9, null, [0, 125], () => {
     eqOpen = false;
     relayout();
-  }, 'Close');
+  }, 'Close'), 'eqclose');
 
   const setOn = toggle(eqWin, 'eqmain', 14, 18, 26, 12,
     { off: [10, 119], offDown: [128, 119], on: [69, 119], onDown: [187, 119] },
@@ -636,6 +756,7 @@ if (has('eqmain')) {
     const s = el(eqWin, x, 38, 14, 63, 'slider');
     s.title = title;
     s.dataset.noDrag = '';
+    cursor(s, 'eqslid');
     const thumb = el(s, 0, 0, 11, 11);
     let active = false;
     const paint = (db: number) => {
@@ -691,44 +812,78 @@ if (has('eqmain')) {
 // ═════════════ playlist ═════════════
 
 if (has('pledit')) {
-  const frame = canvas(plWin, 0, 0, W, PL_H);
-  frame.canvas.dataset.drag = '';
   const ROWS_TOP = 20;
   const LIST_X = 12;
-  const LIST_W = W - 12 - 20;
-  const LIST_H = PL_H - 20 - 38;
   const ROW_H = 13;
+  const listW = () => plW - 12 - 20;
+  const listH = () => plH - 20 - 38;
+  /** Keeps an element at a position computed from the playlist's current size. */
+  const placers: (() => void)[] = [];
+  const place = <T extends HTMLElement>(d: T, x: () => number, y: () => number): T => {
+    placers.push(() => {
+      d.style.left = `${x()}px`;
+      d.style.top = `${y()}px`;
+    });
+    return d;
+  };
+  const sizeCanvas = (g: CanvasRenderingContext2D, w: number, h: number) => {
+    const c = g.canvas;
+    if (c.width === w && c.height === h) return;
+    c.width = w;
+    c.height = h;
+    c.style.width = `${w}px`;
+    c.style.height = `${h}px`;
+    g.imageSmoothingEnabled = false;
+  };
+
+  const frame = canvas(plWin, 0, 0, W, PL_H);
+  frame.canvas.dataset.drag = '';
+  cursor(frame.canvas, 'pnormal');
+  const titleBar = el(plWin, 0, 0, W, 14);
+  titleBar.dataset.drag = '';
+  cursor(titleBar, 'ptbar');
   const paintFrame = () => {
     const img = images.get('pledit');
     if (!img?.naturalWidth) return;
+    sizeCanvas(frame, plW, plH);
     const d = (sx: number, sy: number, w: number, h: number, x: number, y: number) => frame.drawImage(img, sx, sy, w, h, x, y, w, h);
     frame.fillStyle = cfg.pledit.normalBg;
-    frame.fillRect(0, 0, W, PL_H);
+    frame.fillRect(0, 0, plW, plH);
     // Top: corners, tiles, centred title.
-    for (let x = 25; x < W - 25; x += 25) d(127, 0, 25, 20, x, 0);
+    for (let x = 25; x < plW - 25; x += 25) d(127, 0, 25, 20, x, 0);
     d(0, 0, 25, 20, 0, 0);
-    d(26, 0, 100, 20, Math.round((W - 100) / 2), 0);
-    d(153, 0, 25, 20, W - 25, 0);
-    for (let y = ROWS_TOP; y < PL_H - 38; y += 29) {
+    d(26, 0, 100, 20, Math.round((plW - 100) / 2), 0);
+    d(153, 0, 25, 20, plW - 25, 0);
+    for (let y = ROWS_TOP; y < plH - 38; y += 29) {
       d(0, 42, 12, 29, 0, y);
-      d(31, 42, 20, 29, W - 20, y);
+      d(31, 42, 20, 29, plW - 20, y);
     }
-    d(0, 72, 125, 38, 0, PL_H - 38);
-    d(126, 72, 150, 38, W - 150, PL_H - 38);
+    // Bottom: left and right corners, tiles between, and the visualizer box once it fits.
+    const visBox = plW >= 350;
+    for (let x = 125; x < plW - 150; x += 25) d(179, 0, 25, 38, x, plH - 38);
+    if (visBox) d(205, 0, 75, 38, plW - 225, plH - 38);
+    d(0, 72, 125, 38, 0, plH - 38);
+    d(126, 72, 150, 38, plW - 150, plH - 38);
   };
 
-  const list = canvas(plWin, LIST_X, ROWS_TOP, LIST_W, LIST_H);
+  const list = canvas(plWin, LIST_X, ROWS_TOP, listW(), listH());
   list.canvas.dataset.noDrag = '';
-  const visibleRows = Math.floor(LIST_H / ROW_H);
+  cursor(list.canvas, 'pnormal');
+  const visibleRows = () => Math.floor(listH() / ROW_H);
   let scroll = 0;
   // Selected rows, by index. Cleared whenever the list itself changes.
   let selected = new Set<number>();
   let anchor = -1;
   let listKey = '';
   const font = `9px "${cfg.pledit.font.replace(/"/g, '')}", Arial, sans-serif`;
-  const handle = el(plWin, W - 15, ROWS_TOP, 8, 18);
+  const handle = place(el(plWin, W - 15, ROWS_TOP, 8, 18), () => plW - 15, () => handleTop());
   handle.dataset.noDrag = '';
-  const maxScroll = () => Math.max(0, (state?.playlist.length ?? 0) - visibleRows);
+  cursor(handle, 'pvscroll');
+  const maxScroll = () => Math.max(0, (state?.playlist.length ?? 0) - visibleRows());
+  const handleTop = () => {
+    const max = maxScroll();
+    return ROWS_TOP + (max ? Math.round((scroll / max) * (listH() - 18)) : 0);
+  };
   const paintList = () => {
     const s = state;
     const items = s?.playlist ?? [];
@@ -738,44 +893,50 @@ if (has('pledit')) {
       selected = new Set();
       anchor = -1;
     }
+    const LW = listW();
+    const LH = listH();
+    sizeCanvas(list, LW, LH);
     scroll = Math.max(0, Math.min(maxScroll(), scroll));
     list.fillStyle = cfg.pledit.normalBg;
-    list.fillRect(0, 0, LIST_W, LIST_H);
+    list.fillRect(0, 0, LW, LH);
     list.font = font;
     list.textBaseline = 'middle';
-    for (let r = 0; r < visibleRows; r++) {
+    for (let r = 0; r < visibleRows(); r++) {
       const i = scroll + r;
       const it = items[i];
       if (!it) break;
       const y = r * ROW_H;
       if (selected.has(i)) {
         list.fillStyle = cfg.pledit.selectedBg;
-        list.fillRect(0, y, LIST_W, ROW_H);
+        list.fillRect(0, y, LW, ROW_H);
       }
       list.fillStyle = i === s?.index ? cfg.pledit.current : cfg.pledit.normal;
       const dur = it.duration > 0 ? mmss(it.duration) : '';
       const dw = dur ? list.measureText(dur).width + 4 : 0;
       const name = `${i + 1}. ${it.artist ? `${it.artist} - ` : ''}${it.title}`;
       let shown = name;
-      while (shown.length > 1 && list.measureText(shown).width > LIST_W - dw - 4) shown = shown.slice(0, -1);
+      while (shown.length > 1 && list.measureText(shown).width > LW - dw - 4) shown = shown.slice(0, -1);
       if (shown !== name) shown = shown.slice(0, -1) + '…';
       list.fillText(shown, 2, y + ROW_H / 2 + 0.5);
       if (dur) {
         list.textAlign = 'right';
-        list.fillText(dur, LIST_W - 2, y + ROW_H / 2 + 0.5);
+        list.fillText(dur, LW - 2, y + ROW_H / 2 + 0.5);
         list.textAlign = 'left';
       }
     }
-    const max = maxScroll();
-    handle.style.top = `${ROWS_TOP + (max ? Math.round((scroll / max) * (LIST_H - 18)) : 0)}px`;
+    handle.style.left = `${plW - 15}px`;
+    handle.style.top = `${handleTop()}px`;
     setSprite(handle, 'pledit', 52, 53);
   };
   const count = () => state?.playlist.length ?? 0;
+  const rowAt = (e: MouseEvent) => {
+    const r = list.canvas.getBoundingClientRect();
+    return scroll + Math.floor((e.clientY - r.top) / scale / ROW_H);
+  };
   list.canvas.addEventListener('mousedown', (e) => {
     e.stopPropagation();
     closeMenu();
-    const r = list.canvas.getBoundingClientRect();
-    const i = scroll + Math.floor((e.clientY - r.top) / ROW_H);
+    const i = rowAt(e);
     if (i >= count()) {
       if (!e.ctrlKey && !e.shiftKey) selected = new Set();
     } else if (e.shiftKey && anchor >= 0) {
@@ -791,9 +952,8 @@ if (has('pledit')) {
     paintList();
   });
   list.canvas.addEventListener('dblclick', (e) => {
-    const r = list.canvas.getBoundingClientRect();
-    const i = scroll + Math.floor((e.clientY - r.top) / ROW_H);
-    if (i < (state?.playlist.length ?? 0)) sk.player.playIndex(i);
+    const i = rowAt(e);
+    if (i < count()) sk.player.playIndex(i);
   });
   list.canvas.addEventListener('wheel', (e) => {
     scroll += Math.sign(e.deltaY) * 3;
@@ -803,16 +963,18 @@ if (has('pledit')) {
     setSprite(handle, 'pledit', 61, 53);
     drag(plWin, e, (_x, y) => {
       const max = maxScroll();
-      scroll = Math.round(((y - ROWS_TOP - 9) / (LIST_H - 18)) * max);
+      scroll = Math.round(((y - ROWS_TOP - 9) / (listH() - 18)) * max);
       paintList();
     }, paintList);
   });
   onState(paintList);
 
   // Bottom bar: running time and the mini transport drawn on the bottom-right corner.
-  const bottomRight = W - 150;
-  const totals = canvas(plWin, bottomRight + 7, PL_H - 28, 70, 6);
-  const mini = canvas(plWin, bottomRight + 66, PL_H - 15, 25, 6);
+  const right = () => plW - 150;
+  const totals = canvas(plWin, 0, 0, 70, 6);
+  place(totals.canvas, () => right() + 7, () => plH - 28);
+  const mini = canvas(plWin, 0, 0, 25, 6);
+  place(mini.canvas, () => right() + 66, () => plH - 15);
   onState(() => {
     const s = state;
     const total = (s?.playlist ?? []).reduce((a, p) => a + (p.duration > 0 ? p.duration : 0), 0);
@@ -821,13 +983,41 @@ if (has('pledit')) {
     mini.clearRect(0, 0, 25, 6);
     if (s?.track && s.playState !== 'stopped') drawText(mini, mmss(s.position).padStart(5, ' '), 0, 0);
   });
-  const by = PL_H - 16;
-  button(plWin, '', bottomRight + 6, by, 8, 7, null, null, () => sk.player.previous(), 'Previous');
-  button(plWin, '', bottomRight + 14, by, 10, 7, null, null, () => sk.player.play(), 'Play');
-  button(plWin, '', bottomRight + 24, by, 9, 7, null, null, () => sk.player.toggle(), 'Pause');
-  button(plWin, '', bottomRight + 33, by, 9, 7, null, null, () => sk.player.stop(), 'Stop');
-  button(plWin, '', bottomRight + 42, by, 8, 7, null, null, () => sk.player.next(), 'Next');
-  button(plWin, '', bottomRight + 50, by, 9, 7, null, null, () => sk.player.openFiles(), 'Open files');
+  const mini_ = (dx: number, w: number, run: () => void, title: string) =>
+    place(button(plWin, '', 0, 0, w, 7, null, null, run, title), () => right() + dx, () => plH - 16);
+  mini_(6, 8, () => sk.player.previous(), 'Previous');
+  mini_(14, 10, () => sk.player.play(), 'Play');
+  mini_(24, 9, () => sk.player.toggle(), 'Pause');
+  mini_(33, 9, () => sk.player.stop(), 'Stop');
+  mini_(42, 8, () => sk.player.next(), 'Next');
+  mini_(50, 9, () => sk.player.openFiles(), 'Open files');
+
+  // Resize from the bottom-right corner, in Winamp's steps of 25 × 29 pixels.
+  const resizer = place(el(plWin, 0, 0, 20, 20), () => plW - 20, () => plH - 20);
+  resizer.dataset.noDrag = '';
+  resizer.title = 'Resize';
+  cursor(resizer, 'psize');
+  resizer.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [x0, y0, w0, h0] = [e.screenX, e.screenY, plW, plH];
+    const move = (ev: MouseEvent) => {
+      const w = Math.max(W, w0 + 25 * Math.round((ev.screenX - x0) / scale / 25));
+      const h = Math.max(116, h0 + 29 * Math.round((ev.screenY - y0) / scale / 29));
+      if (w === plW && h === plH) return;
+      plW = Math.min(W + 25 * 60, w);
+      plH = Math.min(PL_H + 29 * 40, h);
+      relayout();
+    };
+    const up = () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+  });
+
   // ── Editing ──
   const all = () => Array.from({ length: count() }, (_, i) => i);
   const removeSelected = () => {
@@ -865,6 +1055,9 @@ if (has('pledit')) {
     sk.playlist.reorder(order);
   };
   const notYet = (what: string) => () => flash(`${what}: not supported`);
+  // Older players' SDKs lack the playlist file commands.
+  const sdk = (name: 'addFolder' | 'load' | 'save', what: string) => () =>
+    typeof sk.playlist[name] === 'function' ? sk.playlist[name]() : notYet(what)();
 
   // ── Pop-up menus: Winamp's sprite menus, opened upwards from their button. ──
   // Press, slide, release, or click to open and click an entry.
@@ -880,7 +1073,7 @@ if (has('pledit')) {
   function popup(x: number, sx: number, items: MenuItem[], ev: MouseEvent): void {
     closeMenu();
     const h = items.length * 18;
-    const m = el(plWin, x - 3, PL_H - 12 - h, 25, h, 'menu');
+    const m = el(plWin, x - 3, plH - 12 - h, 25, h, 'menu');
     m.dataset.noDrag = '';
     openMenu = m;
     const bar = el(m, 0, 0, 3, h);
@@ -893,7 +1086,7 @@ if (has('pledit')) {
     });
     const at = (e: MouseEvent) => {
       const r = m.getBoundingClientRect();
-      const k = Math.floor((e.clientY - r.top) / 18);
+      const k = Math.floor((e.clientY - r.top) / scale / 18);
       return e.clientX >= r.left && e.clientX < r.right && k >= 0 && k < items.length ? k : -1;
     };
     const paint = (k: number) => {
@@ -927,8 +1120,8 @@ if (has('pledit')) {
     };
     paint(at(ev));
   }
-  const menuButton = (x: number, title: string, sx: number, items: MenuItem[]) => {
-    const b = el(plWin, x, PL_H - 30, 22, 18, 'btn');
+  const menuButton = (x: () => number, title: string, sx: number, items: MenuItem[]) => {
+    const b = place(el(plWin, 0, 0, 22, 18, 'btn'), x, () => plH - 30);
     b.title = title;
     b.dataset.noDrag = '';
     b.addEventListener('mousedown', (e) => {
@@ -936,49 +1129,49 @@ if (has('pledit')) {
       e.preventDefault();
       e.stopPropagation();
       if (openMenu) return closeMenu();
-      popup(x, sx, items, e);
+      popup(x(), sx, items, e);
     });
   };
   // Top to bottom; the last entry sits over the button.
-  menuButton(14, 'Add', 0, [
-    { sy: 111, title: 'Add URL (not supported)', run: notYet('Add URL') },
-    { sy: 130, title: 'Add folder', run: () => sk.player.openFiles() },
+  menuButton(() => 14, 'Add', 0, [
+    { sy: 111, title: 'Add URL (a YouTube link)', run: () => askUrl() },
+    { sy: 130, title: 'Add folder', run: sdk('addFolder', 'Add folder') },
     { sy: 149, title: 'Add files', run: () => sk.player.openFiles() },
   ]);
-  menuButton(43, 'Remove', 54, [
+  menuButton(() => 43, 'Remove', 54, [
     { sy: 168, title: 'Remove duplicate files', run: removeDuplicates },
     { sy: 111, title: 'Remove all', run: () => sk.playlist.clear() },
     { sy: 130, title: 'Crop (keep only the selection)', run: crop },
     { sy: 149, title: 'Remove selected', run: removeSelected },
   ]);
-  menuButton(72, 'Select', 104, [
+  menuButton(() => 72, 'Select', 104, [
     { sy: 111, title: 'Invert selection', run: () => select((i) => !selected.has(i)) },
     { sy: 130, title: 'Select none', run: () => select(() => false) },
     { sy: 149, title: 'Select all', run: () => select(() => true) },
   ]);
-  menuButton(101, 'Miscellaneous', 154, [
+  menuButton(() => 101, 'Miscellaneous', 154, [
     { sy: 111, title: 'Sort list', run: () => sortMenu() },
-    { sy: 130, title: 'File info (not supported)', run: notYet('File info') },
+    { sy: 130, title: 'File info', run: () => fileInfo() },
     { sy: 149, title: 'Options (not supported)', run: notYet('Options') },
   ]);
-  menuButton(W - 44, 'List', 204, [
+  menuButton(() => plW - 44, 'List', 204, [
     { sy: 111, title: 'New list', run: () => sk.playlist.clear() },
-    { sy: 130, title: 'Save list (not supported)', run: notYet('Save list') },
-    { sy: 149, title: 'Load list (not supported)', run: notYet('Load list') },
+    { sy: 130, title: 'Save list', run: sdk('save', 'Save list') },
+    { sy: 149, title: 'Load list', run: sdk('load', 'Load list') },
   ]);
 
-  // Sort sub-menu. Winamp shows a text menu here; this one uses the playlist's own colours.
-  function sortMenu(): void {
+  const fileInfo = () => {
+    const i = selected.size ? Math.min(...selected) : (state?.index ?? -1);
+    const t = state?.playlist[i];
+    if (!t) return flash('No file');
+    flash(`${t.artist ? `${t.artist} - ` : ''}${t.title}${t.duration > 0 ? ` (${mmss(t.duration)})` : ''}`);
+  };
+
+  /** A small text menu in the playlist's own colours (Winamp shows a system menu here). */
+  function textMenu(x: number, w: number, entries: [string, () => void][]): HTMLDivElement {
     closeMenu();
-    const entries: [string, () => void][] = [
-      ['Sort by title', () => sortBy((t) => t.title)],
-      ['Sort by artist', () => sortBy((t) => `${t.artist}\u0000${t.title}`)],
-      ['Sort by length', () => sortBy((t) => String(Math.round(t.duration)).padStart(8, '0'))],
-      ['Reverse list', () => sk.playlist.reorder(all().reverse())],
-      ['Randomize list', shuffleList],
-    ];
     const h = entries.length * 14 + 4;
-    const m = el(plWin, 101, PL_H - 30 - h, 110, h, 'menu');
+    const m = el(plWin, x, plH - 30 - h, w, h, 'menu');
     m.dataset.noDrag = '';
     Object.assign(m.style, {
       background: cfg.pledit.normalBg, border: `1px solid ${cfg.pledit.normal}`, boxSizing: 'border-box',
@@ -986,7 +1179,7 @@ if (has('pledit')) {
     });
     openMenu = m;
     entries.forEach(([label, run], k) => {
-      const row = el(m, 0, 1 + k * 14, 108, 14);
+      const row = el(m, 0, 1 + k * 14, w - 2, 14);
       row.textContent = label;
       Object.assign(row.style, { lineHeight: '14px', padding: '0 6px', boxSizing: 'border-box', whiteSpace: 'nowrap' });
       row.addEventListener('mouseenter', () => Object.assign(row.style, { background: cfg.pledit.selectedBg, color: cfg.pledit.current }));
@@ -997,7 +1190,52 @@ if (has('pledit')) {
         run();
       });
     });
+    return m;
   }
+  function sortMenu(): void {
+    textMenu(101, 110, [
+      ['Sort by title', () => sortBy((t) => t.title)],
+      ['Sort by artist', () => sortBy((t) => `${t.artist}\u0000${t.title}`)],
+      ['Sort by length', () => sortBy((t) => String(Math.round(t.duration)).padStart(8, '0'))],
+      ['Reverse list', () => sk.playlist.reorder(all().reverse())],
+      ['Randomize list', shuffleList],
+    ]);
+  }
+
+  /** "Add URL": a one-line box over the playlist. YouTube / YouTube Music links play through YouTube Music. */
+  function askUrl(): void {
+    if (typeof sk.playlist.addUrl !== 'function') return notYet('Add URL')();
+    closeMenu();
+    const box = el(plWin, LIST_X, ROWS_TOP, listW(), 34, 'menu');
+    box.dataset.noDrag = '';
+    Object.assign(box.style, {
+      background: cfg.pledit.normalBg, border: `1px solid ${cfg.pledit.normal}`, boxSizing: 'border-box',
+      font, color: cfg.pledit.normal, padding: '2px 4px',
+    });
+    box.textContent = 'Add URL (YouTube link), Enter to add, Esc to cancel:';
+    const input = document.createElement('input');
+    Object.assign(input.style, {
+      position: 'absolute', left: '4px', right: '4px', bottom: '3px', height: '13px', boxSizing: 'border-box',
+      background: cfg.pledit.normalBg, color: cfg.pledit.current, border: `1px solid ${cfg.pledit.normal}`,
+      font, outline: 'none', padding: '0 2px',
+    });
+    box.appendChild(input);
+    openMenu = box;
+    input.addEventListener('mousedown', (e) => e.stopPropagation());
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') closeMenu();
+      if (e.key === 'Enter') {
+        const url = input.value.trim();
+        closeMenu();
+        if (!url) return;
+        if (/youtu\.?be/i.test(url)) sk.playlist.addUrl(url);
+        else flash('Only YouTube links can be added');
+      }
+    });
+    setTimeout(() => input.focus(), 0);
+  }
+
   document.addEventListener('mousedown', (e) => {
     if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
   });
@@ -1012,20 +1250,127 @@ if (has('pledit')) {
       select(() => true);
     }
   });
-  button(plWin, 'pledit', 264, 3, 9, 9, null, [52, 42], () => {
+  const close = place(button(plWin, 'pledit', 0, 3, 9, 9, null, [52, 42], () => {
     plOpen = false;
     relayout();
-  }, 'Close');
+  }, 'Close'), () => plW - 11, () => 3);
+  cursor(close, 'pclose');
 
+  layoutHooks.push(() => {
+    titleBar.style.width = `${plW}px`;
+    placers.forEach((fn) => fn());
+    if (openMenu) closeMenu();
+    paintFrame();
+    paintList();
+  });
   void imagesReady.then(() => {
     paintFrame();
     paintList();
   });
 }
 
+// ═════════════ video ═════════════
+// Opens below the other windows while a video plays (closing it hides it until the next
+// video). The picture shows through the transparent [data-video] area; double-click it for
+// fullscreen. Framed with gen.bmp, Winamp's generic window, when the skin has one.
+
+{
+  const frame = canvas(vidWin, 0, 0, W, VID_H);
+  frame.canvas.dataset.drag = '';
+  const area = el(vidWin, 11, 20, W - 19, VID_H - 34);
+  area.dataset.video = '';
+  area.dataset.noDrag = '';
+  area.addEventListener('dblclick', () => sk.video.toggleFullscreen());
+  const titleBar = el(vidWin, 0, 0, W, 14);
+  titleBar.dataset.drag = '';
+  let closedFor = '';
+  const close = button(vidWin, has('gen') ? 'gen' : '', W - 11, 3, 9, 9, null, has('gen') ? [148, 42] : null, () => {
+    closedFor = state?.track?.url ?? '';
+    vidOpen = false;
+    relayout();
+  }, 'Close');
+  if (!has('gen')) close.style.background = '#888';
+
+  // gen.bmp's letters (A–Z, 7 px tall, variable width): selected row at y 88, each followed by
+  // a column of the background colour.
+  const letters = new Map<string, [number, number]>();
+  const readLetters = (img: HTMLImageElement) => {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0);
+    if (c.height < 95) return;
+    const row = g.getImageData(0, 88, c.width, 1).data;
+    const px = (x: number) => `${row[x * 4]},${row[x * 4 + 1]},${row[x * 4 + 2]}`;
+    const bg = px(0);
+    let x = 1;
+    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+      let end = x;
+      while (end < c.width && px(end) !== bg) end++;
+      letters.set(ch, [x, end - x]);
+      x = end + 1;
+    }
+  };
+  const paint = () => {
+    const img = images.get('gen');
+    if (!img?.naturalWidth) {
+      frame.fillStyle = '#000';
+      frame.fillRect(0, 0, W, VID_H);
+      frame.clearRect(11, 20, W - 19, VID_H - 34);
+      return;
+    }
+    if (!letters.size) readLetters(img);
+    const d = (sx: number, sy: number, w: number, h: number, x: number, y: number) => frame.drawImage(img, sx, sy, w, h, x, y, w, h);
+    frame.clearRect(0, 0, W, VID_H);
+    // Title: "VIDEO" over centre tiles, between the left / right end pieces.
+    const title = 'VIDEO';
+    const textW = [...title].reduce((a, ch) => a + (letters.get(ch)?.[1] ?? 5) + 1, -1);
+    const centreW = Math.ceil((textW + 4) / 25) * 25;
+    const cx = Math.round((W - centreW) / 2);
+    for (let x = 25; x < W - 25; x += 25) d(104, 0, 25, 20, x, 0);
+    d(26, 0, 25, 20, cx - 25, 0);
+    for (let x = cx; x < cx + centreW; x += 25) d(52, 0, 25, 20, x, 0);
+    d(78, 0, 25, 20, cx + centreW, 0);
+    d(0, 0, 25, 20, 0, 0);
+    d(130, 0, 25, 20, W - 25, 0);
+    let tx = cx + Math.round((centreW - textW) / 2);
+    for (const ch of title) {
+      const l = letters.get(ch);
+      if (l) d(l[0], 88, l[1], 7, tx, 4);
+      tx += (l?.[1] ?? 5) + 1;
+    }
+    // Sides: tiles, with the bottom pieces just above the bottom bar.
+    for (let y = 20; y < VID_H - 14 - 24; y += 29) {
+      d(127, 42, 11, 29, 0, y);
+      d(139, 42, 8, 29, W - 8, y);
+    }
+    d(158, 42, 11, 24, 0, VID_H - 14 - 24);
+    d(170, 42, 8, 24, W - 8, VID_H - 14 - 24);
+    for (let x = 125; x < W - 125; x += 25) d(127, 72, 25, 14, x, VID_H - 14);
+    d(0, 42, 125, 14, 0, VID_H - 14);
+    d(0, 57, 125, 14, W - 125, VID_H - 14);
+    frame.clearRect(11, 20, W - 19, VID_H - 34);
+  };
+  void imagesReady.then(paint);
+  onState(() => {
+    const url = state?.track?.url ?? '';
+    if (closedFor && closedFor !== url) closedFor = '';
+    const want = !!state?.video && !closedFor;
+    if (want !== vidOpen) {
+      vidOpen = want;
+      relayout();
+    }
+  });
+}
+
 // ───────────── keyboard (Winamp's z x c v b) ─────────────
 
 document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+    e.preventDefault();
+    return setDouble(scale === 1);
+  }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const s = state;
   switch (e.key.toLowerCase()) {
@@ -1045,6 +1390,8 @@ document.addEventListener('keydown', (e) => {
 // ───────────── start ─────────────
 
 relayout();
+// Bitmap-font text drawn before text.bmp loaded is blank: repaint once everything has loaded.
+void imagesReady.then(() => state && listeners.forEach((fn) => fn()));
 sk.on('state', (s) => {
   state = s;
   listeners.forEach((fn) => fn());

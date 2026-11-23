@@ -13,13 +13,21 @@ import runtimeSource from '../../../skin-runtimes/winampClassic.ts?bundle';
 import { decodeImage, type Bitmap } from '../wmp/resources';
 import { decodeText } from '../wmp/wmsParser';
 import { encodePng, type ImportResult } from './wmz';
+import { decodeCursor } from './cursor';
 
 export const WSZ_IMPORTER = 'skinamp-wsz@1';
 
 /** The sprite sheets the runtime uses. main.bmp is the only one a skin must have. */
 const SHEETS = [
   'main', 'titlebar', 'cbuttons', 'posbar', 'volume', 'balance', 'shufrep', 'monoster', 'playpaus',
-  'numbers', 'nums_ex', 'text', 'eqmain', 'pledit',
+  'numbers', 'nums_ex', 'text', 'eqmain', 'pledit', 'gen',
+];
+
+/** The cursors Winamp 2 reads (Skinners Atlas; Webamp's list). */
+const CURSORS = [
+  'close', 'eqclose', 'eqnormal', 'eqslid', 'eqtitle', 'mainmenu', 'mmenu', 'min', 'normal', 'pclose', 'pnormal',
+  'posbar', 'psize', 'ptbar', 'pvscroll', 'pwinbut', 'pwsnorm', 'pwssize', 'songname', 'titlebar', 'volbal',
+  'winbut', 'wsnormal', 'wsposbar',
 ];
 
 // Winamp's defaults, used when a skin has no viscolor.txt / pledit.txt.
@@ -88,8 +96,23 @@ export async function importWsz(fileName: string, wsz: Uint8Array): Promise<Impo
   if (!images.main) throw new Error('main.bmp could not be decoded');
   for (const n of ['titlebar', 'cbuttons', 'posbar', 'volume', 'text']) if (!images[n]) warnings.push(`missing ${n}.bmp`);
 
+  const cursors: WszConfig['cursors'] = {};
+  for (const name of CURSORS) {
+    const key = [`${name}.cur`, `${name}.ani`].find((k) => byBase.has(k));
+    const cur = key ? decodeCursor(byBase.get(key)!) : null;
+    if (!key) continue;
+    if (!cur) {
+      warnings.push(`could not decode ${key}`);
+      continue;
+    }
+    const path = `cur/${name}.png`;
+    files.set(`html/${path}`, await encodePng({ name, width: cur.width, height: cur.height, data: cur.data }));
+    cursors[name] = { url: path, x: cur.hotX, y: cur.hotY };
+  }
+
   const text = (name: string) => (byBase.has(name) ? decodeText(byBase.get(name)!) : undefined);
   const config: WszConfig = {
+    cursors,
     name: fileName.replace(/\.(wsz|zip)$/i, ''),
     images,
     viscolor: parseViscolor(text('viscolor.txt')),

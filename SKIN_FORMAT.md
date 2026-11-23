@@ -122,6 +122,8 @@ skinamp.player.play() / pause() / toggle() / stop() / next() / previous();
 skinamp.player.seek(seconds);
 skinamp.player.setVolume(0.8); skinamp.player.setMuted(true);
 skinamp.player.setShuffle(true); skinamp.player.setRepeat(true);
+skinamp.player.setRepeatOne(true);     // replay the current track (state.repeatOne)
+skinamp.player.setRate(1.5);           // playback speed 0.25…4, pitch kept (state.rate)
 skinamp.player.playIndex(2); skinamp.player.openFiles();
 skinamp.player.setEqGain(band /* 0–9: 31 Hz…16 kHz */, db /* −14…14 */);
 skinamp.player.setEqEnabled(true);
@@ -131,19 +133,26 @@ skinamp.player.setBalance(-0.5 /* −1 left … 1 right */);
 skinamp.playlist.remove([0, 3]);       // indices into state.playlist
 skinamp.playlist.reorder([2, 0, 1]);   // order[k] = current index of the entry moving to k
 skinamp.playlist.clear();
+skinamp.playlist.addFolder();          // folder picker; adds its media files, sub-folders too
+skinamp.playlist.addUrl('https://music.youtube.com/watch?v=…');  // YouTube links only
+skinamp.playlist.load();               // .m3u / .m3u8 / .pls / .xspf, replaces the playlist
+skinamp.playlist.save();               // save dialog, .m3u8 or .pls
 
 skinamp.video.setFullscreen(true); skinamp.video.setFit('cover'); // see "Video" above
 skinamp.video.setAudioTrack(i); skinamp.video.setSubtitleTrack(i);
 
 skinamp.window.setSize(w, h); skinamp.window.close(); skinamp.window.minimize();
+skinamp.window.moveTo(x, y);           // screen coordinates (window.screenX / screenY = where it is now)
+skinamp.window.moveBy(dx, dy);         // e.g. grow up or left while the content stays put
 skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent);
 
 skinamp.spectrum(32, (bands) => { /* 32 values 0…1, bass first, every frame */ });
+skinamp.waveform(76, (samples) => { /* 76 values −1…1, an oscilloscope trace, every frame */ });
 skinamp.formatTime(125); // "2:05"
 ```
 
 The full snapshot looks like this:
-`{playState, position, duration, volume, muted, balance, shuffle, repeat, track, playlist[{url, title, artist, duration}], index, eq{enabled, gains[10], preamp}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
+`{playState, position, duration, volume, muted, balance, shuffle, repeat, repeatOne, rate, track{url, title, artist, album, duration, cover?, bitrate? (kbps), sampleRate? (Hz), channels?}, playlist[{url, title, artist, duration}], index, eq{enabled, gains[10], preamp}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
 
 ### Sandbox
 
