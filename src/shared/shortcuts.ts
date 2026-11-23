@@ -15,6 +15,7 @@ export type ShortcutAction =
   | 'mute'
   | 'seek-forward'
   | 'seek-back'
+  | 'fullscreen'
   | 'open-files'
   | 'open-folder'
   | 'load-playlist'
@@ -52,6 +53,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { action: 'volume-up', accelerator: 'Ctrl+Up', label: 'Volume up', group: 'Playback', scope: 'all' },
   { action: 'volume-down', accelerator: 'Ctrl+Down', label: 'Volume down', group: 'Playback', scope: 'all' },
   { action: 'mute', accelerator: 'Ctrl+M', label: 'Mute / unmute', group: 'Playback', scope: 'all' },
+  { action: 'fullscreen', accelerator: 'F11', label: 'Fullscreen video (Esc leaves it)', group: 'Playback', scope: 'player' },
 
   { action: 'open-files', accelerator: 'Ctrl+O', label: 'Open files', group: 'Playlist and files', scope: 'player' },
   { action: 'open-folder', accelerator: 'Ctrl+Shift+O', label: 'Add folder', group: 'Playlist and files', scope: 'player' },

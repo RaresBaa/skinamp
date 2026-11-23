@@ -12,7 +12,8 @@
 //     and scrolling when long
 //   - the dock-mode and window-shade layouts replace the main one (DockModeButton /
 //     UnDockModeButton; double-clicking the background toggles window shade). Noatun's dock
-//     mode follows other applications' windows; here it is just the compact layout.
+//     mode follows other applications' windows; here it is just the compact layout (on
+//     purpose: that needs a native module per OS and is impossible on Wayland).
 //   - the playlist window (PlaylistButton) opens below the main window
 //   - clicking the analyzer cycles spectrum → oscilloscope → off
 //   - pitch is playback speed, 0.8–1.2 (Noatun's range); clicking the pitch text resets it

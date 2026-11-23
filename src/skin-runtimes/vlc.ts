@@ -1157,6 +1157,32 @@ function render(): void {
       if (ctl instanceof SliderCtl) ctl.cursor.style.display = vis ? '' : 'none';
       if (vis) ctl.update();
     }
+    cutVideoHole(win.active);
+  }
+}
+
+/**
+ * VLC shows video in a window of its own above the skin, so the theme's images under (or over)
+ * the video control never cover the picture; many themes put a backdrop or a "no video" image
+ * there. Our <video> sits under the skin instead: while a picture plays, every other control
+ * gets a hole where the video goes. (Clicks are tested on the window root, so they don't change.)
+ */
+function cutVideoHole(lay: Layout): void {
+  const video = state?.video && !state.fullscreen ? lay.controls.find((c) => c instanceof VideoCtl && c.shown) : undefined;
+  const v = video?.rect;
+  for (const ctl of lay.controls) {
+    let clip = '';
+    if (v && ctl !== video) {
+      const r = ctl.rect;
+      const x1 = Math.max(v.left, r.left) - r.left;
+      const y1 = Math.max(v.top, r.top) - r.top;
+      const x2 = Math.min(v.left + v.width, r.left + r.width) - r.left;
+      const y2 = Math.min(v.top + v.height, r.top + r.height) - r.top;
+      if (x2 > x1 && y2 > y1) {
+        clip = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}px ${y1}px, ${x2}px ${y1}px, ${x2}px ${y2}px, ${x1}px ${y2}px, ${x1}px ${y1}px)`;
+      }
+    }
+    if (ctl.dom.style.clipPath !== clip) ctl.dom.style.clipPath = clip;
   }
 }
 

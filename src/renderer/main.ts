@@ -310,9 +310,11 @@ async function boot(): Promise<void> {
       subtitles: player.subtitleTracks.map((t) => t.label),
       subtitleIndex: player.subtitleTrack,
       hasTrack: !!player.current,
+      hasVideo: player.hasVideo,
     });
   player.on('tracks', syncMenu);
   player.on('track', syncMenu);
+  player.on('video', syncMenu);
   player.on('error', () => {
     const t = player.current;
     const why = t && offReason(t.url);
@@ -342,6 +344,9 @@ async function boot(): Promise<void> {
       case 'seek-forward':
       case 'seek-back':
         return player.current && player.skipBy(action === 'seek-forward' ? 10 : -10);
+      case 'fullscreen':
+        if (player.fullscreen || player.hasVideo) return player.requestFullscreen(!player.fullscreen);
+        return toast('This track has no picture to show');
       case 'ytm-radio':
         return void startRadio();
       case 'ytm-like':

@@ -81,6 +81,8 @@ export interface MediaMenuInfo {
   /** -1 = off */
   subtitleIndex: number;
   hasTrack: boolean;
+  /** The playing track shows a picture (fullscreen is possible). */
+  hasVideo: boolean;
 }
 
 export interface SkinFile {
@@ -247,6 +249,7 @@ export type ContextAction =
   | 'mute'
   | 'seek-forward'
   | 'seek-back'
+  | 'fullscreen'
   | 'ytm-radio'
   | 'ytm-like';
 

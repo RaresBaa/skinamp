@@ -323,7 +323,7 @@ const keys = (action: ShortcutAction): Partial<Electron.MenuItemConstructorOptio
   return accelerator ? { accelerator, registerAccelerator: false } : {};
 };
 
-let mediaMenu: MediaMenuInfo = { audio: [], audioIndex: 0, subtitles: [], subtitleIndex: -1, hasTrack: false };
+let mediaMenu: MediaMenuInfo = { audio: [], audioIndex: 0, subtitles: [], subtitleIndex: -1, hasTrack: false, hasVideo: false };
 
 function registerIpc(): void {
   ipcMain.handle('media:open', async (e) => {
@@ -610,12 +610,17 @@ function registerIpc(): void {
     if (!bw || bw !== win) return;
     if (on === true && !restoreBounds) {
       restoreBounds = bw.getBounds();
-      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      // From a key (F11) the pointer can be anywhere: then the main window's display.
+      const pt = screen.getCursorScreenPoint();
+      const inside = (r: Electron.Rectangle) => pt.x >= r.x && pt.y >= r.y && pt.x < r.x + r.width && pt.y < r.y + r.height;
+      const overPlayer = [bw, ...viewWindows.values()].some((w) => !w.isDestroyed() && w.isVisible() && inside(w.getBounds()));
+      const d = overPlayer ? screen.getDisplayNearestPoint(pt) : screen.getDisplayMatching(restoreBounds);
       hiddenForFullscreen = [...viewWindows]
         .filter(([name, child]) => name.startsWith('skinwin:') && !child.isDestroyed() && child.isVisible())
         .map(([, child]) => child);
       hiddenForFullscreen.forEach((child) => child.hide());
       bw.setBounds(d.bounds);
+      bw.moveTop();
       bw.focus();
     } else if (on !== true && restoreBounds) {
       bw.setBounds(restoreBounds);
@@ -722,6 +727,8 @@ function registerIpc(): void {
           { label: 'Load subtitle file…', click: send('load-subtitles') },
         ],
       },
+      // Skins without a video area (K-Jöfol, many WMP skins) have no other way to the picture.
+      { label: 'Fullscreen video', ...keys('fullscreen'), enabled: m.hasVideo, click: send('fullscreen') },
       { type: 'separator' },
       { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol / .vlt)…', ...keys('load-skin'), click: send('load-skin') },
       {

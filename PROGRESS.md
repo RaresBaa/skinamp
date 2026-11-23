@@ -3,6 +3,44 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (YouTube Music video in other skins, A/V sync)
+
+### Done
+
+- **VLC skins showed no video at all** (local files too): the `<video>` sits under the skin, and
+  themes put a backdrop or a "no video" image under their `Video` control (VLC's own video
+  window covers those). While a picture plays, every other control of that layout now gets a
+  hole cut where the video goes (`cutVideoHole`, `clip-path` with `evenodd`); clicks still hit
+  the window as before.
+- **Fullscreen video for every skin**: F11 (player windows) and right-click → **Fullscreen
+  video** (greyed out without a picture). K-Jöfol and many WMP skins have no video area, so
+  this was the only way to see a music video there. Fullscreen opens on the display under the
+  pointer when it's over a player window, otherwise on the main window's display (F11 from the
+  keyboard), and the window is raised (`moveTop`).
+- A/V sync: no audio delay added (measured below).
+
+### Verified
+
+- `scratchpad ytv-test.mjs` (CDP, a fresh profile that rejects Google's cookie notice), with
+  dQw4w9WgXcQ: WMP `Television.wmz`, VLC `default.vlt` and `windows_media_player_12.vlt`, and
+  Noatun's K-Jöfol skin. The picture reaches the player, shows in the skin's video area, goes
+  fullscreen (1920×1080, in the overlay) and comes back still playing. All pass.
+- Real screen (guictl region screenshots): Television shows the video in its TV; both VLC
+  themes show local video and the YouTube video after the fix (before: black, and the music
+  note); K-Jöfol fullscreen via F11 (sent through CDP's input pipeline, so the app's own key
+  handling ran), then Esc.
+- Sync: the brightness of every frame sampled in the hidden page and in the player, then
+  cross-correlated: the player's picture trails the page's by 45–65 ms (WebRTC
+  capture→display 41–67 ms by `requestVideoFrameCallback`). The page's sound has about 50 ms of
+  output latency (`baseLatency` 10 + `outputLatency` 40), so the picture trails the sound by
+  roughly 0–15 ms, under what people notice.
+- `tsc`, `npm test`.
+
+### Not verified
+
+- F11 and the menu item pressed by hand; Bluetooth audio (much higher output latency: the
+  picture would then lead the sound, which a DelayNode can't fix).
+
 ## 2026-11-23 (Navidrome extras)
 
 ### Done
@@ -11,7 +49,7 @@ Roadmap is the plan; this file is the record.
 - **Ratings**: `userRating` on songs and albums; `setRating`. Song rows show their stars; the item menu has a row of five stars (clicking the current one removes the rating). Right-click → Navidrome → **Rate this song** for the one playing.
 - **Lyrics**: OpenSubsonic `getLyricsBySongId` (synced preferred, `offset` applied), else the classic `getLyrics` by artist and title; a server error there means no lyrics. A Lyrics page (Ctrl+8, or right-click → Navidrome → **Lyrics…**) shows the playing song's and follows the player to the next song. For synced lyrics the page asks for the position (`nd:watch-position`); the player then sends it about 5 times a second (`nd:position`), only while the page is open, and the current line is highlighted and scrolled to the middle.
 - **F1**: with YouTube Music off and Navidrome on, Ctrl+H is listed under Navidrome as "Star / unstar"; with Navidrome off, it reads "Like / unlike".
-- Dropped from the roadmap: full ASS styling and image subtitles (PGS / VobSub).
+- Dropped from the roadmap: full ASS styling and image subtitles (PGS / VobSub); K-Jöfol dock mode following other programs' windows (needs a native module per OS and can't work on Wayland). Dock mode stays the skin's compact layout in a normal window.
 
 ### Verified
 
@@ -67,7 +105,6 @@ Roadmap is the plan; this file is the record.
 
 ### Left as is
 
-- K-Jöfol dock mode following other programs' windows: Electron can't see other applications' windows without a native module.
 - Mixed DPI (Winamp classic windows) and the unverified shortcuts need real hardware / input.
 
 ## 2026-11-23 (Navidrome)
@@ -541,6 +578,4 @@ Roadmap is the plan; this file is the record.
 
 **Todo, later**
 
-- YouTube Music video: check it in WMP / VLC / K-Jöfol video areas and fullscreen, and measure
-  audio/video sync (the picture goes through a WebRTC encoder; the audio could be delayed to
-  match with a DelayNode in the hidden page's graph if it trails).
+- (YouTube Music video in WMP / VLC / K-Jöfol and fullscreen, and A/V sync: done 2026-11-23.)
