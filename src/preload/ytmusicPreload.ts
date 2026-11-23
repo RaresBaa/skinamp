@@ -24,6 +24,10 @@ const api: YtMusicWindowApi = {
     ipcRenderer.on('ytmwin:now-playing', (_e, id: string) => cb(id));
     ipcRenderer.send('ytmwin:now-playing');
   },
+  setLike: (videoId, liked) => ipcRenderer.invoke('ytmwin:like', videoId, liked),
+  onLiked: (cb) => {
+    ipcRenderer.on('ytmwin:liked', (_e, videoId: string, liked: boolean) => cb(videoId, liked));
+  },
   onFocusSearch: (cb) => {
     ipcRenderer.on('ytmwin:focus-search', () => cb());
   },

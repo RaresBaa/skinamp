@@ -16,6 +16,8 @@ let browser: BrowserWindow | null = null;
 let signInWin: BrowserWindow | null = null;
 let player: YtPlayerHost | null = null;
 let nowPlaying = '';
+/** Like status of songs as last seen or set here (the playing song's is looked up when it starts). */
+const likes = new Map<string, boolean>();
 
 const FILTERS: YtSearchFilter[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'];
 const MODES: YtQueueMode[] = ['play', 'next', 'queue'];
@@ -54,6 +56,9 @@ export function openYtMusicWindow(focusSearch = false): void {
 }
 
 function notifyAccount(): void {
+  // Another account (or none): what was liked before no longer says anything.
+  likes.clear();
+  if (nowPlaying) void fetchLike(nowPlaying);
   if (browser && !browser.isDestroyed()) browser.webContents.send('ytmwin:account');
 }
 
@@ -91,6 +96,39 @@ function openSignIn(): void {
   });
   signInWin = win;
   void win.loadURL(`${YTM_ORIGIN}/`);
+}
+
+function rememberLike(videoId: string, liked: boolean): void {
+  if (likes.size > 2000) likes.clear();
+  likes.set(videoId, liked);
+  if (browser && !browser.isDestroyed()) browser.webContents.send('ytmwin:liked', videoId, liked);
+}
+
+/** Looks up the playing song's like status, so the menu and the window can show it. */
+async function fetchLike(videoId: string): Promise<void> {
+  if (!(await hasSignInCookie())) return;
+  try {
+    const liked = await innerTube().likeStatus(videoId);
+    if (liked !== null) rememberLike(videoId, liked);
+  } catch (err) {
+    console.warn('[ytmusic] like status', err);
+  }
+}
+
+/** Likes or unlikes a song (`liked` omitted: toggles it). Resolves to the new status. */
+export async function setYtLike(videoId: string, liked?: boolean): Promise<boolean> {
+  if (!isId(videoId, 20)) throw new Error('bad song');
+  if (!(await hasSignInCookie())) throw new Error('Sign in to YouTube Music to like songs');
+  const yt = innerTube();
+  const next = liked ?? !(likes.get(videoId) ?? (await yt.likeStatus(videoId)) ?? false);
+  await yt.setLike(videoId, next);
+  rememberLike(videoId, next);
+  return next;
+}
+
+/** For the player menu: the YouTube Music song playing and whether it's liked (undefined: unknown). */
+export function ytNowPlayingLike(): { videoId: string; liked?: boolean } {
+  return { videoId: nowPlaying, liked: nowPlaying ? likes.get(nowPlaying) : undefined };
 }
 
 /** Tracks for a window request: songs as given, or a playlist / radio / mix fetched here. */
@@ -137,6 +175,7 @@ export function registerYtMusic(host: YtMusicHost): void {
       if (browser && !browser.isDestroyed()) browser.webContents.send('ytmwin:ad', ad, skippable);
     },
     onNowPlaying: (id) => {
+      if (id && id !== nowPlaying) void fetchLike(id);
       nowPlaying = id;
       if (browser && !browser.isDestroyed()) browser.webContents.send('ytmwin:now-playing', id);
     },
@@ -182,6 +221,10 @@ export function registerYtMusic(host: YtMusicHost): void {
     if (tracks.length) main.webContents.send('ytm:queue', tracks, r.mode, start, continuation);
     return tracks.length;
   });
+  handle('ytmwin:like', async (videoId: unknown, liked: unknown) => {
+    if (!isId(videoId, 20) || typeof liked !== 'boolean') throw new Error('bad song');
+    return setYtLike(videoId, liked);
+  });
   ipcMain.on('ytmwin:skip-ad', (e) => fromBrowser(e) && player?.command({ type: 'skipAd' }));
   ipcMain.on('ytmwin:now-playing', (e) => {
     if (fromBrowser(e)) e.sender.send('ytmwin:now-playing', nowPlaying);
@@ -225,6 +268,10 @@ export function registerYtMusic(host: YtMusicHost): void {
     return { tracks: more.items.map(itemToTrack).filter((t): t is Track => !!t), continuation: more.continuation };
   });
   ipcMain.on('ytm:open-window', (e) => fromMain(e) && openYtMusicWindow());
+  ipcMain.handle('ytm:toggle-like', async (e, videoId: unknown) => {
+    if (!fromMain(e) || !isId(videoId, 20)) throw new Error('bad song');
+    return setYtLike(videoId);
+  });
   // A radio from a YouTube Music song, or from the best song match for a local file's tags.
   ipcMain.handle('ytm:radio', async (e, seed: unknown) => {
     const main = host.mainWindow();

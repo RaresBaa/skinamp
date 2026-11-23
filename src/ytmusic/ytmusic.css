@@ -134,6 +134,8 @@ section h2 .all:hover { color: var(--text); text-decoration: underline; }
 .row:hover .acts, .row:focus-within .acts { visibility: visible; }
 .acts button { width: 28px; height: 28px; border-radius: 50%; color: var(--muted); }
 .acts button:hover { background: var(--panel); color: var(--text); }
+/* A liked song's heart stays visible. */
+.row .acts .like.on { visibility: visible; color: var(--accent); }
 .more { margin: 8px 0 0 8px; }
 
 /* cards */

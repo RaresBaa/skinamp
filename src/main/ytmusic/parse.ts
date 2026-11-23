@@ -96,6 +96,12 @@ function videoKind(watch: J): YtItemKind {
   return t === 'MUSIC_VIDEO_TYPE_UGC' || t === 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE' ? 'video' : 'song';
 }
 
+/** A likeButtonRenderer's status under `o` ("LIKE", "DISLIKE", "INDIFFERENT") → liked or not; undefined if absent. */
+export function likeStatus(o: J): boolean | undefined {
+  const s = findFirst(o, 'likeButtonRenderer')?.likeStatus;
+  return typeof s === 'string' ? s === 'LIKE' : undefined;
+}
+
 const subtitleOf = (parts: string[]) =>
   parts
     .map((p) => p.trim())
@@ -140,6 +146,7 @@ export function parseListItem(r: J): YtItem | null {
     artists: artists.length || kind === 'artist' ? artists : plainArtists(subRuns),
     album,
     duration,
+    liked: videoId ? likeStatus(r.menu) : undefined,
   };
 }
 
@@ -189,6 +196,7 @@ export function parsePanelVideo(r: J): YtItem | null {
     artists: artists.length ? artists : plainArtists(runs),
     album,
     duration: parseDuration(text(r.lengthText)),
+    liked: likeStatus(r.menu),
   };
 }
 

@@ -110,6 +110,7 @@ const api: PlayerApi = {
     },
     openWindow: () => ipcRenderer.send('ytm:open-window'),
     radio: (seed) => ipcRenderer.invoke('ytm:radio', seed),
+    toggleLike: (videoId) => ipcRenderer.invoke('ytm:toggle-like', videoId),
   },
   devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
   captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),

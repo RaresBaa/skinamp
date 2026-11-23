@@ -3,7 +3,7 @@
 // the SAPISIDHASH authorization the web app sends. No password ever passes through here.
 import { createHash } from 'node:crypto';
 import type { YtAccount, YtItem, YtMore, YtPage, YtSearchFilter } from '../../shared/ytmusic';
-import { parseAccount, parseMore, parsePage, parseQueue } from './parse';
+import { likeStatus, parseAccount, parseMore, parsePage, parseQueue } from './parse';
 
 export const YTM_ORIGIN = 'https://music.youtube.com';
 
@@ -175,6 +175,18 @@ export class InnerTube {
       token = more.continuation;
     }
     return items.slice(0, limit);
+  }
+
+  /** Whether the signed-in account likes a song (null when YouTube doesn't say, e.g. signed out). */
+  async likeStatus(videoId: string): Promise<boolean | null> {
+    const j = await this.call('next', { videoId, isAudioOnly: true });
+    // The playing song's own like button; the queue's rows have theirs too.
+    return likeStatus(j.playerOverlays) ?? null;
+  }
+
+  /** Likes a song, or takes it out of the liked songs (signed in only). */
+  async setLike(videoId: string, liked: boolean): Promise<void> {
+    await this.call(liked ? 'like/like' : 'like/removelike', { target: { videoId } });
   }
 
   async account(): Promise<YtAccount> {

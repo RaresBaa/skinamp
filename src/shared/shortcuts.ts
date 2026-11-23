@@ -26,6 +26,7 @@ export type ShortcutAction =
   | 'ytm-search'
   | 'ytm-radio'
   | 'ytm-skip-ad'
+  | 'ytm-like'
   | 'shortcuts-help'
   | 'quit';
 
@@ -63,6 +64,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { action: 'ytm-search', accelerator: 'Ctrl+Shift+Y', label: 'Search YouTube Music', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-radio', accelerator: 'Ctrl+R', label: 'Start a radio from the current song', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-skip-ad', accelerator: 'Ctrl+Shift+A', label: 'Skip the ad', group: 'YouTube Music', scope: 'all' },
+  { action: 'ytm-like', accelerator: 'Ctrl+H', label: 'Like / unlike the playing song', group: 'YouTube Music', scope: 'all' },
 
   { action: 'shortcuts-help', accelerator: 'F1', label: 'Keyboard shortcuts', group: 'App', scope: 'all' },
   { action: 'quit', accelerator: 'Ctrl+Q', label: 'Quit', group: 'App', scope: 'all' },

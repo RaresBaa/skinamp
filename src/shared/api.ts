@@ -145,6 +145,10 @@ export interface YtMusicWindowApi {
   skipAd(): void;
   /** The video the player is on ('' when it isn't playing YouTube Music). */
   onNowPlaying(cb: (videoId: string) => void): void;
+  /** Likes or unlikes a song; resolves to its new status. */
+  setLike(videoId: string, liked: boolean): Promise<boolean>;
+  /** A song was liked or unliked (here, from the player, or looked up when it started playing). */
+  onLiked(cb: (videoId: string, liked: boolean) => void): void;
   /** Ctrl+Shift+Y: put the cursor in the search box. */
   onFocusSearch(cb: () => void): void;
 }
@@ -164,6 +168,8 @@ export interface YtPlayerApi {
   openWindow(): void;
   /** Starts a radio from a YouTube Music song, or from the first song a search finds; resolves to the number of tracks. */
   radio(seed: { videoId?: string; query?: string }): Promise<number>;
+  /** Likes the song, or unlikes it if it's liked; resolves to the new status. Rejects when signed out. */
+  toggleLike(videoId: string): Promise<boolean>;
 }
 
 export type ContextAction =
@@ -184,7 +190,8 @@ export type ContextAction =
   | 'mute'
   | 'seek-forward'
   | 'seek-back'
-  | 'ytm-radio';
+  | 'ytm-radio'
+  | 'ytm-like';
 
 export interface PlayerApi {
   platform: NodeJS.Platform;

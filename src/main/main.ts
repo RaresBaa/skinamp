@@ -12,7 +12,7 @@ import { loadSettings, saveSettings } from './settings';
 import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
 import { savePlaylist, tracksFromPaths } from './tracks';
 import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
-import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd } from './ytmusic';
+import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd, ytNowPlayingLike } from './ytmusic';
 import { installShortcuts, showShortcutsHelp } from './shortcuts';
 import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
 
@@ -553,6 +553,7 @@ function registerIpc(): void {
     const send = (action: ContextAction) => () => owner.webContents.send('menu:action', action);
     const pick = (kind: 'audio' | 'subtitle', index: number) => () => owner.webContents.send('menu:track', kind, index);
     const m = mediaMenu;
+    const like = ytNowPlayingLike();
     Menu.buildFromTemplate([
       { label: 'Open files…', ...keys('open-files'), click: send('open-files') },
       { label: 'Add folder…', ...keys('open-folder'), click: send('open-folder') },
@@ -569,6 +570,14 @@ function registerIpc(): void {
           { label: 'Open YouTube Music…', ...keys('ytm-open'), click: () => openYtMusicWindow() },
           { label: 'Search…', ...keys('ytm-search'), click: () => openYtMusicWindow(true) },
           { label: 'Start a radio from this song', ...keys('ytm-radio'), enabled: m.hasTrack, click: send('ytm-radio') },
+          {
+            label: 'Like this song',
+            type: 'checkbox',
+            checked: like.liked === true,
+            enabled: !!like.videoId,
+            ...keys('ytm-like'),
+            click: send('ytm-like'),
+          },
           { label: 'Skip the ad', ...keys('ytm-skip-ad'), click: () => skipYtAd() },
         ],
       },

@@ -209,6 +209,20 @@ async function startRadio(): Promise<void> {
   }
 }
 
+/** Likes the playing YouTube Music song on the signed-in account, or unlikes it. */
+async function toggleLike(): Promise<void> {
+  const t = player.current;
+  const videoId = t ? ytmVideoId(t.url) : null;
+  if (!t || !videoId) return toast('Only YouTube Music songs can be liked');
+  try {
+    const liked = await window.api.ytm.toggleLike(videoId);
+    toast(liked ? `Liked "${t.title}"` : `Removed "${t.title}" from your liked songs`);
+  } catch (err) {
+    const msg = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    toast(/sign in/i.test(msg) ? msg : `Could not reach YouTube Music: ${msg}`, 5000);
+  }
+}
+
 async function boot(): Promise<void> {
   initWindowShell();
   setInputDebug(!!dev.logInput);
@@ -268,6 +282,8 @@ async function boot(): Promise<void> {
         return player.current && player.skipBy(action === 'seek-forward' ? 10 : -10);
       case 'ytm-radio':
         return void startRadio();
+      case 'ytm-like':
+        return void toggleLike();
     }
     if (action === 'open-files') player.add(await window.api.openFiles());
     if (action === 'open-folder') {

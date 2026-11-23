@@ -302,6 +302,27 @@ const fakeYt = new InnerTube({
 const more = await fakeYt.more('search:q:TOKEN1');
 check('ytm: query-style continuation request', calls[0].url.includes('/youtubei/v1/search?') && calls[0].url.includes('ctoken=TOKEN1') && calls[0].body.context.client.clientName === 'WEB_REMIX' && more.items[0]?.title === 'Veridis Quo');
 check('ytm: signed-in requests carry SAPISIDHASH', /^SAPISIDHASH \d+_[0-9a-f]{40}$/.test(calls[0].headers.Authorization ?? ''));
+const likeMenu = (status: string) => ({ menuRenderer: { topLevelButtons: [{ likeButtonRenderer: { target: { videoId: 'x' }, likeStatus: status } }] } });
+const likedPage = parsePage({ contents: { musicShelfRenderer: { contents: [
+  { musicResponsiveListItemRenderer: { ...songRow('fffffffffff', 'Liked').musicResponsiveListItemRenderer, menu: likeMenu('LIKE') } },
+  { musicResponsiveListItemRenderer: { ...songRow('ggggggggggg', 'Not liked').musicResponsiveListItemRenderer, menu: likeMenu('INDIFFERENT') } },
+  songRow('hhhhhhhhhhh', 'Unknown'),
+] } } });
+const li = likedPage.sections[0]?.items ?? [];
+check('ytm: like status from row menus', li[0]?.liked === true && li[1]?.liked === false && li[2]?.liked === undefined);
+const likeCalls: { url: string; body: any }[] = [];
+const likeYt = new InnerTube({
+  fetch: async (url, init) => {
+    likeCalls.push({ url, body: JSON.parse(init.body) });
+    // The queue's rows carry like buttons too: the playing song's is under playerOverlays.
+    return { status: 200, json: async () => ({ contents: { x: { likeButtonRenderer: { likeStatus: 'INDIFFERENT' } } }, playerOverlays: { playerOverlayRenderer: { actions: [{ likeButtonRenderer: { likeStatus: 'LIKE' } }] } } }) };
+  },
+  cookie: async (n) => (n === 'SAPISID' ? 'sid' : undefined),
+});
+check('ytm: playing song like status', (await likeYt.likeStatus('fffffffffff')) === true && likeCalls[0].url.includes('/youtubei/v1/next?'));
+await likeYt.setLike('fffffffffff', true);
+await likeYt.setLike('fffffffffff', false);
+check('ytm: like / removelike requests', likeCalls[1].url.includes('/youtubei/v1/like/like?') && likeCalls[2].url.includes('/youtubei/v1/like/removelike?') && likeCalls[2].body.target.videoId === 'fffffffffff');
 
 // ---- playlist files ----
 const m3u = parsePlaylist('#EXTM3U\r\n#EXTINF:215,Daft Punk - One More Time\r\nmusic\\one.mp3\r\n\r\n# comment\r\n/abs/two.flac\r\n');

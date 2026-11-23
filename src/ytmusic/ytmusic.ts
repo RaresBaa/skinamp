@@ -118,6 +118,37 @@ function open(it: YtItem, list: YtItem[] | null): void {
   if (it.browseId) navigate({ kind: 'browse', id: it.browseId, params: it.browseParams });
 }
 
+// ───────── liking ─────────
+
+/** Like status changed since the pages were loaded (here, in the player, or looked up). */
+const likes = new Map<string, boolean>();
+const isLiked = (it: YtItem) => !!it.videoId && (likes.get(it.videoId) ?? it.liked ?? false);
+
+async function setLike(it: YtItem, liked: boolean): Promise<void> {
+  if (!it.videoId) return;
+  try {
+    const now = await ytm.setLike(it.videoId, liked);
+    toast(now ? `Liked "${it.title}"` : `Removed "${it.title}" from your liked songs`);
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+function showLike(videoId: string, liked: boolean): void {
+  likes.set(videoId, liked);
+  for (const b of pageEl.querySelectorAll<HTMLButtonElement>('.row .like')) {
+    if (b.closest<HTMLElement>('.row')?.dataset.video === videoId) paintLike(b, liked);
+  }
+}
+
+function paintLike(b: HTMLButtonElement, liked: boolean): void {
+  b.classList.toggle('on', liked);
+  b.textContent = liked ? '♥' : '♡';
+  b.title = liked ? 'Remove from liked songs' : 'Like';
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-pressed', String(liked));
+}
+
 // ───────── context menu ─────────
 
 function showMenu(x: number, y: number, entries: [string, () => void][]): void {
@@ -153,6 +184,10 @@ function itemMenu(it: YtItem, list: YtItem[] | null, x: number, y: number): void
     ['Add to playlist', () => act(it, 'queue', list)],
   ];
   if (it.videoId) entries.push(['Start radio', () => void enqueue({ mode: 'play', radio: it.videoId }, `${it.title} radio`)]);
+  if (it.videoId && account.signedIn) {
+    const liked = isLiked(it);
+    entries.push([liked ? 'Remove from liked songs' : 'Like', () => void setLike(it, !liked)]);
+  }
   for (const a of it.artists) if (a.id) entries.push([`Go to ${a.name}`, () => navigate({ kind: 'browse', id: a.id! })]);
   if (it.album?.id) entries.push([`Go to album`, () => navigate({ kind: 'browse', id: it.album!.id! })]);
   if (!it.videoId && it.browseId) entries.unshift(['Open', () => open(it, list)]);
@@ -184,6 +219,12 @@ function row(it: YtItem, list: YtItem[] | null): HTMLElement {
   const text = el('div');
   text.append(el('div', 't', it.title), el('div', 's', it.subtitle));
   const acts = el('div', 'acts');
+  if (it.videoId && account.signedIn) {
+    const heart = iconButton('', '', () => void setLike(it, !isLiked(it)));
+    heart.classList.add('like');
+    paintLike(heart, isLiked(it));
+    acts.append(heart);
+  }
   if (it.videoId || playlistOf(it)) {
     acts.append(
       iconButton(ICON_PLAY, 'Play', () => act(it, 'play', list)),
@@ -489,6 +530,7 @@ signBtn.onclick = async () => {
 async function refreshAccount(): Promise<void> {
   const was = account.signedIn;
   account = await ytm.account().catch(() => ({ signedIn: false }) as YtAccount);
+  likes.clear();
   $<HTMLElement>('libnav').hidden = !account.signedIn;
   $<HTMLElement>('who').textContent = account.signedIn ? account.name ?? 'Signed in' : 'Not signed in';
   const av = $<HTMLImageElement>('avatar');
@@ -506,6 +548,7 @@ ytm.onAd((ad, skippable) => {
   adbar.hidden = !ad;
   skipAd.hidden = !skippable;
 });
+ytm.onLiked(showLike);
 ytm.onNowPlaying((id) => {
   nowPlaying = id;
   for (const r of pageEl.querySelectorAll<HTMLElement>('.row')) r.classList.toggle('playing', !!id && r.dataset.video === id);

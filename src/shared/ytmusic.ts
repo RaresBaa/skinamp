@@ -30,6 +30,8 @@ export interface YtItem {
   album?: YtRef;
   /** Seconds; 0 when not shown. */
   duration: number;
+  /** Songs: in the signed-in account's liked songs. Undefined when the page doesn't say. */
+  liked?: boolean;
 }
 
 export interface YtSection {

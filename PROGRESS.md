@@ -3,6 +3,34 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (liking YouTube Music songs)
+
+### Done
+
+- **Liking songs** on the signed-in account: InnerTube `like/like` / `like/removelike`
+  (`InnerTube.setLike`), and `likeStatus` from the `next` endpoint's `playerOverlays` like
+  button. Rows carry `liked` from their menu's `likeButtonRenderer` (playlist, album and
+  liked-songs pages say; search results mostly don't).
+- The YouTube Music window: a heart on song rows when signed in (filled and always shown when
+  liked), and Like / Remove from liked songs in the row menu. Changes from anywhere update the
+  hearts on screen (`ytmwin:liked`).
+- The player: Ctrl+H (all windows) and right-click → YouTube Music → **Like this song** (a
+  checkbox, ticked when the playing song is liked) toggle the playing song, with a toast. The
+  main process looks up the playing song's status when it starts and caches it; signing in or
+  out drops the cache. Signed out, it says to sign in.
+
+### Verified
+
+- Unit tests: like status from row menus, the playing song's status (not a queue row's), the
+  like / removelike requests. Typecheck.
+- Signed out, in the app: no hearts on rows; Ctrl+H on a playing YouTube Music song shows "Sign
+  in to YouTube Music to like songs"; the menu item is there, enabled and unticked.
+
+### Not verified
+
+- Liking against a real signed-in account (it would change the account): the hearts' initial
+  state, the request going through, the menu tick.
+
 ## 2026-11-23 (app icon)
 
 ### Done
@@ -284,4 +312,4 @@ Roadmap is the plan; this file is the record.
 
 **Known gaps**
 
-- Liking songs, playlist editing, lyrics; YouTube Music pages inside skins; gapless playback.
+- Playlist editing, lyrics (liking came 2026-11-23); YouTube Music pages inside skins; gapless playback.
