@@ -407,6 +407,9 @@ class ViewRuntime {
       this.view.fire('onkeypress', e);
     });
     this.listen(host.win, 'keyup', (e) => this.view.fire('onkeyup', e));
+    // focusObjectID: the element that has the keyboard first.
+    const firstId = String(this.view.focusObjectID ?? '').toLowerCase();
+    this.elements.find((el) => firstId && el !== this.view && el.id.toLowerCase() === firstId)?.setFocus();
     if (host.target) host.onClosedExternally = () => this.close(true);
     if (this.view.resizable && String(this.view.resizable) !== 'false') this.addResizeGrip();
 

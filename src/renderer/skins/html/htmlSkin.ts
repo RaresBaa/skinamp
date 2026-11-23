@@ -37,6 +37,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   shell.externalProbe = (x, y) => send({ type: 'probe', x, y });
 
   const send = (msg: Record<string, unknown>) => frame.contentWindow?.postMessage({ __skinamp: 1, ...msg }, new URL(url).origin);
+  const storage = skinStorage(manifest);
 
   // Cover art can be megabytes: send it once per track (the SDK keeps it).
   let coverSentFor = '';
@@ -101,8 +102,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     }
   };
   let queued = 0;
+  // Nothing before the skin's 'ready': that sends its storage, then the first full state.
+  let skinReady = false;
   const pushState = () => {
-    if (queued) return;
+    if (queued || !skinReady) return;
     queued = requestAnimationFrame(() => {
       queued = 0;
       send({ type: 'state', state: snapshot() });
@@ -188,6 +191,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         const [x, y] = [args[0] as number, args[1] as number].map((v) => Math.round(Math.max(-100_000, Math.min(100_000, v))));
         return window.api.window.setPosition(x, y);
       }
+      case 'storageSet': return storage.set(args[0] as string, args[1] as string);
+      case 'storageRemove': return storage.remove(args[0] as string);
       case 'moveWindowBy': {
         const [dx, dy] = [args[0] as number, args[1] as number].map((v) => Math.round(Math.max(-100_000, Math.min(100_000, v))));
         if (!dx && !dy) return;
@@ -210,7 +215,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     if (!m || m.__skinamp !== 1) return;
     switch (m.type) {
       case 'ready':
+        skinReady = true;
         coverSentFor = '';
+        // Before the first state, so skins can read their storage from the first 'state' event.
+        send({ type: 'storage', data: storage.all() });
         send({ type: 'state', state: snapshot() });
         clearTimeout(fallbackShow);
         show();
@@ -279,6 +287,51 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       window.removeEventListener('message', onMessage);
       frame.remove();
       window.api.unmountHtmlSkin(url);
+    },
+  };
+}
+
+/** The most one skin may keep in skinamp.storage (keys + values, in UTF-16 code units). */
+const STORAGE_LIMIT = 256 * 1024;
+
+/**
+ * skinamp.storage: strings a skin keeps between runs, in the player's localStorage. The skin's
+ * origin changes every time it is mounted, so its own localStorage would not last. Keyed by the
+ * original file name for imported skins (as WMP preferences), else by the skin's name.
+ */
+function skinStorage(manifest: SkinManifest) {
+  const key = `skinStorage:${manifest.source?.file || manifest.name}`;
+  let data: Record<string, string> = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? '{}') as unknown;
+    if (raw && typeof raw === 'object') {
+      for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') data[k] = v;
+    }
+  } catch {
+    data = {};
+  }
+  const size = (d: Record<string, string>) => Object.entries(d).reduce((n, [k, v]) => n + k.length + v.length, 0);
+  const save = () => {
+    try {
+      if (Object.keys(data).length) localStorage.setItem(key, JSON.stringify(data));
+      else localStorage.removeItem(key);
+    } catch (err) {
+      console.warn('[html skin] storage not saved', err);
+    }
+  };
+  return {
+    all: () => ({ ...data }),
+    set(k: string, v: string) {
+      if (!k || k.length > 256) return console.warn('[html skin] storage key must be 1-256 characters');
+      const next = { ...data, [k]: v };
+      if (size(next) > STORAGE_LIMIT) return console.warn(`[html skin] storage is limited to ${STORAGE_LIMIT} characters per skin`);
+      data = next;
+      save();
+    },
+    remove(k: string) {
+      if (!(k in data)) return;
+      delete data[k];
+      save();
     },
   };
 }

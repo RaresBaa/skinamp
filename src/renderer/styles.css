@@ -513,6 +513,14 @@ body {
 .wmp-view {
   overflow: hidden;
 }
+.wmp-focusable:focus {
+  outline: none;
+}
+/* WMP's dotted focus rectangle, only when focus came from the keyboard. */
+.wmp-focusable:focus-visible {
+  outline: 1px dotted rgba(255, 255, 255, 0.8);
+  outline-offset: -1px;
+}
 .wmp-virtual {
   display: none !important;
 }

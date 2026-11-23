@@ -121,7 +121,14 @@ export class WElement {
 
   horizontalAlignment = 'left';
   verticalAlignment = 'top';
-  tabStop = false;
+  private _tabStop = false;
+  private keysWired = false;
+  get tabStop(): boolean { return this._tabStop; }
+  set tabStop(v: unknown) {
+    this._tabStop = bool(v);
+    // Script may make an element a tab stop after load.
+    if (!this.ctx.initializing) this.wireKeys();
+  }
   passThrough = false;
 
   constructor(readonly ctx: ViewContext, readonly node: WmsNode, readonly parentEl?: WElement) {
@@ -243,6 +250,7 @@ export class WElement {
 
   /** Called once after all attributes are applied. */
   finishInit(): void {
+    this.wireKeys();
     this.applyBox();
     this.render();
   }
@@ -303,11 +311,60 @@ export class WElement {
     return names.some((n) => !!this.handlers[n]);
   }
 
-  fire(name: string, e?: MouseEvent | KeyboardEvent, extra?: Record<string, unknown>): void {
+  /** Runs the skin's handler for `name`; returns the event object it saw (undefined: no handler). */
+  fire(name: string, e?: MouseEvent | KeyboardEvent, extra?: Record<string, unknown>): HandlerEvent | undefined {
     const code = this.handlers[name];
-    if (!code) return;
+    if (!code) return undefined;
+    const event = makeEvent(this, e) as HandlerEvent;
     // Handlers run with the element as scope: `value_onchange="x = value"` reads this.value.
-    this.ctx.script.run(code, { event: makeEvent(this, e), ...extra }, elementScope(this));
+    this.ctx.script.run(code, { event, ...extra }, elementScope(this));
+    return event;
+  }
+
+  /** Whether the element takes keyboard focus: it's a tab stop, or it handles key/focus events. */
+  protected get focusable(): boolean {
+    return this._tabStop || this.hasHandler('onkeydown', 'onkeyup', 'onkeypress', 'onfocus', 'onblur');
+  }
+
+  /**
+   * Keyboard, as WMP: a focused element gets onkeydown / onkeypress / onkeyup first, then the
+   * view does, unless the handler sets `event.cancelBubble = true` or `event.returnValue = false`.
+   * Tab stops are in the Tab order; any focusable element takes focus when clicked. Enter or
+   * Space presses a button focused with the keyboard.
+   */
+  protected wireKeys(): void {
+    if (!this.focusable) return;
+    const d = this.dom;
+    d.tabIndex = this._tabStop ? 0 : -1;
+    if (this.keysWired) return;
+    this.keysWired = true;
+    d.classList.add('wmp-focusable');
+    d.addEventListener('mousedown', (e) => {
+      if (ownerElement(e.target) === this && this._enabled) d.focus({ preventScroll: true });
+    });
+    d.addEventListener('focus', (e) => void (e.target === d && this.fire('onfocus')));
+    d.addEventListener('blur', (e) => void (e.target === d && this.fire('onblur')));
+    d.addEventListener('keydown', (e) => {
+      if (e.target !== d || !this._enabled) return;
+      // WMP's onkeypress also sees non-character keys (arrows), so both fire on keydown.
+      const down = this.fire('onkeydown', e);
+      const press = this.fire('onkeypress', e);
+      if (stopsBubble(down) || stopsBubble(press)) {
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      const btn = this as unknown as { activate?: () => void };
+      if ((e.key === 'Enter' || e.key === ' ') && typeof btn.activate === 'function' && d.matches(':focus-visible')) {
+        e.stopPropagation();
+        e.preventDefault();
+        btn.activate();
+      }
+    });
+    d.addEventListener('keyup', (e) => {
+      if (e.target !== d || !this._enabled) return;
+      if (stopsBubble(this.fire('onkeyup', e))) e.stopPropagation();
+    });
   }
 
   /** Whether a mousedown on this element should drag the window. */
@@ -383,6 +440,9 @@ function flushDirty(): void {
     }
   }
 }
+
+type HandlerEvent = { cancelBubble?: unknown; returnValue?: unknown };
+const stopsBubble = (ev?: HandlerEvent) => !!ev && (ev.cancelBubble === true || ev.returnValue === false);
 
 function makeEvent(el: WElement, e?: MouseEvent | KeyboardEvent) {
   const rect = el.dom.getBoundingClientRect();
@@ -558,6 +618,8 @@ export class ViewElement extends SurfaceElement {
     super(ctx, node);
     this.dom.classList.add('wmp-view');
   }
+  /** The view's key handlers get the window's keys (runtime.ts), whatever has focus. */
+  protected override wireKeys(): void {}
 
   // No size and no background: an invisible "controller" view (e.g. Halo 2's controlView)
   // that only runs script and opens the real views.
@@ -2019,6 +2081,8 @@ export class EditBoxElement extends WElement {
   set fontSize(v: unknown) { this.input.style.fontSize = `${num(v, 8)}pt`; }
   get fontSize(): number { return parseFloat(this.input.style.fontSize) || 8; }
   override setFocus(): void { this.input.focus(); }
+  /** The input handles its own keys and focus (below). */
+  protected override wireKeys(): void {}
   protected override wireMouse(): void {
     super.wireMouse();
     const i = this.input;

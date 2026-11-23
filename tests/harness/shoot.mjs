@@ -85,6 +85,15 @@ for (const step of actions.split(',').filter(Boolean)) {
     await mouse('mousePressed', Number(a), Number(b));
     await mouse('mouseReleased', Number(a), Number(b));
   }
+  // key:Tab, key:Enter, key:a… (a real key press in the focused frame)
+  if (kind === 'key') {
+    const named = { Tab: 9, Enter: 13, Space: 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+    const key = a === 'Space' ? ' ' : a;
+    const code = named[a] ?? key.toUpperCase().charCodeAt(0);
+    const base = { key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: key.length === 1 ? key : a === 'Enter' ? '\r' : undefined });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
   if (kind === 'press') {
     await mouse('mouseMoved', Number(a), Number(b));
     await mouse('mousePressed', Number(a), Number(b));

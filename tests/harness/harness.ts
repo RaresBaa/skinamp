@@ -72,6 +72,7 @@ const api: PlayerApi = {
     setPosition: () => {},
     setClickThrough: (ignore) => document.body.classList.toggle('click-through', ignore),
     setSkipTaskbar: () => {},
+    armDrops: () => {},
     minimize: () => {},
     close: () => {},
     show: () => {},

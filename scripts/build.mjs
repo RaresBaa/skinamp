@@ -13,6 +13,7 @@ const builds = [
   { ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main/main.js', platform: 'node', format: 'cjs', external: ['electron', 'ffmpeg-static'] },
   // Sandboxed preloads must be a single CommonJS file that only requires 'electron'.
   { ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/preload/preload.js', platform: 'node', format: 'cjs', external: ['electron'] },
+  { ...common, entryPoints: ['src/preload/viewPreload.ts'], outfile: 'dist/preload/viewPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/preload/libraryPreload.ts'], outfile: 'dist/preload/libraryPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/preload/ytmusicPreload.ts'], outfile: 'dist/preload/ytmusicPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/preload/ytPlayerPreload.ts'], outfile: 'dist/preload/ytPlayerPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },

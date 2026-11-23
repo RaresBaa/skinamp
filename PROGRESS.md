@@ -3,6 +3,61 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (later)
+
+### Done: the WMP gaps
+
+- **Keyboard on single elements** (`wmp/elements.ts`): an element with `tabStop="true"` or a key /
+  focus handler takes focus (Tab order for tab stops, a click for the rest, the view's
+  `focusObjectID` at load) and gets `onkeydown` / `onkeypress` / `onkeyup` before the view; a
+  handler that sets `event.cancelBubble = true` or `event.returnValue = false` keeps the key from
+  the view. Enter / Space press a button focused from the keyboard (dotted focus rectangle, as
+  WMP). `onfocus` / `onblur` on any element. `tabStop` set from script after load works too.
+- **Drops on extra view windows**: view windows get their own preload (`preload/viewPreload.ts`)
+  that turns dropped files into paths and sends them, through the main process, to the main
+  window's drop handling (media, playlists, subtitles, skins). Filling the window with
+  `document.write` removes every listener, so the renderer asks for them back (`armDrops`).
+- **Stock images**: checked WMP 12's `wmploc.dll` / `.mun`: there are no `RT_IMAGE` resources and
+  no `RT_BITMAP #521` (the only stock image the 175 test skins use, Revert's placeholder art), so
+  WMP 12 draws nothing there either. Left as is: no warning, nothing drawn.
+
+### Verified
+
+- Harness (new `key:<name>` action in `shoot.mjs`): a test skin with two tab-stop buttons:
+  `focusObjectID`, element-then-view order, `cancelBubble`, Tab + Enter, onfocus.
+- Electron, `--remote-debugging-port`: a two-view skin; a file dropped (CDP drag events) on the
+  second window lands in the playlist.
+- All 174 test skins in the harness: same 42 skins with script errors as before (their own
+  undefined ids / functions), nothing new. `npm test`, corpus scan: pass.
+
+- **SDK storage** (`skinamp.storage.get/set/remove/keys`): strings a native skin keeps between
+  runs, saved by the host in its localStorage per skin (by original file name for imported
+  skins), at most 256 KB. A skin's own localStorage doesn't last, its `skin://<id>` origin is
+  new each mount. The host now sends nothing before the skin's `ready`, then its storage, then
+  the first state, so a skin can read its storage in the first `state` event.
+- **Winamp classic**: EQ presets (`winampEq.ts`): Winamp's 17 built-in presets (its own values,
+  as Webamp ships them), the user's own (Save / Delete, in `skinamp.storage`), `.eqf` / `.q1`
+  files (all their presets are added, the first applied), Flat. The playlist's window shade
+  (Webamp's layout: track, length, restore, close, width-only resize; double-click title / bar).
+  The window state is remembered: EQ / playlist open, both shades, double size, playlist size,
+  visualizer mode.
+
+### Verified (Winamp classic, SDK storage)
+
+- `npm test`: EQ value mapping (1 / 33 / 64 = −12 / 0 / +12 dB), the built-in list, `.eqf` write
+  and read back, other files rejected.
+- Harness, `base-2.91.wsz`: presets panel, applying Rock (10 `setEqGain` commands), saving it as
+  "My Rock" (new `type:` / `key:` actions in `skinpage.mjs`), the playlist shade by button and
+  double-click both ways, a saved layout restored (EQ closed, playlist shaded at 350 px, scope).
+- Electron: `skinamp.storage` values survive a restart (with a normal close; a killed app may not
+  have written them yet, as with any localStorage).
+
+### Known gaps
+
+- VLC: a real tree (our playlist is flat), playback-speed sliders.
+- K-Jöfol: dock mode doesn't follow other applications' windows (Noatun's does).
+- Winamp classic: EQ "Auto" (per-file presets), the Options menu.
+
 ## 2026-11-23
 
 ### Done: the importers' smaller gaps

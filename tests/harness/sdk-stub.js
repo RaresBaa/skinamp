@@ -37,6 +37,8 @@
     subtitleTracks: [],
     subtitleTrack: -1,
   };
+  // ?storage=<json>: what skinamp.storage starts with.
+  if (q.has('storage')) sessionStorage.setItem('stub-storage', q.get('storage'));
   const listeners = new Map();
   const emit = () => {
     const snap = structuredClone(state);
@@ -106,6 +108,13 @@
       minimize: () => cmd('minimize'),
       menu: () => commands.push(['menu']),
       startDrag: () => commands.push(['startDrag']),
+    },
+    // Kept in the page's sessionStorage, so a reload (?keep) sees what the skin saved.
+    storage: {
+      get: (k) => { try { return JSON.parse(sessionStorage.getItem('stub-storage') ?? '{}')[k] ?? null; } catch { return null; } },
+      set: (k, v) => { const d = JSON.parse(sessionStorage.getItem('stub-storage') ?? '{}'); d[k] = String(v); sessionStorage.setItem('stub-storage', JSON.stringify(d)); commands.push(['storageSet', k, String(v)]); },
+      remove: (k) => { const d = JSON.parse(sessionStorage.getItem('stub-storage') ?? '{}'); delete d[k]; sessionStorage.setItem('stub-storage', JSON.stringify(d)); commands.push(['storageRemove', k]); },
+      keys: () => Object.keys(JSON.parse(sessionStorage.getItem('stub-storage') ?? '{}')),
     },
     // Synthetic frames, so visualizers show something in screenshots.
     spectrum: (n, cb) => { const t = setInterval(() => cb(Array.from({ length: n }, (_, i) => 0.9 - (0.7 * i) / n)), 50); return () => clearInterval(t); },

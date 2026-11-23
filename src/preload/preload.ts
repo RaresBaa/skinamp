@@ -13,10 +13,15 @@ window.addEventListener('dragover', (e) => {
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
 });
-window.addEventListener('drop', async (e) => {
+window.addEventListener('drop', (e) => {
   e.preventDefault();
   const files = Array.from(e.dataTransfer?.files ?? []);
-  const paths = files.map((f) => webUtils.getPathForFile(f)).filter(Boolean);
+  void handleDrop(files.map((f) => webUtils.getPathForFile(f)).filter(Boolean));
+});
+// Drops on extra view windows, forwarded by the main process (see viewPreload.ts).
+ipcRenderer.on('drop:paths', (_e, paths: string[]) => void handleDrop(paths));
+
+async function handleDrop(paths: string[]): Promise<void> {
   const isSkin = (p: string) => /\.(wmz|wsz|kjofol|vlt|skinamp)$/i.test(p);
   const skinPath = paths.find(isSkin);
   if (skinPath) {
@@ -33,7 +38,7 @@ window.addEventListener('drop', async (e) => {
     const tracks = (await ipcRenderer.invoke('media:dropped', media)) as Track[];
     if (tracks.length) trackListeners.forEach((cb) => cb(tracks));
   }
-});
+}
 
 const api: PlayerApi = {
   platform: process.platform,
@@ -83,6 +88,7 @@ const api: PlayerApi = {
     setPosition: (x, y, target) => ipcRenderer.send('win:set-position', x, y, target),
     setClickThrough: (ignore, target) => ipcRenderer.send('win:click-through', ignore, target),
     setSkipTaskbar: (skip, target) => ipcRenderer.send('win:skip-taskbar', skip, target),
+    armDrops: (target) => ipcRenderer.send('view:arm', target),
     minimize: (target) => ipcRenderer.send('win:minimize', target),
     close: (target) => ipcRenderer.send('win:close', target),
     show: (target) => ipcRenderer.send('win:show', target),

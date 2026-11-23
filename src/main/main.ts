@@ -145,6 +145,14 @@ function createWindow(): void {
         alwaysOnTop: win?.isAlwaysOnTop() ?? false,
         backgroundColor: '#00000000',
         title: 'Skinamp',
+        // Children don't inherit the main preload; theirs only forwards file drops.
+        webPreferences: {
+          preload: join(__dirname, '../preload/viewPreload.js'),
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          backgroundThrottling: false,
+        },
       },
     };
   });
@@ -326,6 +334,14 @@ function registerIpc(): void {
     if (sender(e) === win && info && typeof info === 'object') mediaMenu = info as MediaMenuInfo;
   });
 
+  // Files dropped on an extra view window: the main window handles them like its own drops.
+  ipcMain.on('view:dropped', (e, paths: unknown) => {
+    const from = BrowserWindow.fromWebContents(e.sender);
+    if (!win || !from || ![...viewWindows.values()].includes(from) || !Array.isArray(paths)) return;
+    const list = paths.filter((p): p is string => typeof p === 'string').slice(0, 10000);
+    if (list.length) win.webContents.send('drop:paths', list);
+  });
+
   ipcMain.handle('media:dropped', async (_e, paths: unknown) => {
     if (!Array.isArray(paths)) return [];
     return tracksFromPaths(paths.filter((p): p is string => typeof p === 'string'));
@@ -467,6 +483,10 @@ function registerIpc(): void {
 
   ipcMain.on('win:skip-taskbar', (e, skip: unknown, target: unknown) => {
     targetWindow(e, target)?.setSkipTaskbar(skip === true);
+  });
+  ipcMain.on('view:arm', (e, target: unknown) => {
+    const child = targetWindow(e, target);
+    if (child && child !== win) child.webContents.send('view:arm');
   });
 
   ipcMain.on('win:minimize', (e, target: unknown) => targetWindow(e, target)?.minimize());

@@ -11,6 +11,8 @@ const spectrumListeners = new Set<{ bands: number; cb: SpectrumListener }>();
 const waveListeners = new Set<{ samples: number; cb: SpectrumListener }>();
 let state: PlayerSnapshot | null = null;
 let solid = true;
+/** skinamp.storage: the player sends it before the first state; set/remove update it here at once. */
+let stored: Record<string, string> = Object.create(null);
 
 const post = (msg: Record<string, unknown>) => parent.postMessage({ __skinamp: 1, ...msg }, '*');
 const cmd = (name: string, ...args: unknown[]) => post({ type: 'cmd', name, args });
@@ -52,6 +54,12 @@ window.addEventListener('message', (e) => {
     const tracksKey = (s: PlayerSnapshot) =>
       JSON.stringify([s.audioTracks, s.audioTrack, s.subtitleTracks, s.subtitleTrack]);
     if (!prev || tracksKey(prev) !== tracksKey(state)) emit('tracks', state);
+  } else if (m.type === 'storage') {
+    const data = (m as { data?: unknown }).data;
+    stored = Object.create(null);
+    if (data && typeof data === 'object') {
+      for (const [k, v] of Object.entries(data)) if (typeof v === 'string') stored[k] = v;
+    }
   } else if (m.type === 'probe') {
     // The window is click-through and polling the pointer: is it over something painted?
     const p = m as unknown as { x: number; y: number };
@@ -276,6 +284,25 @@ const api = {
     menu: () => post({ type: 'menu' }),
     /** Start moving the window from a mousedown event (same as data-drag). */
     startDrag,
+  },
+  /**
+   * Strings the skin keeps between runs (settings, presets, window layout), saved by the player
+   * for this skin. Readable from the first 'state' event on; at most 256 KB per skin.
+   */
+  storage: {
+    get: (key: string): string | null => (key in stored ? stored[key] : null),
+    set(key: string, value: string): void {
+      key = String(key);
+      value = String(value);
+      stored[key] = value;
+      cmd('storageSet', key, value);
+    },
+    remove(key: string): void {
+      key = String(key);
+      delete stored[key];
+      cmd('storageRemove', key);
+    },
+    keys: (): string[] => Object.keys(stored),
   },
   /** Frequency bands 0…1 (log-spaced, bass first) every animation frame. Returns unsubscribe. */
   spectrum(bands: number, cb: SpectrumListener): () => void {

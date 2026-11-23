@@ -30,7 +30,7 @@ npm start                # build + launch
 - Drop audio/video files on the window, or right-click → **Open files…**
 - **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
 - **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / `.vlt` / K-Jöfol files at once.
-- **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar. Click the time to switch to remaining time, click the visualizer to turn it off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work. The playlist supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons: remove selected, crop, remove all or duplicates, select all / none / invert, sort, reverse, randomize and new list. EQ Auto, Add URL, file info, options and saving or loading lists do nothing yet.
+- **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar, on the main window and on the playlist. Ctrl+D = double size. Click the time to switch to remaining time, click the visualizer for spectrum / oscilloscope / off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work; PRESETS has Winamp's built-in presets, your own (Save / Delete) and loads `.eqf` files. The playlist resizes from its corner, supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons (add URL / folder / files, remove, crop, select, sort, reverse, randomize, file info, new / save / load list). Which windows are open, shaded or doubled, the playlist size and the visualizer are remembered. EQ Auto and Options do nothing yet.
 - **VLC skins:** the theme's playlist and equalizer windows open docked to the main window, where the theme places them (or below it). Drag the theme's resize edges to resize; layouts switch as the theme defines (for example a minimal mode). Not supported yet: maximize, playback speed, always-on-top from the skin (use the player menu), saving and loading playlists, repeat-one, bitmap fonts (drawn with the default font).
 - **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp / K-Jöfol / VLC), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
@@ -143,7 +143,8 @@ to the devtools log.
 - Player sub-objects used unqualified in handlers (`network.bufferingProgress` inside `<NETWORK>`), `event.screenWidth` / `screenHeight`, `playlistCollection.newPlaylist`, `PLAYLIST.playlist`
 - `jscript:` attribute expressions, `scriptFile` sources, `function player::Event()` handlers
 - `moveTo`, `alphaBlendTo`, `onendmove` / `onendalphablend`, view `timerInterval` / `ontimer`, and `onload`, which drives startup animations
-- View `onkeydown` / `onkeypress` with `event.keyCode`
+- Keyboard: view `onkeydown` / `onkeypress` / `onkeyup` with `event.keyCode`; on single elements too (`tabStop`, Tab order, `focusObjectID`, `onfocus` / `onblur`, `event.cancelBubble` / `returnValue = false` keep a key from the view)
+- Files dropped on any view window, extra ones included
 - `savePreference` / `loadPreference`, `playSound`, and `mediacenter.*` properties
 - `EFFECTS` / `WMPEFFECTS` / `VISUALIZATION` / `BARS` (our own visualizers, since WMP's are native DLLs)
 - `EQUALIZERSETTINGS`: a real 10-band equalizer with presets, `gainLevel1…10` and `presetTitle()`
@@ -156,9 +157,7 @@ to the devtools log.
 
 **Not yet:**
 
-- WMP's stock images (`res://wmploc/RT_IMAGE/#n`) and its other built-in script (`res://-/RT_TEXT/#169`). Windows 10's WMP no longer ships these either.
-- Keyboard events on individual elements (only the view receives them)
-- Drag-and-drop onto extra view windows (drop on the main window instead)
+- WMP's stock images (`res://wmploc.dll/RT_BITMAP/#n`, `RT_IMAGE`) and its other built-in script (`res://-/RT_TEXT/#169`). Windows 10's WMP 12 no longer ships these either, so skins draw nothing there, as in WMP 12. (One of the 175 test skins uses one: Revert's empty album-art placeholder.)
 
 When a skin uses something unsupported, the app shows a toast and logs the details in devtools.
 

@@ -49,9 +49,11 @@ export class ViewHost {
     );
     d.close();
     d.title = title;
-    // Same rules as the main page: drops are not handled here, so never let them navigate.
+    // Drops never navigate; the window's preload turns them into the main window's drops,
+    // once its listeners (removed by the write above) are back.
     w.addEventListener('dragover', (e) => e.preventDefault());
     w.addEventListener('drop', (e) => e.preventDefault());
+    window.api.window.armDrops(name);
     // Element layout depends on the stylesheet: wait for it (briefly) before rendering.
     const link = d.querySelector('link');
     if (link && !link.sheet) {

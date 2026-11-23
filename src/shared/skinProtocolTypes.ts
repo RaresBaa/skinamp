@@ -62,6 +62,7 @@ export const SKIN_COMMANDS = {
   removeTracks: ['numbers'], reorderPlaylist: ['numbers'], clearPlaylist: [],
   addFolder: [], addUrl: ['string'], loadPlaylist: [], savePlaylist: [],
   setRepeatOne: ['boolean'], setRate: ['number'], moveWindow: ['number', 'number'], moveWindowBy: ['number', 'number'],
+  storageSet: ['string', 'string'], storageRemove: ['string'],
 } as const satisfies Record<string, readonly SkinArgType[]>;
 
 /** 'numbers' = an array of finite numbers (at most 100 000). */

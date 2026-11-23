@@ -149,6 +149,12 @@ skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent);
 skinamp.spectrum(32, (bands) => { /* 32 values 0…1, bass first, every frame */ });
 skinamp.waveform(76, (samples) => { /* 76 values −1…1, an oscilloscope trace, every frame */ });
 skinamp.formatTime(125); // "2:05"
+
+// Strings kept between runs for this skin (settings, presets, layout), at most 256 KB.
+// The skin's own localStorage doesn't last: its origin changes every time it loads.
+skinamp.on('state', () => { const layout = skinamp.storage.get('layout'); /* string or null */ });
+skinamp.storage.set('layout', JSON.stringify({ eq: true })); skinamp.storage.remove('layout');
+skinamp.storage.keys();
 ```
 
 The full snapshot looks like this:

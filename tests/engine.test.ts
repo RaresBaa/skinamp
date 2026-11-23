@@ -17,6 +17,7 @@ import { InnerTube, sapisidHash } from '../src/main/ytmusic/innertube';
 import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
 import { decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId } from '../src/shared/playlistFile';
 import { decodeCursor } from '../src/renderer/skins/import/cursor';
+import { BUILTIN_PRESETS, dbToEqValue, eqValueToDb, parseEqf, writeEqf } from '../src/skin-runtimes/winampEq';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -356,6 +357,29 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
   const consts = new Map<string, string>();
   readIniConstants('pledit', '[Text]\r\nNormal=#00FF00\r\nNormalBG=#000000\r\n', consts);
   check('vlc IniFile: <id>.<section>.<key>, lower-cased', consts.get('pledit.text.normal') === '#00FF00' && consts.get('pledit.text.normalbg') === '#000000');
+}
+
+// ---- Winamp EQ presets ----
+{
+  check('winamp eq: 1/33/64 = -12/0/+12 dB', eqValueToDb(1) === -12 && eqValueToDb(33) === 0 && eqValueToDb(64) === 12);
+  check('winamp eq: dB back to values', [1, 20, 33, 50, 64].every((v) => dbToEqValue(eqValueToDb(v)) === v));
+  const classical = BUILTIN_PRESETS.find((p) => p.name === 'Classical');
+  check('winamp eq: 17 built-in presets, Classical cuts the top', BUILTIN_PRESETS.length === 17 && classical?.preamp === 0 && classical.gains[0] === 0 && classical.gains[9] < -6);
+  const presets = [
+    { name: 'Mine', gains: [12, 6, 0, -6, -12, 3, 0, 0, 0, 1.5], preamp: -3 },
+    { name: 'Second', gains: new Array<number>(10).fill(0), preamp: 0 },
+  ];
+  const bytes = writeEqf(presets);
+  const back = parseEqf(bytes);
+  check('winamp eqf: header and size', new TextDecoder().decode(bytes.subarray(0, 31)) === 'Winamp EQ library file v1.1\x1a!--' && bytes.length === 31 + 2 * 268);
+  check('winamp eqf: round trip (to the nearest step)', back.length === 2 && back[0].name === 'Mine' && back[0].gains.every((g, i) => Math.abs(g - presets[0].gains[i]) < 0.4) && Math.abs(back[0].preamp + 3) < 0.4 && back[1].gains.every((g) => g === 0));
+  let threw = false;
+  try {
+    parseEqf(new Uint8Array(40));
+  } catch {
+    threw = true;
+  }
+  check('winamp eqf: rejects other files', threw);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

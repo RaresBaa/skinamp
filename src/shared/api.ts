@@ -247,6 +247,8 @@ export interface PlayerApi {
     /** true = clicks pass through to whatever is behind the window. */
     setClickThrough(ignore: boolean, target?: string): void;
     setSkipTaskbar(skip: boolean, target?: string): void;
+    /** After filling a view window's document: lets its file drops work again (viewPreload.ts). */
+    armDrops(target: string): void;
     minimize(target?: string): void;
     close(target?: string): void;
     show(target?: string): void;

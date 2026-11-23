@@ -11,6 +11,7 @@
 // documented by Webamp, MIT).
 import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
+import { BUILTIN_PRESETS, parseEqf, type EqPreset } from './winampEq';
 
 export type RGB = [number, number, number];
 
@@ -249,6 +250,8 @@ let shaded = false;
 let eqOpen = has('eqmain');
 let plOpen = has('pledit');
 let vidOpen = false;
+/** The playlist's own window shade: a 14-pixel bar with the current track. */
+let plShaded = false;
 /** Playlist size: 275 + 25·n wide, 116 + 29·n tall (dragged from its bottom-right corner). */
 let plW = W;
 let plH = PL_H;
@@ -280,8 +283,8 @@ function relayout(): void {
   plWin.style.display = plOpen ? '' : 'none';
   plWin.style.top = `${y}px`;
   plWin.style.width = `${plW}px`;
-  plWin.style.height = `${plH}px`;
-  if (plOpen) y += plH;
+  plWin.style.height = `${plShaded ? SHADE_H : plH}px`;
+  if (plOpen) y += plShaded ? SHADE_H : plH;
   vidWin.style.display = vidOpen ? '' : 'none';
   vidWin.style.top = `${y}px`;
   if (vidOpen) y += VID_H;
@@ -294,6 +297,45 @@ function relayout(): void {
   setPlButton(plOpen);
   setDoubleButton(scale > 1);
   layoutHooks.forEach((fn) => fn());
+  saveLayout();
+}
+
+// Which windows are open, shaded, their sizes, double size and the visualizer are kept
+// between runs (skinamp.storage), as Winamp does. Restored with the first player state, which
+// is when the storage has arrived; nothing is saved before that.
+const LAYOUT_KEY = 'layout';
+let layoutLoaded = false;
+let layoutSaved = '';
+function saveLayout(): void {
+  if (!layoutLoaded || typeof sk.storage?.set !== 'function') return;
+  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode });
+  if (s === layoutSaved) return;
+  layoutSaved = s;
+  sk.storage.set(LAYOUT_KEY, s);
+}
+function restoreLayout(): void {
+  layoutLoaded = true;
+  let s: Record<string, unknown> | null = null;
+  try {
+    s = JSON.parse(sk.storage?.get?.(LAYOUT_KEY) ?? 'null') as Record<string, unknown> | null;
+  } catch {
+    s = null;
+  }
+  if (s && typeof s === 'object') {
+    layoutSaved = JSON.stringify(s);
+    const flag = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
+    eqOpen = has('eqmain') && flag(s.eq, eqOpen);
+    plOpen = has('pledit') && flag(s.pl, plOpen);
+    shaded = flag(s.shade, shaded);
+    plShaded = flag(s.plShade, plShaded);
+    scale = flag(s.double, false) ? 2 : 1;
+    const steps = (v: unknown, base: number, step: number, max: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? base + step * Math.max(0, Math.min(max, Math.round((v - base) / step))) : base;
+    plW = steps(s.plW, W, 25, 60);
+    plH = steps(s.plH, 116, 29, 44);
+    if (s.vis === 'spectrum' || s.vis === 'scope' || s.vis === 'off') visMode = s.vis;
+  }
+  relayout();
 }
 
 function setDouble(on: boolean): void {
@@ -527,6 +569,7 @@ function syncVis(): void {
 function cycleVis(): void {
   visMode = visMode === 'spectrum' ? 'scope' : visMode === 'scope' ? 'off' : 'spectrum';
   syncVis();
+  saveLayout();
   flash(visMode === 'spectrum' ? 'Spectrum analyzer' : visMode === 'scope' ? 'Oscilloscope' : 'Visualization off');
 }
 visEl.addEventListener('mousedown', (e) => {
@@ -716,11 +759,7 @@ if (has('eqmain')) {
   toggle(eqWin, 'eqmain', 40, 18, 32, 12,
     { off: [36, 119], offDown: [154, 119], on: [95, 119], onDown: [213, 119] },
     () => undefined, 'Auto (not supported)');
-  button(eqWin, 'eqmain', 217, 18, 44, 12, [224, 164], [224, 176], () => {
-    for (let i = 0; i < 10; i++) sk.player.setEqGain(i, 0);
-    sk.player.setEqPreamp(0);
-    flash('EQ reset to flat');
-  }, 'Presets: reset to flat');
+  button(eqWin, 'eqmain', 217, 18, 44, 12, [224, 164], [224, 176], () => togglePresets(), 'Presets');
 
   // Response graph.
   const graph = canvas(eqWin, 86, 17, 113, 19);
@@ -807,6 +846,154 @@ if (has('eqmain')) {
     paintGraph(eq.gains, eq.preamp);
   });
   document.addEventListener('mouseup', () => (eqDragging = -1));
+
+  // ── Presets: Winamp's built-in ones, the user's own (kept in skinamp.storage), .eqf files. ──
+  // Winamp shows a system menu here; this is a panel over the equalizer in the playlist's colours.
+  const PRESETS_KEY = 'eqPresets';
+  const canStore = typeof sk.storage?.set === 'function';
+  const userPresets = (): EqPreset[] => {
+    if (!canStore) return [];
+    try {
+      const v = JSON.parse(sk.storage.get(PRESETS_KEY) ?? '[]') as unknown;
+      if (!Array.isArray(v)) return [];
+      return v.filter((p): p is EqPreset =>
+        !!p && typeof p.name === 'string' && Array.isArray(p.gains) && p.gains.length === 10 &&
+        p.gains.every((g: unknown) => typeof g === 'number') && typeof p.preamp === 'number');
+    } catch {
+      return [];
+    }
+  };
+  const storePresets = (list: EqPreset[]) => sk.storage.set(PRESETS_KEY, JSON.stringify(list));
+  /** Adds presets to the user's own, replacing any with the same name. */
+  const addPresets = (add: EqPreset[]) => {
+    const names = new Set(add.map((p) => p.name.toLowerCase()));
+    storePresets([...userPresets().filter((p) => !names.has(p.name.toLowerCase())), ...add]);
+  };
+  const applyPreset = (p: EqPreset) => {
+    p.gains.forEach((g, i) => sk.player.setEqGain(i, Math.max(EQ_MIN, Math.min(EQ_MAX, g))));
+    sk.player.setEqPreamp(Math.max(EQ_MIN, Math.min(EQ_MAX, p.preamp)));
+    flash(`EQ: ${p.name}`);
+  };
+
+  const pfont = `9px "${cfg.pledit.font.replace(/"/g, '')}", Arial, sans-serif`;
+  let panel: HTMLDivElement | null = null;
+  const closePresets = () => {
+    panel?.remove();
+    panel = null;
+  };
+  const togglePresets = () => (panel ? closePresets() : showPresets('load'));
+  const link = (parent: HTMLElement, text: string, run: () => void, title = '') => {
+    const a = document.createElement('span');
+    a.textContent = text;
+    a.title = title;
+    Object.assign(a.style, { cursor: 'pointer', marginRight: '8px', textDecoration: 'underline' });
+    a.addEventListener('click', run);
+    parent.appendChild(a);
+  };
+  const eqfInput = document.createElement('input');
+  eqfInput.type = 'file';
+  eqfInput.accept = '.eqf,.q1';
+  eqfInput.style.display = 'none';
+  document.body.appendChild(eqfInput);
+  eqfInput.addEventListener('change', async () => {
+    const f = eqfInput.files?.[0];
+    eqfInput.value = '';
+    if (!f) return;
+    let list: EqPreset[];
+    try {
+      list = parseEqf(new Uint8Array(await f.arrayBuffer()));
+    } catch {
+      return flash('Not a Winamp EQ preset file (.eqf)');
+    }
+    if (!list.length) return flash('No presets in that file');
+    if (canStore) addPresets(list);
+    applyPreset(list[0]);
+    if (list.length > 1) flash(`${list.length} presets loaded from ${f.name}`);
+    if (panel) showPresets('load');
+  });
+
+  function showPresets(mode: 'load' | 'delete' | 'save'): void {
+    closePresets();
+    const p = el(eqWin, 4, 15, W - 8, EQ_H - 19, 'menu');
+    panel = p;
+    p.dataset.noDrag = '';
+    Object.assign(p.style, {
+      background: cfg.pledit.normalBg, color: cfg.pledit.normal, border: `1px solid ${cfg.pledit.normal}`,
+      boxSizing: 'border-box', font: pfont, lineHeight: '12px', padding: '2px 4px',
+    });
+    p.addEventListener('mousedown', (e) => e.stopPropagation());
+    const head = document.createElement('div');
+    Object.assign(head.style, { position: 'relative', height: '14px', whiteSpace: 'nowrap', overflow: 'hidden', color: cfg.pledit.current });
+    p.appendChild(head);
+    const body = document.createElement('div');
+    Object.assign(body.style, {
+      position: 'absolute', left: '4px', right: '4px', top: '18px', bottom: '2px', overflowY: 'auto',
+      display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridAutoRows: '12px', columnGap: '6px',
+    });
+    p.appendChild(body);
+    const entry = (preset: EqPreset, run: () => void, user: boolean) => {
+      const r = document.createElement('div');
+      r.textContent = preset.name;
+      r.title = user ? `${preset.name} (yours)` : preset.name;
+      Object.assign(r.style, { position: 'relative', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: 'pointer', fontStyle: user ? 'italic' : '' });
+      r.addEventListener('mouseenter', () => Object.assign(r.style, { background: cfg.pledit.selectedBg, color: cfg.pledit.current }));
+      r.addEventListener('mouseleave', () => Object.assign(r.style, { background: '', color: '' }));
+      r.addEventListener('click', run);
+      body.appendChild(r);
+    };
+    const users = userPresets();
+    if (mode === 'save') {
+      head.textContent = 'Save the current settings as (Enter saves, Esc cancels):';
+      body.style.display = 'block';
+      const input = document.createElement('input');
+      input.maxLength = 64;
+      Object.assign(input.style, {
+        width: '100%', height: '14px', boxSizing: 'border-box', background: cfg.pledit.normalBg, color: cfg.pledit.current,
+        border: `1px solid ${cfg.pledit.normal}`, font: pfont, outline: 'none', padding: '0 2px',
+      });
+      body.appendChild(input);
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') showPresets('load');
+        if (e.key !== 'Enter') return;
+        const name = input.value.trim();
+        const eq = state?.eq;
+        if (!name || !eq) return;
+        addPresets([{ name, gains: [...eq.gains], preamp: eq.preamp }]);
+        flash(`EQ preset saved: ${name}`);
+        showPresets('load');
+      });
+      setTimeout(() => input.focus(), 0);
+      return;
+    }
+    if (mode === 'delete') {
+      head.textContent = users.length ? 'Click one of your presets to delete it. ' : 'You have no presets of your own. ';
+      link(head, 'Back', () => showPresets('load'));
+      for (const u of users) {
+        entry(u, () => {
+          storePresets(userPresets().filter((x) => x.name !== u.name));
+          flash(`EQ preset deleted: ${u.name}`);
+          showPresets('delete');
+        }, true);
+      }
+      return;
+    }
+    link(head, 'Load .eqf…', () => eqfInput.click(), 'Load presets from a Winamp .eqf / .q1 file');
+    if (canStore) {
+      link(head, 'Save…', () => showPresets('save'), 'Save the current settings as a preset');
+      link(head, 'Delete…', () => showPresets('delete'), 'Delete one of your presets');
+    }
+    link(head, 'Flat', () => applyPreset({ name: 'Flat', gains: new Array<number>(10).fill(0), preamp: 0 }), 'All bands and the preamp at 0 dB');
+    link(head, 'Close', closePresets);
+    for (const u of users) entry(u, () => applyPreset(u), true);
+    for (const b of BUILTIN_PRESETS) entry(b, () => applyPreset(b), false);
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (panel && !panel.contains(e.target as Node)) closePresets();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closePresets();
+  });
 }
 
 // ═════════════ playlist ═════════════
@@ -997,17 +1184,18 @@ if (has('pledit')) {
   resizer.dataset.noDrag = '';
   resizer.title = 'Resize';
   cursor(resizer, 'psize');
-  resizer.addEventListener('mousedown', (e) => {
+  /** Resizes the playlist while the mouse is held (only its width while it is shaded). */
+  const startResize = (e: MouseEvent, widthOnly: boolean) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const [x0, y0, w0, h0] = [e.screenX, e.screenY, plW, plH];
     const move = (ev: MouseEvent) => {
-      const w = Math.max(W, w0 + 25 * Math.round((ev.screenX - x0) / scale / 25));
-      const h = Math.max(116, h0 + 29 * Math.round((ev.screenY - y0) / scale / 29));
+      const w = Math.min(W + 25 * 60, Math.max(W, w0 + 25 * Math.round((ev.screenX - x0) / scale / 25)));
+      const h = widthOnly ? plH : Math.min(PL_H + 29 * 40, Math.max(116, h0 + 29 * Math.round((ev.screenY - y0) / scale / 29)));
       if (w === plW && h === plH) return;
-      plW = Math.min(W + 25 * 60, w);
-      plH = Math.min(PL_H + 29 * 40, h);
+      plW = w;
+      plH = h;
       relayout();
     };
     const up = () => {
@@ -1016,7 +1204,8 @@ if (has('pledit')) {
     };
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', up);
-  });
+  };
+  resizer.addEventListener('mousedown', (e) => startResize(e, false));
 
   // ── Editing ──
   const all = () => Array.from({ length: count() }, (_, i) => i);
@@ -1255,9 +1444,56 @@ if (has('pledit')) {
     relayout();
   }, 'Close'), () => plW - 11, () => 3);
   cursor(close, 'pclose');
+  const setPlShade = (on: boolean) => {
+    plShaded = on;
+    relayout();
+  };
+  cursor(place(button(plWin, 'pledit', 0, 3, 9, 9, null, [62, 42], () => setPlShade(true), 'Window shade'), () => plW - 21, () => 3), 'pwinbut');
+  titleBar.addEventListener('dblclick', () => setPlShade(true));
+
+  // ── Window shade: a 14-pixel bar with the current track and its length (Webamp's layout). ──
+  const shade = el(plWin, 0, 0, W, SHADE_H, 'layer');
+  shade.dataset.drag = '';
+  cursor(shade, 'pwsnorm');
+  shade.addEventListener('dblclick', (e) => {
+    if (e.target === shadeBar.canvas) setPlShade(false);
+  });
+  const shadeBar = canvas(shade, 0, 0, W, SHADE_H);
+  shadeBar.canvas.dataset.drag = '';
+  const paintShade = () => {
+    const img = images.get('pledit');
+    if (!plShaded || !img?.naturalWidth) return;
+    sizeCanvas(shadeBar, plW, SHADE_H);
+    const d = (sx: number, sy: number, w: number, x: number) => shadeBar.drawImage(img, sx, sy, w, SHADE_H, x, 0, w, SHADE_H);
+    for (let x = 25; x < plW - 50; x += 25) d(72, 57, 25, x);
+    d(72, 42, 25, 0);
+    d(99, 42, 50, plW - 50);
+    const s = state;
+    const t = s?.track;
+    const time = t && t.duration > 0 ? mmss(t.duration) : '';
+    const room = Math.floor((plW - 5 - 30 - time.length * 5 - 5) / 5);
+    let name = t ? `${s!.index + 1}. ${t.artist ? `${t.artist} - ` : ''}${t.title}` : '';
+    if (name.length > room) name = name.slice(0, Math.max(0, room - 3)) + '...';
+    drawText(shadeBar, name, 5, 4);
+    drawText(shadeBar, time, plW - 30 - time.length * 5, 4);
+  };
+  cursor(place(button(shade, 'pledit', 0, 3, 9, 9, null, [150, 42], () => setPlShade(false), 'Restore'), () => plW - 21, () => 3), 'pwinbut');
+  cursor(place(button(shade, 'pledit', 0, 3, 9, 9, null, [52, 42], () => {
+    plOpen = false;
+    relayout();
+  }, 'Close'), () => plW - 11, () => 3), 'pclose');
+  const shadeSize = place(el(shade, 0, 3, 9, 9), () => plW - 29, () => 3);
+  shadeSize.dataset.noDrag = '';
+  shadeSize.title = 'Resize';
+  cursor(shadeSize, 'pwssize');
+  shadeSize.addEventListener('mousedown', (e) => startResize(e, true));
+  onState(paintShade);
 
   layoutHooks.push(() => {
     titleBar.style.width = `${plW}px`;
+    shade.style.width = `${plW}px`;
+    shade.style.display = plShaded ? '' : 'none';
+    paintShade();
     placers.forEach((fn) => fn());
     if (openMenu) closeMenu();
     paintFrame();
@@ -1394,5 +1630,6 @@ relayout();
 void imagesReady.then(() => state && listeners.forEach((fn) => fn()));
 sk.on('state', (s) => {
   state = s;
+  if (!layoutLoaded) restoreLayout();
   listeners.forEach((fn) => fn());
 });
