@@ -5,10 +5,11 @@
 // WszConfig) and this file, bundled. It runs inside the native skin sandbox and talks to
 // the player only through the skinamp SDK, like any hand-written native skin.
 //
-// The three classic windows (main, equalizer, playlist) are stacked in one window, and
-// the EQ / PL buttons show or hide them. A video window (framed with gen.bmp) opens below
-// them while a video plays. Sprite coordinates follow the classic skin layout (as
-// documented by Webamp, MIT).
+// The classic windows (main, equalizer, playlist, and a video window framed with gen.bmp
+// that opens while a video plays) are separate windows, as in Winamp, through
+// skinamp.window.open (see "windows" below); the EQ / PL buttons show or hide them. Hosts
+// without it get them stacked in one window. Sprite coordinates follow the classic skin
+// layout (as documented by Webamp, MIT).
 import type { PlayerSnapshot, SnapshotTrack } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
 import { BUILTIN_PRESETS, parseEqf, type EqPreset } from './winampEq';
@@ -51,6 +52,17 @@ const sheet = (name: string) => cfg.images[name];
 
 // ───────────── DOM helpers ─────────────
 
+/** Every document the skin's windows live in: the main one, plus one per separate window. */
+const docs = new Set<Document>([document]);
+const docListeners: [string, EventListener, boolean][] = [];
+/** A listener on every window's document, including windows opened later. */
+function onDocs<K extends keyof DocumentEventMap>(type: K, fn: (e: DocumentEventMap[K]) => void, capture = false): void {
+  docListeners.push([type, fn as EventListener, capture]);
+  docs.forEach((d) => d.addEventListener(type, fn as EventListener, capture));
+}
+/** The document an event happened in (each window has its own, see "windows" below). */
+const docOf = (e: Event): Document => (e.target as Node | null)?.ownerDocument ?? document;
+
 function el(parent: HTMLElement, x: number, y: number, w: number, h: number, cls = ''): HTMLDivElement {
   const d = document.createElement('div');
   d.className = cls;
@@ -86,18 +98,19 @@ function drag(target: HTMLElement, e: MouseEvent, fn: (x: number, y: number) => 
   if (e.button !== 0) return;
   e.preventDefault();
   e.stopPropagation();
+  const doc = docOf(e);
   const at = (ev: MouseEvent) => {
     const r = target.getBoundingClientRect();
     fn((ev.clientX - r.left) / scale, (ev.clientY - r.top) / scale);
   };
   at(e);
   const up = () => {
-    document.removeEventListener('mousemove', at);
-    document.removeEventListener('mouseup', up);
+    doc.removeEventListener('mousemove', at);
+    doc.removeEventListener('mouseup', up);
     done?.();
   };
-  document.addEventListener('mousemove', at);
-  document.addEventListener('mouseup', up);
+  doc.addEventListener('mousemove', at);
+  doc.addEventListener('mouseup', up);
 }
 
 /** Gives an element one of the skin's cursors (normal.cur, posbar.cur…), if it has it. */
@@ -129,13 +142,14 @@ function button(
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    const doc = docOf(e);
     paint(true);
     const release = (ev: MouseEvent) => {
-      document.removeEventListener('mouseup', release);
+      doc.removeEventListener('mouseup', release);
       paint(false);
       if (b.contains(ev.target as Node)) onClick();
     };
-    document.addEventListener('mouseup', release);
+    doc.addEventListener('mouseup', release);
   });
   return b;
 }
@@ -162,15 +176,16 @@ function toggle(
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    const doc = docOf(e);
     pressed = true;
     paint();
     const release = (ev: MouseEvent) => {
-      document.removeEventListener('mouseup', release);
+      doc.removeEventListener('mouseup', release);
       pressed = false;
       paint();
       if (b.contains(ev.target as Node)) onClick();
     };
-    document.addEventListener('mouseup', release);
+    doc.addEventListener('mouseup', release);
   });
   return (v: boolean) => {
     on = v;
@@ -272,29 +287,322 @@ function clipTo(win: HTMLElement, section: string): void {
   win.style.clipPath = `path(evenodd, "${d}")`;
 }
 
+// ───────────── windows ─────────────
+// In the player (skinamp.window.open) every classic window is a window of its own, as in
+// Winamp: dragged by its title bar, snapping to the other windows and the screen edges
+// (10 px), and the windows docked to the main window (touching it, or one that does) move
+// with it. A window that grows or shrinks (shade, playlist resize) pushes the ones docked
+// below / right of it along. Without skinamp.window.open (other hosts, the test harness) the
+// windows are stacked in the one skin window instead.
+
+type WinId = 'eq' | 'pl' | 'vid';
+type AnyWin = 'main' | WinId;
+const WIN_IDS: WinId[] = ['eq', 'pl', 'vid'];
+const ALL_WINS: AnyWin[] = ['main', ...WIN_IDS];
+const WIN_TITLES: Record<WinId, string> = { eq: 'Equalizer', pl: 'Playlist', vid: 'Video' };
+const SNAP = 10;
+let separate = typeof sk.window.open === 'function';
+const winEls = (): Record<AnyWin, HTMLElement> => ({ main: mainWin, eq: eqWin, pl: plWin, vid: vidWin });
+/** The open separate windows, and the #app element each one's window sits in. */
+const popups: Partial<Record<WinId, { win: Window; app: HTMLElement }>> = {};
+/** Top-left corners in screen pixels. Closed windows keep theirs, for when they reopen. */
+const pos: Partial<Record<AnyWin, [number, number]>> = {};
+/** Sizes at the last relayout (to see which windows grew), and the bounds last sent. */
+const lastSize: Partial<Record<AnyWin, [number, number]>> = {};
+const lastBounds: Partial<Record<WinId, string>> = {};
+/** What closing a window from outside (Alt+F4) does: each window's section sets its own. */
+const onClosed: Partial<Record<WinId, () => void>> = {};
+
+const isOpen = (id: AnyWin): boolean => (id === 'main' ? true : id === 'eq' ? eqOpen : id === 'pl' ? plOpen : vidOpen);
+/** Size in screen pixels (double size included). */
+function sizeOf(id: AnyWin): [number, number] {
+  const [w, h] =
+    id === 'main' ? [W, shaded ? SHADE_H : MAIN_H] : id === 'eq' ? [W, EQ_H] : id === 'pl' ? [plW, plShaded ? SHADE_H : plH] : [W, VID_H];
+  return [w * scale, h * scale];
+}
+type Rect = { l: number; t: number; r: number; b: number };
+const rectOf = (id: AnyWin, at = pos[id], size = sizeOf(id)): Rect | null =>
+  at ? { l: at[0], t: at[1], r: at[0] + size[0], b: at[1] + size[1] } : null;
+const overlaps = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1;
+/** Do two windows touch along an edge (docked)? */
+const touching = (a: Rect, b: Rect) =>
+  ((Math.abs(a.r - b.l) <= 1 || Math.abs(b.r - a.l) <= 1) && overlaps(a.t, a.b, b.t, b.b)) ||
+  ((Math.abs(a.b - b.t) <= 1 || Math.abs(b.b - a.t) <= 1) && overlaps(a.l, a.r, b.l, b.r));
+
+/**
+ * The main window's real position (the player may have placed it). The other windows' own
+ * screenX / screenY lag behind moves made from here, so `pos` stays the record for those.
+ */
+function syncPositions(): void {
+  pos.main = [window.screenX, window.screenY];
+}
+
+/** Windows docked to `from`, through each other: they move with the main window. */
+function dockedTo(from: AnyWin): Set<AnyWin> {
+  const group = new Set<AnyWin>([from]);
+  const todo: AnyWin[] = [from];
+  while (todo.length) {
+    const a = rectOf(todo.pop()!);
+    if (!a) continue;
+    for (const id of ALL_WINS) {
+      if (group.has(id)) continue;
+      // Closed windows that were docked come along too, so they reopen where they belong.
+      const b = rectOf(id);
+      if (b && touching(a, b)) {
+        group.add(id);
+        todo.push(id);
+      }
+    }
+  }
+  return group;
+}
+
+/** Nudges a move of `group` by (dx, dy) so an edge lands on another window's or the screen's. */
+function snap(group: Set<AnyWin>, start: Map<AnyWin, [number, number]>, dx: number, dy: number, scr: Screen): [number, number] {
+  const others = ALL_WINS.filter((id) => !group.has(id) && isOpen(id)).map((id) => rectOf(id)!).filter(Boolean);
+  const s = scr as Screen & { availLeft?: number; availTop?: number };
+  const area: Rect = { l: s.availLeft ?? 0, t: s.availTop ?? 0, r: (s.availLeft ?? 0) + s.availWidth, b: (s.availTop ?? 0) + s.availHeight };
+  let bx = SNAP;
+  let by = SNAP;
+  let cx = 0;
+  let cy = 0;
+  const tryX = (d: number) => {
+    if (Math.abs(d) < Math.abs(bx)) (bx = d), (cx = d);
+  };
+  const tryY = (d: number) => {
+    if (Math.abs(d) < Math.abs(by)) (by = d), (cy = d);
+  };
+  for (const id of group) {
+    if (!isOpen(id)) continue;
+    const st = start.get(id)!;
+    const r = rectOf(id, [st[0] + dx, st[1] + dy])!;
+    for (const o of others) {
+      if (overlaps(r.t, r.b, o.t - SNAP, o.b + SNAP)) [o.r - r.l, o.l - r.r, o.l - r.l, o.r - r.r].forEach(tryX);
+      if (overlaps(r.l, r.r, o.l - SNAP, o.r + SNAP)) [o.b - r.t, o.t - r.b, o.t - r.t, o.b - r.b].forEach(tryY);
+    }
+    [area.l - r.l, area.r - r.r].forEach(tryX);
+    [area.t - r.t, area.b - r.b].forEach(tryY);
+  }
+  return [dx + cx, dy + cy];
+}
+
+/** Drags a window by its title bar: the main window brings its docked windows along. */
+function startWindowDrag(e: MouseEvent, id: AnyWin): void {
+  syncPositions();
+  const group = id === 'main' ? dockedTo('main') : new Set<AnyWin>([id]);
+  const start = new Map<AnyWin, [number, number]>();
+  for (const g of group) if (pos[g]) start.set(g, [...pos[g]!]);
+  const [ax, ay] = pos[id]!;
+  const scr = (e.view ?? window).screen;
+  sk.window.startDrag(e, (x, y) => {
+    const [dx, dy] = snap(group, start, Math.round(x - ax), Math.round(y - ay), scr);
+    for (const [g, [sx, sy]] of start) pos[g] = [sx + dx, sy + dy];
+    placeWindows();
+  });
+  const doc = docOf(e);
+  const up = () => {
+    doc.removeEventListener('mouseup', up);
+    saveLayout();
+  };
+  doc.addEventListener('mouseup', up);
+}
+onDocs(
+  'mousedown',
+  (e) => {
+    const t = e.target as Element | null;
+    if (!separate || e.button !== 0 || !t?.closest?.('[data-drag]') || t.closest('[data-no-drag], button, input, select, textarea, a')) return;
+    const which = ALL_WINS.find((id) => winEls()[id].contains(t));
+    if (!which) return;
+    // Ours, not the SDK's plain window drag.
+    e.stopPropagation();
+    closeOptions();
+    startWindowDrag(e, which);
+  },
+  true,
+);
+
+/** Where a window opens the first time: under the main window (and the EQ), video to its right. */
+function defaultPos(id: WinId): [number, number] {
+  const m = pos.main ?? [window.screenX, window.screenY];
+  const below = (above: AnyWin): [number, number] => {
+    const r = rectOf(above)!;
+    return [r.l, r.b];
+  };
+  if (id === 'eq') return below('main');
+  if (id === 'pl') return pos.eq && eqOpen ? below('eq') : below('main');
+  return [m[0] + W * scale, m[1]];
+}
+
+/** Moves the main window and the open windows to `pos` (only what changed). */
+function placeWindows(): void {
+  const m = pos.main;
+  if (m) {
+    const key = `${m[0]},${m[1]}`;
+    if (mainPlaced !== key) {
+      mainPlaced = key;
+      sk.window.moveTo(m[0], m[1]);
+    }
+  }
+  for (const id of WIN_IDS) {
+    const p = popups[id];
+    const at = pos[id];
+    if (!p || !at) continue;
+    const [w, h] = sizeOf(id);
+    const key = `${at[0]},${at[1]},${w},${h}`;
+    if (lastBounds[id] === key) continue;
+    lastBounds[id] = key;
+    sk.window.setBounds(`winamp-${id}`, at[0], at[1], w, h);
+  }
+}
+let mainPlaced = '';
+
+/** Opens (or returns) a window's own window, with the window's element moved into it. */
+function popupFor(id: WinId): { win: Window; app: HTMLElement } | null {
+  const have = popups[id];
+  if (have && !have.win.closed) return have;
+  pos[id] ??= defaultPos(id);
+  const [x, y] = pos[id]!;
+  const [width, height] = sizeOf(id);
+  const win = sk.window.open(`winamp-${id}`, { x, y, width, height }, `${cfg.name} - ${WIN_TITLES[id]}`);
+  if (!win) return null;
+  const d = win.document;
+  const app = d.createElement('div');
+  app.id = 'app';
+  app.style.transformOrigin = '0 0';
+  d.body.appendChild(app);
+  docs.add(d);
+  for (const [type, fn, capture] of docListeners) d.addEventListener(type, fn, capture);
+  const entry = { win, app };
+  popups[id] = entry;
+  lastBounds[id] = `${x},${y},${width},${height}`;
+  // Closed from outside (Alt+F4): as if its own close button was pressed.
+  win.addEventListener('pagehide', () => {
+    if (popups[id] !== entry) return;
+    dropPopup(id);
+    onClosed[id]?.();
+    relayout();
+  });
+  return entry;
+}
+/** Takes a window's element back into the main document and forgets its window. */
+function dropPopup(id: WinId): void {
+  const p = popups[id];
+  if (!p) return;
+  delete popups[id];
+  delete lastBounds[id];
+  docs.delete(p.win.document);
+  const el = winEls()[id];
+  el.style.display = 'none';
+  app.appendChild(el);
+}
+
+/** Lays the windows out as separate windows. False when the player refused one (then stack them). */
+function layoutSeparate(mainH: number): boolean {
+  app.style.width = `${W}px`;
+  app.style.height = `${mainH}px`;
+  app.style.transform = scale === 1 ? '' : `scale(${scale})`;
+  sk.window.setSize(W * scale, mainH * scale);
+  if (!layoutLoaded) return true; // the positions arrive with the first state
+  pos.main ??= [window.screenX, window.screenY];
+  // Windows that grew or shrank push the ones docked below / right of them.
+  for (const id of ALL_WINS) {
+    const now = sizeOf(id);
+    const old = lastSize[id];
+    lastSize[id] = now;
+    if (!old || !isOpen(id) || (old[0] === now[0] && old[1] === now[1])) continue;
+    pushDocked(id, old, now);
+  }
+  const els = winEls();
+  for (const id of WIN_IDS) {
+    const el = els[id];
+    if (!isOpen(id)) {
+      const p = popups[id];
+      if (p) {
+        dropPopup(id);
+        sk.window.closeWindow(`winamp-${id}`);
+      }
+      continue;
+    }
+    const p = popupFor(id);
+    if (!p) return false;
+    if (el.parentElement !== p.app) p.app.appendChild(el);
+    el.style.top = '0px';
+    const [w, h] = sizeOf(id);
+    p.app.style.width = `${w / scale}px`;
+    p.app.style.height = `${h / scale}px`;
+    p.app.style.transform = scale === 1 ? '' : `scale(${scale})`;
+  }
+  placeWindows();
+  return true;
+}
+
+/** `id` changed size from `old` to `now`: the windows docked to its bottom / right edge follow. */
+function pushDocked(id: AnyWin, old: [number, number], now: [number, number]): void {
+  const at = pos[id];
+  if (!at) return;
+  const was = rectOf(id, at, old)!;
+  const follow = (dxy: number, axis: 'x' | 'y') => {
+    if (!dxy) return;
+    const moved = new Set<AnyWin>([id]);
+    const edges: Rect[] = [was];
+    while (edges.length) {
+      const e = edges.pop()!;
+      for (const o of ALL_WINS) {
+        if (moved.has(o)) continue;
+        const r = rectOf(o);
+        if (!r) continue;
+        const docked = axis === 'y' ? Math.abs(r.t - e.b) <= 1 && overlaps(r.l, r.r, e.l, e.r) : Math.abs(r.l - e.r) <= 1 && overlaps(r.t, r.b, e.t, e.b);
+        if (!docked) continue;
+        moved.add(o);
+        edges.push(r);
+      }
+    }
+    moved.delete(id);
+    for (const o of moved) {
+      const p = pos[o]!;
+      pos[o] = axis === 'y' ? [p[0], p[1] + dxy] : [p[0] + dxy, p[1]];
+    }
+  };
+  follow(now[1] - old[1], 'y');
+  follow(now[0] - old[0], 'x');
+}
+
 function relayout(): void {
   const mainH = shaded ? SHADE_H : MAIN_H;
   mainWin.style.height = `${mainH}px`;
   mainFull.style.display = shaded ? 'none' : '';
   mainShade.style.display = shaded ? '' : 'none';
   clipTo(mainWin, shaded ? 'windowshade' : 'normal');
-  let y = mainH;
   eqWin.style.display = eqOpen ? '' : 'none';
-  eqWin.style.top = `${y}px`;
-  if (eqOpen) y += EQ_H;
   plWin.style.display = plOpen ? '' : 'none';
-  plWin.style.top = `${y}px`;
   plWin.style.width = `${plW}px`;
   plWin.style.height = `${plShaded ? SHADE_H : plH}px`;
-  if (plOpen) y += plShaded ? SHADE_H : plH;
   vidWin.style.display = vidOpen ? '' : 'none';
-  vidWin.style.top = `${y}px`;
-  if (vidOpen) y += VID_H;
-  const width = plOpen ? Math.max(W, plW) : W;
-  app.style.width = `${width}px`;
-  app.style.height = `${y}px`;
-  app.style.transform = scale === 1 ? '' : `scale(${scale})`;
-  sk.window.setSize(width * scale, y * scale);
+  if (separate && !layoutSeparate(mainH)) {
+    // The player wouldn't open a window: stack them in this one from now on.
+    separate = false;
+    for (const id of WIN_IDS) {
+      if (popups[id]) {
+        dropPopup(id);
+        sk.window.closeWindow(`winamp-${id}`);
+      }
+      winEls()[id].style.display = isOpen(id) ? '' : 'none';
+    }
+  }
+  if (!separate) {
+    let y = mainH;
+    eqWin.style.top = `${y}px`;
+    if (eqOpen) y += EQ_H;
+    plWin.style.top = `${y}px`;
+    if (plOpen) y += plShaded ? SHADE_H : plH;
+    vidWin.style.top = `${y}px`;
+    if (vidOpen) y += VID_H;
+    const width = plOpen ? Math.max(W, plW) : W;
+    app.style.width = `${width}px`;
+    app.style.height = `${y}px`;
+    app.style.transform = scale === 1 ? '' : `scale(${scale})`;
+    sk.window.setSize(width * scale, y * scale);
+  }
   setEqButton(eqOpen);
   setPlButton(plOpen);
   setDoubleButton(scale > 1);
@@ -302,15 +610,19 @@ function relayout(): void {
   saveLayout();
 }
 
-// Which windows are open, shaded, their sizes, double size and the visualizer are kept
-// between runs (skinamp.storage), as Winamp does. Restored with the first player state, which
-// is when the storage has arrived; nothing is saved before that.
+// Which windows are open, shaded, their sizes and places (relative to the main window),
+// double size and the visualizer are kept between runs (skinamp.storage), as Winamp does.
+// Restored with the first player state, which is when the storage has arrived; nothing is
+// saved before that.
 const LAYOUT_KEY = 'layout';
 let layoutLoaded = false;
 let layoutSaved = '';
 function saveLayout(): void {
   if (!layoutLoaded || typeof sk.storage?.set !== 'function') return;
-  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode });
+  const at: Record<string, [number, number]> = {};
+  const m = pos.main;
+  if (m) for (const id of WIN_IDS) if (pos[id]) at[id] = [pos[id]![0] - m[0], pos[id]![1] - m[1]];
+  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode, at });
   if (s === layoutSaved) return;
   layoutSaved = s;
   sk.storage.set(LAYOUT_KEY, s);
@@ -323,6 +635,7 @@ function restoreLayout(): void {
   } catch {
     s = null;
   }
+  pos.main = [window.screenX, window.screenY];
   if (s && typeof s === 'object') {
     layoutSaved = JSON.stringify(s);
     const flag = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
@@ -336,12 +649,33 @@ function restoreLayout(): void {
     plW = steps(s.plW, W, 25, 60);
     plH = steps(s.plH, 116, 29, 44);
     if (s.vis === 'spectrum' || s.vis === 'scope' || s.vis === 'off') visMode = s.vis;
+    const at = s.at as Record<string, unknown> | undefined;
+    for (const id of WIN_IDS) {
+      const v = at?.[id];
+      if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 20_000)) {
+        pos[id] = [pos.main[0] + Math.round(v[0]), pos.main[1] + Math.round(v[1])];
+      }
+    }
   }
+  // Sizes as restored: nothing has grown yet.
+  for (const id of ALL_WINS) lastSize[id] = sizeOf(id);
   relayout();
 }
 
 function setDouble(on: boolean): void {
+  const before = scale;
   scale = on ? 2 : 1;
+  if (separate && layoutLoaded && scale !== before) {
+    // Everything doubles (or halves) around the main window's corner, so docked windows stay docked.
+    syncPositions();
+    const m = pos.main!;
+    const f = scale / before;
+    for (const id of WIN_IDS) {
+      const p = pos[id];
+      if (p) pos[id] = [Math.round(m[0] + (p[0] - m[0]) * f), Math.round(m[1] + (p[1] - m[1]) * f)];
+    }
+    for (const id of ALL_WINS) lastSize[id] = sizeOf(id);
+  }
   relayout();
 }
 
@@ -387,15 +721,16 @@ const clutterButton = (top: number, h: number, sx: number, title: string, onClic
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    const doc = docOf(e);
     pressed = true;
     paint();
     const release = (ev: MouseEvent) => {
-      document.removeEventListener('mouseup', release);
+      doc.removeEventListener('mouseup', release);
       pressed = false;
       paint();
       if (b.contains(ev.target as Node)) onClick();
     };
-    document.addEventListener('mouseup', release);
+    doc.addEventListener('mouseup', release);
   });
   return (on: boolean) => {
     active = on;
@@ -464,7 +799,7 @@ function toggleOptions(): void {
     });
   });
 }
-document.addEventListener('mousedown', (e) => {
+onDocs('mousedown', (e) => {
   if (optionsMenu && !optionsMenu.contains(e.target as Node)) closeOptions();
 });
 function toggleWindow(which: 'eq' | 'pl'): void {
@@ -798,6 +1133,7 @@ const EQ_MAX = 12;
 let eqDragging = -1;
 
 if (has('eqmain')) {
+  onClosed.eq = () => (eqOpen = false);
   const eqBg = el(eqWin, 0, 0, W, EQ_H, 'layer');
   setSprite(eqBg, 'eqmain', 0, 0);
   eqBg.dataset.drag = '';
@@ -903,7 +1239,7 @@ if (has('eqmain')) {
     if (eqDragging !== 10) preampSlider(eq.preamp);
     paintGraph(eq.gains, eq.preamp);
   });
-  document.addEventListener('mouseup', () => (eqDragging = -1));
+  onDocs('mouseup', () => (eqDragging = -1));
 
   // ── Presets: Winamp's built-in ones, the user's own (kept in skinamp.storage), .eqf files. ──
   // Winamp shows a system menu here; this is a panel over the equalizer in the playlist's colours.
@@ -1112,10 +1448,10 @@ if (has('eqmain')) {
     for (const u of users) entry(u, () => applyPreset(u), true);
     for (const b of BUILTIN_PRESETS) entry(b, () => applyPreset(b), false);
   }
-  document.addEventListener('mousedown', (e) => {
+  onDocs('mousedown', (e) => {
     if (panel && !panel.contains(e.target as Node)) closePresets();
   });
-  document.addEventListener('keydown', (e) => {
+  onDocs('keydown', (e) => {
     if (e.key === 'Escape') closePresets();
   });
 }
@@ -1123,6 +1459,7 @@ if (has('eqmain')) {
 // ═════════════ playlist ═════════════
 
 if (has('pledit')) {
+  onClosed.pl = () => (plOpen = false);
   const ROWS_TOP = 20;
   const LIST_X = 12;
   const ROW_H = 13;
@@ -1313,6 +1650,7 @@ if (has('pledit')) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    const doc = docOf(e);
     const [x0, y0, w0, h0] = [e.screenX, e.screenY, plW, plH];
     const move = (ev: MouseEvent) => {
       const w = Math.min(W + 25 * 60, Math.max(W, w0 + 25 * Math.round((ev.screenX - x0) / scale / 25)));
@@ -1323,11 +1661,11 @@ if (has('pledit')) {
       relayout();
     };
     const up = () => {
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
+      doc.removeEventListener('mousemove', move);
+      doc.removeEventListener('mouseup', up);
     };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
+    doc.addEventListener('mousemove', move);
+    doc.addEventListener('mouseup', up);
   };
   resizer.addEventListener('mousedown', (e) => startResize(e, false));
 
@@ -1410,6 +1748,7 @@ if (has('pledit')) {
     // The bottom entry covers the button: releasing before the pointer has moved to another
     // entry was a plain click on the button, so the menu stays open for a second click.
     const first = at(ev);
+    const doc = docOf(ev);
     let slid = false;
     const move = (e: MouseEvent) => {
       const k = at(e);
@@ -1425,11 +1764,11 @@ if (has('pledit')) {
       closeMenu();
       if (k >= 0) items[k].run();
     };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
+    doc.addEventListener('mousemove', move);
+    doc.addEventListener('mouseup', up);
     menuCleanup = () => {
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
+      doc.removeEventListener('mousemove', move);
+      doc.removeEventListener('mouseup', up);
     };
     paint(at(ev));
   }
@@ -1549,12 +1888,12 @@ if (has('pledit')) {
     setTimeout(() => input.focus(), 0);
   }
 
-  document.addEventListener('mousedown', (e) => {
+  onDocs('mousedown', (e) => {
     if (openMenu && !openMenu.contains(e.target as Node)) closeMenu();
   });
 
   // Delete removes the selection; Ctrl+A selects everything.
-  document.addEventListener('keydown', (e) => {
+  onDocs('keydown', (e) => {
     if (!plOpen) return;
     if (e.key === 'Delete') removeSelected();
     else if (e.key === 'Escape') closeMenu();
@@ -1644,6 +1983,10 @@ if (has('pledit')) {
   const titleBar = el(vidWin, 0, 0, W, 14);
   titleBar.dataset.drag = '';
   let closedFor = '';
+  onClosed.vid = () => {
+    closedFor = state?.track?.url ?? '';
+    vidOpen = false;
+  };
   const close = button(vidWin, has('gen') ? 'gen' : '', W - 11, 3, 9, 9, null, has('gen') ? [148, 42] : null, () => {
     closedFor = state?.track?.url ?? '';
     vidOpen = false;
@@ -1726,7 +2069,7 @@ if (has('pledit')) {
 
 // ───────────── keyboard (Winamp's z x c v b) ─────────────
 
-document.addEventListener('keydown', (e) => {
+onDocs('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
     e.preventDefault();
     return setDouble(scale === 1);

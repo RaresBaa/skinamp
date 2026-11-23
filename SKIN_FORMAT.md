@@ -71,6 +71,46 @@ hit-test by its pixel alpha instead.
   from the start. To animate closing, run the animation and then call `skinamp.window.close()`.
 - Right-clicking opens the player menu.
 
+### More windows
+
+`skinamp.window.open(name, {x, y, width, height}, title?)` opens another window for the skin,
+such as an equalizer or playlist that the user can move on its own. Like the main window it is
+frameless and transparent. It belongs to the main window: it minimizes with it and has no
+taskbar button. It starts as a blank page on the skin's own origin, with the skin's stylesheets
+copied in. The skin **moves its own elements into `win.document.body`** and keeps driving them
+from its one script, so every window shares the skin's state. It returns the window, or `null`
+where the player has none (then lay everything out in the main window).
+
+- `name` is letters, digits, `-` and `_`. Opening a name that is already open returns that window
+  and moves it.
+- `data-drag`, `data-no-drag`, the player menu on right-click and `[data-video]` work there too.
+  In another window the video is drawn into a canvas in the region, frame by frame, instead of
+  being placed under it.
+- Listeners on the main `document` don't see events in the other windows: add them to each
+  window's document as well (`win.document.addEventListener(…)`). After a mousedown in a
+  window, its mousemove / mouseup events go to that window's document.
+- Read a window's position from what you last gave it. Its own `screenX` / `screenY` lag behind
+  moves made by the player.
+- The player closes the windows when the skin is unloaded. If the user closes one (Alt+F4), it
+  fires `pagehide`.
+
+```js
+const eq = skinamp.window.open('eq', { x: window.screenX, y: window.screenY + 116, width: 275, height: 116 }, 'Equalizer');
+if (eq) eq.document.body.append(eqPanel);
+skinamp.window.setBounds('eq', x, y, 275, 116);   // move / resize it
+skinamp.window.closeWindow('eq');
+
+// Drag with your own placement (snapping, moving several windows together): `move` gets the
+// dragged window's proposed top-left in screen coordinates; nothing moves unless you move it.
+titleBar.addEventListener('mousedown', (e) => skinamp.window.startDrag(e, (x, y) => {
+  skinamp.window.moveTo(x, y);                     // the main window…
+  skinamp.window.setBounds('eq', x, y + 116, 275, 116); // …and one docked under it
+}));
+```
+
+The Winamp classic runtime (`src/skin-runtimes/winampClassic.ts`) uses all of this. It docks and
+snaps windows the way Winamp does.
+
 ### Video
 
 Mark an element with `data-video` and the player shows the current video under it. Frames
@@ -144,7 +184,9 @@ skinamp.video.setAudioTrack(i); skinamp.video.setSubtitleTrack(i);
 skinamp.window.setSize(w, h); skinamp.window.close(); skinamp.window.minimize();
 skinamp.window.moveTo(x, y);           // screen coordinates (window.screenX / screenY = where it is now)
 skinamp.window.moveBy(dx, dy);         // e.g. grow up or left while the content stays put
-skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent);
+skinamp.window.menu(); skinamp.window.startDrag(mouseDownEvent /*, (x, y) => place it yourself */);
+skinamp.window.open(name, { x, y, width, height }, title); skinamp.window.setBounds(name, x, y, w, h);
+skinamp.window.closeWindow(name);      // see "More windows" above
 
 skinamp.spectrum(32, (bands) => { /* 32 values 0…1, bass first, every frame */ });
 skinamp.waveform(76, (samples) => { /* 76 values −1…1, an oscilloscope trace, every frame */ });

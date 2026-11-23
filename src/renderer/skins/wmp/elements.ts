@@ -2112,7 +2112,7 @@ export class BarsElement extends EffectsElement {
   peakColor = '';
 }
 
-function drawSubtitle(g: CanvasRenderingContext2D, text: string, w: number, h: number): void {
+export function drawSubtitle(g: CanvasRenderingContext2D, text: string, w: number, h: number): void {
   const size = Math.max(11, Math.round(h * 0.055));
   g.save();
   g.font = `600 ${size}px 'Segoe UI', system-ui, sans-serif`;

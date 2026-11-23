@@ -265,6 +265,10 @@ export interface PlayerApi {
     setSize(width: number, height: number, target?: string): void;
     getPosition(target?: string): Promise<[number, number]>;
     setPosition(x: number, y: number, target?: string): void;
+    /** A native skin's window ("skinwin:…"): move and resize at once; shows it the first time. */
+    setBounds(x: number, y: number, width: number, height: number, target: string): void;
+    /** Closes the windows a native skin opened (its mount id: the host of its skin:// URL). */
+    closeSkinWindows(mount: string): void;
     /** true = clicks pass through to whatever is behind the window. */
     setClickThrough(ignore: boolean, target?: string): void;
     setSkipTaskbar(skip: boolean, target?: string): void;

@@ -70,6 +70,8 @@ const api: PlayerApi = {
     },
     getPosition: async () => [0, 0],
     setPosition: () => {},
+    setBounds: () => {},
+    closeSkinWindows: () => {},
     setClickThrough: (ignore) => document.body.classList.toggle('click-through', ignore),
     setSkipTaskbar: () => {},
     armDrops: () => {},

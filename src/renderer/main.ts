@@ -12,6 +12,7 @@ import { importWmz } from './skins/import/wmz';
 import { importKjofol, isKjofol } from './skins/import/kjofol';
 import { importWsz, isWsz } from './skins/import/wsz';
 import { importVlt, isVlt } from './skins/import/vlt';
+import { withCurrentRuntime } from './skins/import/runtimes';
 import type { SkinInstance } from './skins/skin';
 import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
 
@@ -61,7 +62,7 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
     if (isSkinPackage(file.bytes)) {
       const pkg = readSkinPackage(file.bytes);
       if (pkg.manifest.engine === 'html') {
-        next = await loadHtmlSkin(file.bytes, pkg.manifest, player, stage);
+        next = await loadHtmlSkin(withCurrentRuntime(pkg) ?? file.bytes, pkg.manifest, player, stage);
         kind = 'html';
       } else {
         const w = await loadWmpPackage(pkg, player, stage, wmpOptions);

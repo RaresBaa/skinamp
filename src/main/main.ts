@@ -120,9 +120,7 @@ function createWindow(): void {
     if (visible) win.setPosition(x, y);
   }
 
-  win.on('moved', () => {
-    if (win && !isFullscreenSized(win)) saveSettings({ windowPosition: win.getPosition() as [number, number] });
-  });
+  win.on('moved', saveWindowPosition);
 
   if (screenshotPath || process.env.SKINAMP_LOG === '1') {
     // Smoke-test / debug mode: surface renderer logs in the terminal.
@@ -134,9 +132,13 @@ function createWindow(): void {
 
   // Extra skin views (playlist, EQ, video panels…) are blank same-origin windows the
   // renderer opens and fills itself, so all views share one player and one script world.
+  // Native skins open theirs the same way from their sandboxed frame ("skinwin:<mount>:<name>",
+  // skinamp.window.open): blank windows on the skin's own origin, filled by the skin's script.
+  // They belong to the main window, so they minimize with it and stay off the taskbar.
   // Nothing else may open a window.
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    if (url !== 'about:blank' || !frameName.startsWith('view:')) return { action: 'deny' };
+    const skinWindow = /^skinwin:[\w-]{1,64}:[\w-]{1,32}$/.test(frameName);
+    if (url !== 'about:blank' || (!frameName.startsWith('view:') && !skinWindow)) return { action: 'deny' };
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
@@ -152,6 +154,7 @@ function createWindow(): void {
         alwaysOnTop: win?.isAlwaysOnTop() ?? false,
         backgroundColor: '#00000000',
         title: 'Skinamp',
+        ...(skinWindow && win ? { parent: win, skipTaskbar: true } : {}),
         // Children don't inherit the main preload; theirs only forwards file drops.
         webPreferences: {
           preload: join(__dirname, '../preload/viewPreload.js'),
@@ -196,6 +199,19 @@ function createWindow(): void {
       }, 2000),
     );
   }
+}
+
+function saveWindowPosition(): void {
+  if (win && !win.isDestroyed() && !isFullscreenSized(win)) saveSettings({ windowPosition: win.getPosition() as [number, number] });
+}
+/**
+ * 'moved' only fires for moves Windows makes itself, not for the setPosition calls skins drag
+ * the window with: those save once the window has been still for a moment.
+ */
+let positionSave: NodeJS.Timeout | undefined;
+function saveWindowPositionSoon(): void {
+  clearTimeout(positionSave);
+  positionSave = setTimeout(saveWindowPosition, 500);
 }
 
 function isFullscreenSized(bw: BrowserWindow): boolean {
@@ -494,6 +510,24 @@ function registerIpc(): void {
     bw.setBounds({ x, y, width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
   });
 
+  // A native skin's own window (skinamp.window.open): position and size at once, shown on the first call.
+  ipcMain.on('win:set-bounds', (e, x: unknown, y: unknown, w: unknown, h: unknown, target: unknown) => {
+    if (typeof target !== 'string' || !target.startsWith('skinwin:')) return;
+    const bw = targetWindow(e, target);
+    if (!bw || ![x, y, w, h].every((v) => typeof v === 'number' && Number.isFinite(v))) return;
+    const r = (v: unknown) => Math.round(v as number);
+    bw.setBounds({ x: r(x), y: r(y), width: Math.max(1, r(w)), height: Math.max(1, r(h)) });
+    if (!bw.isVisible()) bw.showInactive();
+  });
+
+  // Closes every window a native skin opened ("skinwin:<mount>:…"), when the skin goes away.
+  ipcMain.on('win:close-skin-windows', (e, mount: unknown) => {
+    if (sender(e) !== win || typeof mount !== 'string' || !mount) return;
+    for (const [name, child] of viewWindows) {
+      if (name.startsWith(`skinwin:${mount}:`) && !child.isDestroyed()) child.close();
+    }
+  });
+
   ipcMain.handle('win:get-position', (e, target: unknown) => targetWindow(e, target)?.getPosition() ?? [0, 0]);
 
   ipcMain.on('win:set-position', (e, x: unknown, y: unknown, target: unknown) => {
@@ -502,6 +536,7 @@ function registerIpc(): void {
     // setBounds with the current size avoids the window creeping in size on mixed-DPI setups.
     const [width, height] = bw.getSize();
     bw.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+    if (bw === win) saveWindowPositionSoon();
   });
 
   ipcMain.on('win:click-through', (e, ignore: unknown, target: unknown) => {

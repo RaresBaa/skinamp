@@ -3,6 +3,65 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (separate Winamp windows)
+
+### Done
+
+- **`skinamp.window.open(name, bounds, title)`**: native skins can open more windows
+  (SKIN_FORMAT.md, "More windows"). The sandboxed skin frame gets `allow-popups`. main.ts
+  allows only `about:blank` with the frame name `skinwin:<mount>:<name>`, which keeps the
+  skin's sandbox and origin. These windows are owned by the main window (`parent`), so they
+  minimize with it and have no taskbar button. They join `viewWindows`, so always-on-top,
+  shortcuts and file drops work there. The skin moves its own DOM into them, so there is still
+  one script and one state. Added the `windowBounds` / `windowMove` commands, the
+  `win:set-bounds` IPC, and `win:close-skin-windows` (called from htmlSkin's destroy).
+- **The SDK in those windows**: copies the skin's stylesheets (with a `<base>`), handles
+  `data-drag`, the context menu, and `startDrag(e, move)` for skin-placed drags. A
+  `[data-video]` region in another window gets the picture frame by frame: htmlSkin draws the
+  `<video>` into an OffscreenCanvas at the region's size, fitted and with subtitles
+  (`drawSubtitle`, now exported from the WMP elements), and transfers an ImageBitmap. The SDK
+  shows it in a `bitmaprenderer` canvas.
+- **Winamp classic** (winampClassic.ts, "windows"): each window is its own window.
+  - The main window brings everything docked to it, transitively, closed windows included.
+  - Dragging the EQ, playlist or video window moves only that window.
+  - Windows snap to each other and to the screen's work area within 10 px.
+  - Shading, or resizing the playlist, pushes the windows docked below or to the right.
+  - Double size scales the positions around the main window's corner.
+  - Positions are saved relative to the main window.
+  - Alt+F4 on a window acts like its close button.
+  - The runtime registers document listeners in every window (`onDocs`, `docOf`).
+  - Hosts without `window.open` (the test harness) still get the stacked layout.
+- **Library Winamp skins run the current runtime** (`skins/import/runtimes.ts`): loading an
+  imported `.wsz` package swaps in this build's `classic.js` and `style.css`, so library skins
+  pick up runtime changes without being imported again. Not for VLC / K-Jöfol packages: their
+  config.js changed shape (2026-11-19/20), so an old package can't run today's runtime.
+- **The main window's position is saved after skin drags.** `moved` doesn't fire for
+  `setPosition`, so `win:set-position` now saves 500 ms after the last move.
+
+### Verified (DevTools input and window positions, screen locked)
+
+- ClassicTest.wsz opens four windows with the EQ and playlist under the main window and the
+  video window to its right.
+- Dragging the main window by (50, 40) moved the windows docked to it and left one 12 px away.
+- Dragging the EQ moved only the EQ. Released 7 px below the main window, it snapped flush.
+- Shading the main window moved the EQ and playlist up 102 px, and they came back when it was
+  unshaded. Ctrl+D doubled every window and kept them docked.
+- Alt+G and the EQ's close button close its window. Reopening puts it back where it was.
+- The playlist resizes from its corner.
+- Positions survive a restart, including from the library copy of the skin.
+- The test video plays in the separate video window.
+- Switching to the default skin closes the extra windows.
+- Minimizing hides them; restoring shows them.
+- `npm test` and `npm run typecheck` pass.
+
+### Not verified
+
+- Real mouse drags. DevTools' synthetic events move with the window, so drags were tested in
+  one step.
+- Multiple monitors or mixed DPI.
+- The shaded main window is reported as 39 px tall (Windows' minimum window height). The
+  extra strip is transparent and click-through, as before.
+
 ## 2026-11-23 (YouTube Music videos, ad skipping)
 
 ### Done
@@ -349,12 +408,6 @@ Roadmap is the plan; this file is the record.
 
 - Navidrome (Subsonic API) support: browse, search and stream a self-hosted server, with its
   playlists, stars and scrobbling, as a remote source like YouTube Music.
-- Winamp classic: separate windows, as in Winamp. The main window, EQ, playlist and video
-  window are stacked in one app window today (`relayout` in winampClassic.ts). Each should be
-  its own window, dragged by its title bar, snapping to the others and to screen edges, with
-  snapped windows following the main window, and positions saved. Needs an SDK call for native
-  skins to open and move extra windows (WMP skins already get them, main.ts's
-  `setWindowOpenHandler` `view:` windows).
 - YouTube Music video: check it in WMP / VLC / K-Jöfol video areas and fullscreen, and measure
   audio/video sync (the picture goes through a WebRTC encoder; the audio could be delayed to
   match with a DelayNode in the hidden page's graph if it trails).

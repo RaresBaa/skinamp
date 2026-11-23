@@ -262,3 +262,9 @@ async function renderPreview(bitmaps: Map<string, Bitmap>): Promise<Uint8Array> 
   sprite('monoster', 29, 12, 27, 12, 212, 41);
   return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
 }
+
+/** The runtime files this version writes, so packages imported by older versions run the current runtime. */
+export const wszRuntimeFiles = (): [string, Uint8Array][] => [
+  ['html/classic.js', textFile(runtimeSource)],
+  ['html/style.css', textFile(STYLE)],
+];

@@ -11,6 +11,7 @@ import type { SkinInstance } from '../skin';
 import { addFolder, loadPlaylistFile, savePlaylistFile } from '../../core/playlistIo';
 import { youTubeVideoId } from '../../../shared/playlistFile';
 import { ytmUrl } from '../../../shared/ytmusic';
+import { drawSubtitle } from '../wmp/elements';
 
 const SPECTRUM_BANDS = 64;
 const WAVE_SAMPLES = 256;
@@ -21,8 +22,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   const frame = document.createElement('iframe');
   frame.className = 'html-skin-frame';
   // Own origin (skin://id) + scripts. allow-same-origin keeps that origin (so the skin can
-  // read its own images for shaped hit-testing); it is never the app's origin.
-  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  // read its own images for shaped hit-testing); it is never the app's origin. allow-popups is
+  // for skinamp.window.open: the main process only lets it open blank "skinwin:<mount>:…"
+  // windows, which keep this sandbox and origin.
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
   frame.setAttribute('allow', '');
   frame.src = url;
   stage.appendChild(frame);
@@ -36,7 +39,9 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   // While click-through, the iframe gets no mouse events: ask it about polled positions.
   shell.externalProbe = (x, y) => send({ type: 'probe', x, y });
 
-  const send = (msg: Record<string, unknown>) => frame.contentWindow?.postMessage({ __skinamp: 1, ...msg }, new URL(url).origin);
+  const mount = new URL(url).host;
+  const send = (msg: Record<string, unknown>, transfer: Transferable[] = []) =>
+    frame.contentWindow?.postMessage({ __skinamp: 1, ...msg }, new URL(url).origin, transfer);
   const storage = skinStorage(manifest);
 
   // Cover art can be megabytes: send it once per track (the SDK keeps it).
@@ -112,6 +117,41 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     });
   };
   const offs = [core.onAny(pushState), core.on('video', placeVideo), core.on('fullscreen', placeVideo)];
+
+  // A [data-video] region in one of the skin's own windows: the <video> can't go there, so
+  // each frame is drawn (fitted, with subtitles) at the region's size and sent over.
+  let frames: { width: number; height: number; canvas: OffscreenCanvas; raf: number; blank: boolean } | null = null;
+  const stopFrames = () => {
+    if (frames) cancelAnimationFrame(frames.raf);
+    frames = null;
+  };
+  const frameLoop = () => {
+    const f = frames;
+    if (!f) return;
+    f.raf = requestAnimationFrame(frameLoop);
+    const m = media;
+    if (!core.hasVideo || !m.videoWidth || core.fullscreen) {
+      if (!f.blank) send({ type: 'video-frame', bitmap: null });
+      f.blank = true;
+      return;
+    }
+    f.blank = false;
+    const { width: w, height: h, canvas: c } = f;
+    const g = c.getContext('2d')!;
+    const vw = m.videoWidth;
+    const vh = m.videoHeight;
+    const fit = core.videoFit;
+    const s = fit === 'cover' ? Math.max(w / vw, h / vh) : Math.min(w / vw, h / vh);
+    const dw = fit === 'fill' ? w : vw * s;
+    const dh = fit === 'fill' ? h : vh * s;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    g.drawImage(m, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    const sub = core.subtitleText;
+    if (sub) drawSubtitle(g as unknown as CanvasRenderingContext2D, sub, w, h);
+    const bitmap = c.transferToImageBitmap();
+    send({ type: 'video-frame', bitmap }, [bitmap]);
+  };
 
   // Spectrum / waveform streams while the skin is subscribed.
   let spectrumRaf = 0;
@@ -198,6 +238,15 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         if (!dx && !dy) return;
         return void window.api.window.getPosition().then(([x, y]) => window.api.window.setPosition(x + dx, y + dy));
       }
+      case 'windowBounds':
+      case 'windowMove': {
+        const name = args[0] as string;
+        if (!/^[\w-]{1,32}$/.test(name)) return;
+        const [x, y, w, h] = (args.slice(1) as number[]).map((v) => Math.round(Math.max(-100_000, Math.min(100_000, v))));
+        const target = `skinwin:${mount}:${name}`;
+        if (w === undefined || h === undefined) return window.api.window.setPosition(x, y, target);
+        return window.api.window.setBounds(x, y, Math.max(1, Math.min(8192, w)), Math.max(1, Math.min(8192, h)), target);
+      }
       case 'close': return window.api.window.close();
       case 'minimize': return window.api.window.minimize();
       case 'setFullscreen': return core.requestFullscreen(args[0] as boolean);
@@ -250,6 +299,24 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         placeVideo();
         break;
       }
+      case 'video-frames': {
+        const w = Number(m.width);
+        const h = Number(m.height);
+        if (m.on !== true || !(w >= 1 && h >= 1 && w <= 4096 && h <= 4096)) {
+          stopFrames();
+          break;
+        }
+        const width = Math.round(w);
+        const height = Math.round(h);
+        if (frames) {
+          frames.width = frames.canvas.width = width;
+          frames.height = frames.canvas.height = height;
+        } else {
+          frames = { width, height, canvas: new OffscreenCanvas(width, height), raf: 0, blank: false };
+          frameLoop();
+        }
+        break;
+      }
       case 'spectrum':
         if (typeof m.on === 'boolean') wantSpectrum = m.on;
         syncStreams();
@@ -288,6 +355,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       clearTimeout(fallbackShow);
       cancelAnimationFrame(spectrumRaf);
       cancelAnimationFrame(queued);
+      stopFrames();
+      window.api.window.closeSkinWindows(mount);
       drag?.release();
       offs.forEach((off) => off());
       if (core.fullscreen) core.requestFullscreen(false);

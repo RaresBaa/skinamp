@@ -68,6 +68,12 @@ window.addEventListener('message', (e) => {
       solid = s;
       post({ type: 'solid', value: s });
     }
+  } else if (m.type === 'video-frame') {
+    // A picture for a [data-video] region in one of the skin's own windows (see trackVideoRegion).
+    const bmp = (m as { bitmap?: unknown }).bitmap;
+    const g = frameCanvas?.getContext('bitmaprenderer');
+    if (g) g.transferFromImageBitmap(bmp instanceof ImageBitmap ? bmp : null);
+    else if (bmp instanceof ImageBitmap) bmp.close();
   } else if (m.type === 'spectrum' && m.data) {
     const data = m.data;
     spectrumListeners.forEach(({ bands, cb }) => cb(resample(data, bands)));
@@ -147,21 +153,96 @@ document.addEventListener('mousemove', (e) => {
 });
 
 // ── window dragging: mousedown on anything with data-drag moves the window ──
-function startDrag(e: MouseEvent): void {
+/**
+ * Moves the window the mousedown happened in (the main one or one from window.open) with the
+ * mouse. With `move`, nothing moves by itself: `move(x, y)` gets the window's proposed top-left
+ * in screen coordinates on every mouse move, and the skin places its windows (to snap them, or
+ * to move several together).
+ */
+function startDrag(e: MouseEvent, move?: (x: number, y: number) => void): void {
   if (e.button !== 0) return;
   e.preventDefault();
+  const view = (e.view as Window | null) ?? window;
+  if (view !== window || move) return startOwnDrag(e, view, move);
   dragging = true;
   post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY });
-  const move = (ev: MouseEvent) => post({ type: 'drag-move', screenX: ev.screenX, screenY: ev.screenY });
+  const onMove = (ev: MouseEvent) => post({ type: 'drag-move', screenX: ev.screenX, screenY: ev.screenY });
   const up = () => {
     dragging = false;
-    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', up);
     post({ type: 'drag-end' });
   };
-  document.addEventListener('mousemove', move);
+  document.addEventListener('mousemove', onMove);
   document.addEventListener('mouseup', up);
 }
+function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number) => void): void {
+  const own = view === window;
+  const name = own ? '' : popupName(view);
+  if (!own && !name) return;
+  const to =
+    move ??
+    ((x: number, y: number) => {
+      popupAt.set(name, [x, y]);
+      cmd('windowMove', name, x, y);
+    });
+  // A window's own screenX / screenY lag behind moves made by the player: use where it was put.
+  const [vx, vy] = (!own && popupAt.get(name)) || [view.screenX, view.screenY];
+  const offX = e.screenX - vx;
+  const offY = e.screenY - vy;
+  const doc = view.document;
+  // The main window must stay clickable while its drag runs (the player keeps it solid).
+  if (own) {
+    dragging = true;
+    post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY });
+  }
+  const mv = (ev: MouseEvent) => to(ev.screenX - offX, ev.screenY - offY);
+  const up = () => {
+    doc.removeEventListener('mousemove', mv);
+    doc.removeEventListener('mouseup', up);
+    if (own) {
+      dragging = false;
+      post({ type: 'drag-end' });
+    }
+  };
+  doc.addEventListener('mousemove', mv);
+  doc.addEventListener('mouseup', up);
+}
+
+// ── the skin's own windows (skinamp.window.open) ──
+// Blank, frameless, transparent windows on the skin's origin: the skin moves its own elements
+// into them and drives them from this one script, so every window shares the skin's state.
+const popups = new Map<string, Window>();
+/** Where each of them was last put (screen coordinates). */
+const popupAt = new Map<string, [number, number]>();
+const popupName = (w: Window): string => {
+  for (const [name, p] of popups) if (p === w) return name;
+  return '';
+};
+function livePopups(): [string, Window][] {
+  for (const [name, p] of popups) if (p.closed) popups.delete(name);
+  return [...popups];
+}
+function setupPopup(w: Window, title: string): void {
+  const d = w.document;
+  d.title = title;
+  const base = d.createElement('base');
+  base.href = location.href;
+  d.head.appendChild(base);
+  // The skin's stylesheets, so its classes look the same there.
+  for (const n of document.querySelectorAll('style, link[rel~="stylesheet"]')) d.head.appendChild(d.importNode(n, true));
+  d.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    post({ type: 'menu' });
+  });
+  d.addEventListener('mousedown', (e) => {
+    const t = e.target as Element | null;
+    if (t?.closest?.('[data-drag]') && !t.closest('[data-no-drag], button, input, select, textarea, a')) startDrag(e);
+  });
+}
+const POPUP_NAME = /^[\w-]{1,32}$/;
+const bound = (v: number) => Math.round(Math.max(-100_000, Math.min(100_000, Number(v) || 0)));
+
 // Skins call preventDefault() on mousedown (to stop text selection while dragging), which also
 // stops the click from focusing this frame: focus it here, so the skin's own keys work.
 document.addEventListener('mousedown', () => window.focus(), true);
@@ -177,21 +258,63 @@ document.addEventListener('contextmenu', (e) => {
 // ── video region: the player draws its <video> under the first visible [data-video] element ──
 // The region must stay transparent (the picture shows through it). Anything the skin
 // paints on top, such as controls, stays visible and clickable.
+// In one of the skin's own windows the player can't put its <video> under the region, so it
+// sends the picture there instead, frame by frame, drawn into a canvas in the region.
 let lastRect = '';
+let lastFrames = '';
+let frameCanvas: HTMLCanvasElement | null = null;
+const shownRegion = (d: Document): HTMLElement | null => {
+  const el = d.querySelector<HTMLElement>('[data-video]');
+  if (!el || !el.getClientRects().length || d.defaultView?.getComputedStyle(el).visibility === 'hidden') return null;
+  const r = el.getBoundingClientRect();
+  return r.width >= 2 && r.height >= 2 ? el : null;
+};
 function trackVideoRegion(): void {
   requestAnimationFrame(trackVideoRegion);
-  const el = document.querySelector<HTMLElement>('[data-video]');
+  const el = shownRegion(document);
   let rect: { x: number; y: number; width: number; height: number; radius: number } | null = null;
-  if (el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') {
+  if (el) {
     const r = el.getBoundingClientRect();
-    if (r.width >= 2 && r.height >= 2) {
-      rect = { x: r.left, y: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 };
-    }
+    rect = { x: r.left, y: r.top, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 };
   }
   const key = rect ? [rect.x, rect.y, rect.width, rect.height].map((n) => n.toFixed(1)).join() + rect.radius : '';
-  if (key === lastRect) return;
-  lastRect = key;
-  post({ type: 'video-rect', rect });
+  if (key !== lastRect) {
+    lastRect = key;
+    post({ type: 'video-rect', rect });
+  }
+  // Frames for a region in another window (only when the main window has none).
+  let far: HTMLElement | null = null;
+  if (!el && popups.size) {
+    for (const [, p] of livePopups()) if ((far = shownRegion(p.document))) break;
+  }
+  if (frameCanvas && frameCanvas.parentElement !== far) {
+    frameCanvas.remove();
+    frameCanvas = null;
+  }
+  let frames = '';
+  if (far) {
+    const view = far.ownerDocument.defaultView;
+    const r = far.getBoundingClientRect();
+    const dpr = view?.devicePixelRatio || 1;
+    const w = Math.max(1, Math.min(4096, Math.round(r.width * dpr)));
+    const h = Math.max(1, Math.min(4096, Math.round(r.height * dpr)));
+    frames = `${w}x${h}`;
+    if (!frameCanvas) {
+      frameCanvas = far.ownerDocument.createElement('canvas');
+      frameCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+      if (view?.getComputedStyle(far).position === 'static') far.style.position = 'relative';
+      far.prepend(frameCanvas);
+      lastFrames = '';
+    }
+    if (frames !== lastFrames) {
+      frameCanvas.width = w;
+      frameCanvas.height = h;
+    }
+  }
+  if (frames === lastFrames) return;
+  lastFrames = frames;
+  const [w, h] = frames.split('x').map(Number);
+  post(frames ? { type: 'video-frames', on: true, width: w, height: h } : { type: 'video-frames', on: false });
 }
 requestAnimationFrame(trackVideoRegion);
 
@@ -285,8 +408,49 @@ const api = {
     close: () => cmd('close'),
     minimize: () => cmd('minimize'),
     menu: () => post({ type: 'menu' }),
-    /** Start moving the window from a mousedown event (same as data-drag). */
+    /**
+     * Start moving a window from a mousedown event (same as data-drag). With `move(x, y)` the
+     * skin places the window itself (see startDrag above).
+     */
     startDrag,
+    /**
+     * Opens (or returns) one of the skin's own windows: blank, frameless and transparent, at
+     * screen position x, y, owned by the main window (it minimizes with it). The skin moves its
+     * elements into `win.document.body` and keeps driving them from here; its stylesheets are
+     * copied over. data-drag, the context menu and [data-video] work there too. Returns null
+     * where the player has no such windows. `name`: letters, digits, - and _.
+     */
+    open(name: string, bounds: { x: number; y: number; width: number; height: number }, title = document.title): Window | null {
+      if (!POPUP_NAME.test(name)) return null;
+      let w = popups.get(name);
+      if (!w || w.closed) {
+        let opened: Window | null = null;
+        try {
+          opened = window.open('about:blank', `skinwin:${location.host}:${name}`);
+        } catch {
+          opened = null;
+        }
+        if (!opened) return null;
+        w = opened;
+        setupPopup(w, title);
+        popups.set(name, w);
+      }
+      popupAt.set(name, [bound(bounds.x), bound(bounds.y)]);
+      cmd('windowBounds', name, bound(bounds.x), bound(bounds.y), bound(bounds.width), bound(bounds.height));
+      return w;
+    },
+    /** Moves / resizes a window from open() (screen coordinates). */
+    setBounds(name: string, x: number, y: number, width: number, height: number): void {
+      popupAt.set(name, [bound(x), bound(y)]);
+      cmd('windowBounds', name, bound(x), bound(y), bound(width), bound(height));
+    },
+    /** Closes a window from open(). */
+    closeWindow(name: string): void {
+      const w = popups.get(name);
+      popups.delete(name);
+      popupAt.delete(name);
+      if (w && !w.closed) w.close();
+    },
   },
   /**
    * Strings the skin keeps between runs (settings, presets, window layout), saved by the player
