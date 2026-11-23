@@ -27,11 +27,15 @@ npx install-electron     # downloads the Electron binary (once)
 npm start                # build + launch
 ```
 
+With Nix (Linux): `nix run` builds and starts it, `nix build` leaves it in `./result`, and
+`nix develop` gives a shell with Node, ffmpeg and nixpkgs' Electron for `npm install` / `npm start`.
+Ready-made Windows and Linux builds are on the GitHub releases page.
+
 - Drop audio/video files on the window, or right-click → **Open files…**
 - **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
 - **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / `.vlt` / K-Jöfol files at once.
 - **Winamp classic skins:** the EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar, on the main window and on the playlist. Ctrl+D = double size. Click the time to switch to remaining time, click the visualizer for spectrum / oscilloscope / off. Z X C V B = previous / play / pause / stop / next. Balance and the EQ preamp work; PRESETS has Winamp's built-in presets, your own (Save / Delete) and loads `.eqf` files. The playlist resizes from its corner, supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons (add URL / folder / files, remove, crop, select, sort, reverse, randomize, file info, new / save / load list). Which windows are open, shaded or doubled, the playlist size and the visualizer are remembered. EQ Auto and Options do nothing yet.
-- **VLC skins:** the theme's playlist and equalizer windows open docked to the main window, where the theme places them (or below it). Drag the theme's resize edges to resize; layouts switch as the theme defines (for example a minimal mode). Not supported yet: maximize, playback speed, always-on-top from the skin (use the player menu), saving and loading playlists, repeat-one, bitmap fonts (drawn with the default font).
+- **VLC skins:** the theme's playlist and equalizer windows open docked to the main window, where the theme places them (or below it). Drag the theme's resize edges to resize; layouts switch as the theme defines (for example a minimal mode). Not supported yet: always-on-top from the skin (use the player menu), a real tree view in playtrees (the playlist is flat), the playback-speed sliders.
 - **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp / K-Jöfol / VLC), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
 - Right-click → **Default skin** goes back to the built-in skin.
@@ -49,6 +53,7 @@ npm start                # build + launch
 |---|---|
 | `npm run build` / `npm run watch` | Bundle main, preload and renderer into `dist/` (esbuild) |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run dist` | Build and package a release for the current OS into `release/` (electron-builder: NSIS installer + zip on Windows, AppImage + tar.gz on Linux) |
 | `npm test` | Parser / script-host / object-model tests against a generated skin |
 | `npm run test-skin` | Generate `samples/OrbitTest.wmz`, a two-view skin that exercises the importer |
 | `npm run test-wsz` | Generate `samples/ClassicTest.wsz`, a synthetic Winamp classic skin with every sprite in a distinct colour |
@@ -191,3 +196,19 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - Ads play as on the site and are never blocked; the window offers YouTube's own **Skip ad** when YouTube does.
    - Later: the YouTube Music pages inside skins (SDK `search` / `browse` commands), liking songs and editing playlists, lyrics, gapless transitions (each track loads in the page, about a second).
    - Caveats: unofficial API, so it can break when YouTube changes it. Respect its terms: no downloading and no ad stripping.
+
+## Releases
+
+Pushing a tag like `v0.2.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml):
+it builds the Windows (installer, zip) and Linux (AppImage, tar.gz) packages on GitHub's runners,
+with the version taken from the tag, and publishes them as a GitHub release. Tags with a `-`
+(`v0.2.0-beta.1`) become pre-releases.
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+## License
+
+GPL v2 ([LICENSE](LICENSE)). The bundled ffmpeg binary ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static))
+is a separate program under its own license (GPL v3), run as a child process.

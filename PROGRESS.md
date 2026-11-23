@@ -3,6 +3,33 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (packaging)
+
+### Done
+
+- **License**: GPL v2 only (`LICENSE`, `package.json`). The bundled ffmpeg-static binary is GPL v3,
+  a separate program run as a child process.
+- **Packaging** (`npm run dist`, electron-builder): Windows NSIS installer + zip, Linux AppImage +
+  tar.gz, into `release/`. ffmpeg-static is unpacked from the asar (the path rewrite in
+  `main/ffmpeg.ts` already expected that). npm 11's `allowScripts` approves the install scripts of
+  ffmpeg-static, esbuild and electron-winstaller.
+- **Release workflow** (`.github/workflows/release.yml`): a `v*` tag builds on Windows and Ubuntu
+  runners (version from the tag, `npm test` first) and publishes a GitHub release.
+- **Nix flake**: `packages.default` (buildNpmPackage with `importNpmLock`, so no deps hash; nixpkgs'
+  Electron and ffmpeg via `SKINAMP_FFMPEG`; a desktop entry), `apps.default`, `devShells.default`.
+
+### Verified
+
+- `npm run dist` on Windows: installer and zip built; the unpacked app starts, renders the
+  remembered skin, and its ffmpeg is in `app.asar.unpacked`.
+
+### Not verified
+
+- The flake (no Nix on this machine): needs `nix build` / `nix run` on Linux, then `flake.lock`
+  committed.
+- The workflow and the Linux packages: only run once a tag is pushed.
+- No app icon yet (electron-builder uses Electron's), no code signing.
+
 ## 2026-11-23 (later)
 
 ### Done: the WMP gaps
