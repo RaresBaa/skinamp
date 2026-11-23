@@ -8,7 +8,7 @@ import { extractSubtitle, ffmpegPath, probe, stopStream, streamStart } from './f
 import { handleMediaProtocol, MEDIA_EXTENSIONS, mediaScheme, pathForUrl } from './mediaProtocol';
 import { describeSidecar, findSidecars, isSubtitlePath, languageName, readSubtitle, SUBTITLE_EXTENSIONS } from './subtitles';
 import { handleSkinProtocol, mountSkin, registerSkinScheme, unmountSkin } from './skinProtocol';
-import { loadSettings, saveSettings } from './settings';
+import { loadSettings, onSettingsChanged, saveSettings, services } from './settings';
 import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
 import { savePlaylist, tracksFromPaths } from './tracks';
 import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
@@ -80,6 +80,25 @@ async function readSkin(path: string): Promise<SkinFile | null> {
     console.error('could not read skin', path, err);
     return null;
   }
+}
+
+/**
+ * "A different skin at every start": any library skin or the built-in one ('default'), other
+ * than the one used last. Unreadable files are skipped. null: the library is empty.
+ */
+async function randomSkin(last: string | undefined): Promise<SkinFile | 'default' | null> {
+  const library = listLibrary().map((s) => s.path);
+  if (!library.length) return null;
+  // The built-in skin is a choice too (lastSkinPath unset means it was the last one).
+  const pool: string[] = [...library.filter((p) => !last || resolve(p) !== resolve(last)), ...(last ? ['default'] : [])];
+  while (pool.length) {
+    const i = Math.floor(Math.random() * pool.length);
+    if (pool[i] === 'default') return 'default';
+    const skin = await readSkin(pool[i]);
+    if (skin) return skin;
+    pool.splice(i, 1);
+  }
+  return null;
 }
 
 function createWindow(): void {
@@ -279,6 +298,10 @@ function toggleAlwaysOnTop(): void {
 
 /** Shortcut actions: window and app ones here, playback and file ones in the player's renderer. */
 function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
+  // A turned-off service's keys do nothing (the renderer explains for Ctrl+R / Ctrl+H).
+  const on = services();
+  if (!on.ytMusic && ['ytm-open', 'ytm-search', 'ytm-skip-ad'].includes(action)) return;
+  if (!on.navidrome && ['nd-open', 'nd-search'].includes(action)) return;
   switch (action) {
     case 'skin-library': return openLibraryBrowser();
     case 'toggle-on-top': return toggleAlwaysOnTop();
@@ -497,8 +520,29 @@ function registerIpc(): void {
 
   ipcMain.handle('skin:last', async () => {
     if (cliSkin) return readSkin(resolve(cliSkin));
-    const path = loadSettings().lastSkinPath;
+    const settings = loadSettings();
+    if (settings.randomSkin) {
+      const skin = await randomSkin(settings.lastSkinPath);
+      if (skin === 'default') {
+        saveSettings({ lastSkinPath: undefined });
+        return null;
+      }
+      if (skin) {
+        saveSettings({ lastSkinPath: skin.path });
+        return skin;
+      }
+    }
+    const path = settings.lastSkinPath;
     return path ? readSkin(path) : null;
+  });
+
+  ipcMain.handle('services:get', () => services());
+  let lastServices = JSON.stringify(services());
+  onSettingsChanged((st) => {
+    const now = services(st);
+    if (JSON.stringify(now) === lastServices) return;
+    lastServices = JSON.stringify(now);
+    if (win && !win.isDestroyed()) win.webContents.send('services:changed', now);
   });
 
   ipcMain.handle('skin:forget', () => saveSettings({ lastSkinPath: undefined }));
@@ -606,6 +650,9 @@ function registerIpc(): void {
     const m = mediaMenu;
     const like = ytNowPlayingLike();
     const star = ndNowPlayingStar();
+    const settings = loadSettings();
+    const on = services(settings);
+    const hidden = (show: boolean, item: Electron.MenuItemConstructorOptions) => (show ? [item] : []);
     Menu.buildFromTemplate([
       { label: 'Open files…', ...keys('open-files'), click: send('open-files') },
       { label: 'Add folder…', ...keys('open-folder'), click: send('open-folder') },
@@ -616,7 +663,7 @@ function registerIpc(): void {
           { label: 'Save playlist…', ...keys('save-playlist'), click: send('save-playlist') },
         ],
       },
-      {
+      ...hidden(on.ytMusic, {
         label: 'YouTube Music',
         submenu: [
           { label: 'Open YouTube Music…', ...keys('ytm-open'), click: () => openYtMusicWindow() },
@@ -632,8 +679,8 @@ function registerIpc(): void {
           },
           { label: 'Skip the ad', ...keys('ytm-skip-ad'), click: () => skipYtAd() },
         ],
-      },
-      {
+      }),
+      ...hidden(on.navidrome, {
         label: 'Navidrome',
         submenu: [
           { label: 'Open Navidrome…', ...keys('nd-open'), click: () => openNavidromeWindow() },
@@ -647,7 +694,7 @@ function registerIpc(): void {
             click: send('ytm-like'),
           },
         ],
-      },
+      }),
       {
         label: 'Audio track',
         enabled: m.audio.length > 1,
@@ -684,6 +731,33 @@ function registerIpc(): void {
       },
       { label: 'Default skin', click: send('default-skin') },
       { type: 'separator' },
+      {
+        label: 'Settings',
+        submenu: [
+          {
+            label: 'YouTube Music',
+            type: 'checkbox',
+            checked: on.ytMusic,
+            toolTip: 'Off: no YouTube Music window, nothing sent to YouTube, its menu and keys hidden',
+            click: (item) => saveSettings({ ytMusicEnabled: item.checked }),
+          },
+          {
+            label: 'Navidrome',
+            type: 'checkbox',
+            checked: on.navidrome,
+            toolTip: 'Off: no Navidrome window, nothing sent to the server (the login is kept)',
+            click: (item) => saveSettings({ navidromeEnabled: item.checked }),
+          },
+          { type: 'separator' },
+          {
+            label: 'A different skin at every start',
+            type: 'checkbox',
+            checked: settings.randomSkin === true,
+            toolTip: 'Picks a skin from the library each time the player starts',
+            click: (item) => saveSettings({ randomSkin: item.checked }),
+          },
+        ],
+      },
       {
         label: 'Always on top',
         type: 'checkbox',
@@ -732,6 +806,7 @@ app.whenReady().then(() => {
   });
   createWindow();
   if (process.argv.includes('--library')) openLibraryBrowser();
+  // (Both do nothing while their service is turned off.)
   if (process.argv.includes('--ytmusic')) openYtMusicWindow();
   if (process.argv.includes('--navidrome')) openNavidromeWindow();
 });

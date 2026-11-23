@@ -7,6 +7,7 @@ import { itemToTrack, ytmUrl, type YtItem, type YtPlayerCommand, type YtQueueMod
 import { LIBRARY_PAGES, YTM_ORIGIN, type LibraryPage } from './innertube';
 import { YtPlayerHost } from './player';
 import { coverDataUrl, hasSignInCookie, innerTube, signOut, YTM_PARTITION, ytSession } from './session';
+import { onSettingsChanged, services } from '../settings';
 
 export interface YtMusicHost {
   mainWindow(): BrowserWindow | null;
@@ -21,9 +22,14 @@ const likes = new Map<string, boolean>();
 
 const FILTERS: YtSearchFilter[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'];
 const MODES: YtQueueMode[] = ['play', 'next', 'queue'];
+/** Off (right-click → Settings): no windows, no hidden page, no requests to YouTube. */
+const enabled = () => services().ytMusic;
+export const YTM_OFF = 'YouTube Music is turned off (right-click → Settings)';
+
 const isId = (s: unknown, max = 2000): s is string => typeof s === 'string' && s.length > 0 && s.length <= max && /^[\w.%=+/-]+$/.test(s);
 
 export function openYtMusicWindow(focusSearch = false): void {
+  if (!enabled()) return;
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
@@ -64,6 +70,7 @@ function notifyAccount(): void {
 
 /** music.youtube.com in a normal window, in the shared session: the user signs in with Google there. */
 function openSignIn(): void {
+  if (!enabled()) return;
   if (signInWin && !signInWin.isDestroyed()) return void signInWin.focus();
   const win = new BrowserWindow({
     width: 520,
@@ -106,7 +113,7 @@ function rememberLike(videoId: string, liked: boolean): void {
 
 /** Looks up the playing song's like status, so the menu and the window can show it. */
 async function fetchLike(videoId: string): Promise<void> {
-  if (!(await hasSignInCookie())) return;
+  if (!enabled() || !(await hasSignInCookie())) return;
   try {
     const liked = await innerTube().likeStatus(videoId);
     if (liked !== null) rememberLike(videoId, liked);
@@ -118,6 +125,7 @@ async function fetchLike(videoId: string): Promise<void> {
 /** Likes or unlikes a song (`liked` omitted: toggles it). Resolves to the new status. */
 export async function setYtLike(videoId: string, liked?: boolean): Promise<boolean> {
   if (!isId(videoId, 20)) throw new Error('bad song');
+  if (!enabled()) throw new Error(YTM_OFF);
   if (!(await hasSignInCookie())) throw new Error('Sign in to YouTube Music to like songs');
   const yt = innerTube();
   const next = liked ?? !(likes.get(videoId) ?? (await yt.likeStatus(videoId)) ?? false);
@@ -181,11 +189,22 @@ export function registerYtMusic(host: YtMusicHost): void {
     },
   });
 
+  // Turned off: everything YouTube goes away at once. The playlist keeps its YouTube Music
+  // tracks; they just don't play until it's turned back on.
+  onSettingsChanged((s) => {
+    if (services(s).ytMusic) return;
+    for (const w of [browser, signInWin]) if (w && !w.isDestroyed()) w.destroy();
+    browser = signInWin = null;
+    player?.dispose();
+    nowPlaying = '';
+  });
+
   // ── The YouTube Music window ──
   const fromBrowser = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => !!browser && !browser.isDestroyed() && e.sender === browser.webContents;
   const handle = (channel: string, fn: (...args: any[]) => Promise<unknown>) =>
     ipcMain.handle(channel, (e, ...args) => {
       if (!fromBrowser(e)) throw new Error('not allowed');
+      if (!enabled()) throw new Error(YTM_OFF);
       return fn(...args);
     });
 
@@ -231,12 +250,16 @@ export function registerYtMusic(host: YtMusicHost): void {
   });
 
   // ── The player (main window) ──
+  // (While turned off, only "load" answers: with an error, so the player says why it can't play.)
   const fromMain = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => e.sender === host.mainWindow()?.webContents;
+  const fromMainOn = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => fromMain(e) && enabled();
   ipcMain.on('ytm:load', (e, videoId: unknown, autoplay: unknown) => {
-    if (fromMain(e) && isId(videoId, 20)) player?.load(videoId, autoplay === true);
+    if (!fromMain(e) || !isId(videoId, 20)) return;
+    if (enabled()) return player?.load(videoId, autoplay === true);
+    e.sender.send('ytm:status', { videoId, state: 'error', error: YTM_OFF, position: 0, duration: 0, ad: false });
   });
   ipcMain.on('ytm:command', (e, cmd: unknown) => {
-    if (!fromMain(e) || !cmd || typeof cmd !== 'object') return;
+    if (!fromMainOn(e) || !cmd || typeof cmd !== 'object') return;
     const c = cmd as YtPlayerCommand;
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
     switch (c.type) {
@@ -262,16 +285,16 @@ export function registerYtMusic(host: YtMusicHost): void {
     }
   });
   ipcMain.on('ytm:video-signal', (e, m: unknown) => {
-    if (!fromMain(e) || !m || typeof m !== 'object') return;
+    if (!fromMainOn(e) || !m || typeof m !== 'object') return;
     const s = m as YtVideoSignal;
     if (s.type === 'hello') return player?.videoSignal({ type: 'hello' });
     if (s.type === 'answer' && Number.isInteger(s.sid) && typeof s.sdp === 'string' && s.sdp.length < 200_000) {
       player?.videoSignal({ type: 'answer', sid: s.sid, sdp: s.sdp });
     }
   });
-  ipcMain.handle('ytm:cover', (e, url: unknown) => (fromMain(e) && typeof url === 'string' ? coverDataUrl(url) : null));
+  ipcMain.handle('ytm:cover', (e, url: unknown) => (fromMainOn(e) && typeof url === 'string' ? coverDataUrl(url) : null));
   ipcMain.handle('ytm:more', async (e, token: unknown) => {
-    if (!fromMain(e) || typeof token !== 'string' || token.length > 4000) return { tracks: [] };
+    if (!fromMainOn(e) || typeof token !== 'string' || token.length > 4000) return { tracks: [] };
     const more = await innerTube().more(token);
     return { tracks: more.items.map(itemToTrack).filter((t): t is Track => !!t), continuation: more.continuation };
   });
@@ -284,6 +307,7 @@ export function registerYtMusic(host: YtMusicHost): void {
   ipcMain.handle('ytm:radio', async (e, seed: unknown) => {
     const main = host.mainWindow();
     if (!fromMain(e) || !main || !seed || typeof seed !== 'object') return 0;
+    if (!enabled()) throw new Error(YTM_OFF);
     const { videoId, query } = seed as { videoId?: unknown; query?: unknown };
     let id = isId(videoId, 20) ? videoId : undefined;
     if (!id && typeof query === 'string' && query.trim() && query.length <= 300) {
@@ -302,7 +326,7 @@ export function registerYtMusic(host: YtMusicHost): void {
 
 /** Presses YouTube's "Skip ad" in the hidden player (a no-op when no ad plays). */
 export function skipYtAd(): void {
-  player?.command({ type: 'skipAd' });
+  if (enabled()) player?.command({ type: 'skipAd' });
 }
 
 export function disposeYtMusic(): void {

@@ -1,5 +1,5 @@
 import { addFolder, loadPlaylistFile, savePlaylistFile } from './core/playlistIo';
-import type { SkinFile } from '../shared/api';
+import type { ServiceSettings, SkinFile } from '../shared/api';
 import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
@@ -214,8 +214,21 @@ function installNavidromeQueue(): void {
   });
 }
 
+/** Which online services are on (right-click → Settings); kept current by the main process. */
+let services: ServiceSettings = { ytMusic: true, navidrome: true };
+const YTM_OFF = 'YouTube Music is turned off (right-click → Settings)';
+const ND_OFF = 'Navidrome is turned off (right-click → Settings)';
+
+/** A track of a turned-off service: why it can't play, or null. */
+function offReason(url: string): string | null {
+  if (!services.ytMusic && ytmVideoId(url)) return YTM_OFF;
+  if (!services.navidrome && ndSongId(url)) return ND_OFF;
+  return null;
+}
+
 /** A YouTube Music radio from the current song: its own, or the best match for a local file's tags. */
 async function startRadio(): Promise<void> {
+  if (!services.ytMusic) return toast(YTM_OFF, 5000);
   const t = player.current;
   if (!t) return toast('Play something first, then start a radio from it');
   const videoId = ytmVideoId(t.url) ?? undefined;
@@ -235,6 +248,7 @@ async function toggleLike(): Promise<void> {
   const t = player.current;
   const songId = t ? ndSongId(t.url) : null;
   if (t && songId) {
+    if (!services.navidrome) return toast(ND_OFF, 5000);
     try {
       const on = await window.api.nd.toggleStar(songId);
       toast(on ? `Starred "${t.title}"` : `Unstarred "${t.title}"`);
@@ -245,6 +259,7 @@ async function toggleLike(): Promise<void> {
   }
   const videoId = t ? ytmVideoId(t.url) : null;
   if (!t || !videoId) return toast('Only YouTube Music and Navidrome songs can be liked');
+  if (!services.ytMusic) return toast(YTM_OFF, 5000);
   try {
     const liked = await window.api.ytm.toggleLike(videoId);
     toast(liked ? `Liked "${t.title}"` : `Removed "${t.title}" from your liked songs`);
@@ -259,6 +274,17 @@ async function boot(): Promise<void> {
   setInputDebug(!!dev.logInput);
   // Debug runs (SKINAMP_LOG=1): reach the core from devtools.
   if (dev.logInput) (window as unknown as { skinampPlayer: PlayerCore }).skinampPlayer = player;
+
+  services = await window.api.services.get();
+  window.api.services.onChanged((s) => {
+    services = s;
+    // A song of the service just turned off can't go on playing.
+    const t = player.current;
+    if (t && offReason(t.url) && player.state !== 'stopped') {
+      player.stop();
+      toast(offReason(t.url)!, 5000);
+    }
+  });
 
   const last = await window.api.lastSkin();
   // --skin (dev/testing) and library skins don't need re-importing.
@@ -287,7 +313,11 @@ async function boot(): Promise<void> {
     });
   player.on('tracks', syncMenu);
   player.on('track', syncMenu);
-  player.on('error', () => player.lastError && toast(player.lastError, 5000));
+  player.on('error', () => {
+    const t = player.current;
+    const why = t && offReason(t.url);
+    if (why || player.lastError) toast(why || player.lastError, 5000);
+  });
   window.api.onSkinDropped((file) => void useSkin(file));
   window.api.onLibrarySkinChosen(async (path) => {
     const file = await window.api.loadLibrarySkin(path);

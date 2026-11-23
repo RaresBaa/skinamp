@@ -9,7 +9,7 @@ import {
   type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdQueueMode,
 } from '../../shared/navidrome';
 import { NATIVE_EXTENSIONS, serveMediaHost } from '../mediaProtocol';
-import { loadSettings, saveSettings } from '../settings';
+import { loadSettings, onSettingsChanged, saveSettings, services } from '../settings';
 import { makeToken, normalizeServer, Subsonic, SubsonicError, type SubsonicLogin } from './subsonic';
 
 export interface NavidromeHost {
@@ -22,6 +22,10 @@ let client: Promise<Subsonic | null> | undefined;
 let serverName = '';
 /** The Navidrome song playing, and whether it's starred (looked up when it starts). */
 let nowPlaying: { id: string; starred?: boolean } = { id: '' };
+
+/** Off (right-click → Settings): no window, no requests to the server. The login is kept. */
+const enabled = () => services().navidrome;
+export const ND_OFF = 'Navidrome is turned off (right-click → Settings)';
 
 const MODES: NdQueueMode[] = ['play', 'next', 'queue'];
 const fetchFn = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => net.fetch(url, { ...init, cache: 'no-store' } as RequestInit);
@@ -56,6 +60,7 @@ function api(): Promise<Subsonic | null> {
 }
 
 async function need(): Promise<Subsonic> {
+  if (!enabled()) throw new Error(ND_OFF);
   const c = await api();
   if (!c) throw new Error('Connect to a Navidrome server first');
   return c;
@@ -142,7 +147,7 @@ export async function ndPlaylistLocation(url: string): Promise<string | null> {
 }
 
 export async function ndTrackFromLocation(location: string, title: string, artist: string, duration: number): Promise<Track | null> {
-  if (!/^https?:\/\/.*\/rest\/stream/.test(location)) return null;
+  if (!enabled() || !/^https?:\/\/.*\/rest\/stream/.test(location)) return null;
   const c = await api();
   if (!c || !location.startsWith(`${c.login.server}/rest/stream`)) return null;
   let u: URL;
@@ -204,12 +209,14 @@ function idOf(url: URL): string | null {
 
 function serveMedia(): void {
   serveMediaHost(ND_HOST, async (request, url) => {
+    if (!enabled()) return new Response(ND_OFF, { status: 503 });
     const id = idOf(url);
     const c = await api();
     if (!id || !c) return new Response('not found', { status: 404 });
     return proxy(c.streamUrl(id, url.search === '?mp3'), request);
   });
   serveMediaHost(ND_ART_HOST, async (request, url) => {
+    if (!enabled()) return new Response(ND_OFF, { status: 503 });
     const id = idOf(url);
     const c = await api();
     if (!id || !c) return new Response('not found', { status: 404 });
@@ -221,6 +228,7 @@ function serveMedia(): void {
 // ───────── the Navidrome window ─────────
 
 export function openNavidromeWindow(focusSearch = false): void {
+  if (!enabled()) return;
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
@@ -275,11 +283,18 @@ const message = (err: unknown) => (err instanceof SubsonicError || err instanceo
 
 export function registerNavidrome(host: NavidromeHost): void {
   serveMedia();
+  onSettingsChanged((s) => {
+    if (services(s).navidrome) return;
+    if (browser && !browser.isDestroyed()) browser.destroy();
+    browser = null;
+    nowPlaying = { id: '' };
+  });
 
   const fromBrowser = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => !!browser && !browser.isDestroyed() && e.sender === browser.webContents;
   const handle = (channel: string, fn: (...args: any[]) => Promise<unknown>) =>
     ipcMain.handle(channel, async (e, ...args) => {
       if (!fromBrowser(e)) throw new Error('not allowed');
+      if (!enabled()) throw new Error(ND_OFF);
       try {
         return await fn(...args);
       } catch (err) {
@@ -329,7 +344,7 @@ export function registerNavidrome(host: NavidromeHost): void {
   // The player reports what it plays: "now playing" when a song starts (an empty id when it
   // plays something else), a scrobble once it has played long enough.
   ipcMain.on('nd:scrobble', async (e, id: unknown, submission: unknown) => {
-    if (!fromMain(e) || (id !== '' && !isNdId(id))) return;
+    if (!fromMain(e) || !enabled() || (id !== '' && !isNdId(id))) return;
     const c = await api();
     if (!submission) {
       if (id !== nowPlaying.id) {

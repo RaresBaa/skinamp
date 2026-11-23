@@ -33,7 +33,7 @@ export interface PlayerSnapshot {
   /** Playback speed, 1 = normal. */
   rate: number;
   track: SnapshotTrack | null;
-  playlist: { url: string; title: string; artist: string; duration: number }[];
+  playlist: { url: string; title: string; artist: string; album: string; duration: number }[];
   index: number;
   /** gains and preamp in dB. */
   eq: { enabled: boolean; gains: number[]; preamp: number };

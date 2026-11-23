@@ -236,6 +236,12 @@ export type ContextAction =
   | 'ytm-radio'
   | 'ytm-like';
 
+/** The online services and whether each is on. Off = no windows, no network, menus hidden. */
+export interface ServiceSettings {
+  ytMusic: boolean;
+  navidrome: boolean;
+}
+
 export interface PlayerApi {
   platform: NodeJS.Platform;
   /** Shows an open dialog and returns the picked tracks. */
@@ -323,6 +329,12 @@ export interface PlayerApi {
 
   ytm: YtPlayerApi;
   nd: NdPlayerApi;
+
+  /** Which online services are turned on (right-click → Settings). */
+  services: {
+    get(): Promise<ServiceSettings>;
+    onChanged(cb: (s: ServiceSettings) => void): void;
+  };
 
   /** Dev flags from the command line (--screenshot=…, --autoplay, --import). */
   devOptions(): { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean };

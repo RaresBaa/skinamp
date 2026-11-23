@@ -200,7 +200,7 @@ skinamp.storage.keys();
 ```
 
 The full snapshot looks like this:
-`{playState, position, duration, volume, muted, balance, shuffle, repeat, repeatOne, rate, track{url, title, artist, album, fileName?, duration, cover?, bitrate? (kbps), sampleRate? (Hz), channels?}, playlist[{url, title, artist, duration}], index, eq{enabled, gains[10], preamp}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
+`{playState, position, duration, volume, muted, balance, shuffle, repeat, repeatOne, rate, track{url, title, artist, album, fileName?, duration, cover?, bitrate? (kbps), sampleRate? (Hz), channels?}, playlist[{url, title, artist, album, duration}], index, eq{enabled, gains[10], preamp}, video{width, height}|null, videoFit, fullscreen, audioTracks[{label, lang}], audioTrack, subtitleTracks[{label, lang}], subtitleTrack}`.
 
 ### Sandbox
 

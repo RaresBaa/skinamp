@@ -3,6 +3,7 @@
 // The media keys are registered system-wide.
 import { app, BrowserWindow, dialog, globalShortcut, session } from 'electron';
 import { matchShortcut, OTHER_KEYS, SHORTCUTS, type ShortcutAction } from '../shared/shortcuts';
+import { services } from './settings';
 
 export interface ShortcutHost {
   /** The player's own windows (main and skin views), where every shortcut applies. */
@@ -44,11 +45,14 @@ export function installShortcuts(host: ShortcutHost): void {
   app.on('will-quit', () => globalShortcut.unregisterAll());
 }
 
-/** F1: every shortcut, grouped. */
+/** F1: every shortcut, grouped (without the sections of a service that's turned off). */
 export function showShortcutsHelp(parent: BrowserWindow | null): void {
+  const on = services();
+  const off = [...(on.ytMusic ? [] : ['YouTube Music']), ...(on.navidrome ? [] : ['Navidrome'])];
   const lines: string[] = [];
   let group = '';
   for (const s of SHORTCUTS) {
+    if (off.includes(s.group)) continue;
     if (s.group !== group) {
       group = s.group;
       lines.push('', group.toUpperCase());
@@ -57,7 +61,11 @@ export function showShortcutsHelp(parent: BrowserWindow | null): void {
     lines.push(`  ${s.accelerator}:  ${s.label}${s.scope === 'player' ? '' : ' (in every window)'}`);
   }
   lines.push('', 'ELSEWHERE');
-  for (const k of OTHER_KEYS) lines.push(`  ${k.keys}:  ${k.label} (${k.where})`);
+  for (const k of OTHER_KEYS) {
+    // "YouTube Music, Navidrome, skin library" → without the services that are off.
+    const where = k.where.split(', ').filter((w) => !off.includes(w)).join(', ');
+    if (where) lines.push(`  ${k.keys}:  ${k.label} (${where})`);
+  }
   const opts: Electron.MessageBoxOptions = {
     type: 'info',
     title: 'Keyboard shortcuts',

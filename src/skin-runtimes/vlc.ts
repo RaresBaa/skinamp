@@ -741,7 +741,17 @@ class TextCtl extends Ctl {
 }
 const lineHeight = (f: VltFont) => (f.bitmap ? bitmapFontMetrics(f.bitmap.kind).height : Math.ceil(f.size * 1.25));
 
-/** Playlist / Playtree (shown flat): rows of the player's playlist. */
+/** One row of a Playlist / Playtree: an album node of the tree, or a playlist entry. */
+type ListRow = { node: string; label: string; first: number; last: number; open: boolean } | { item: number; depth: number };
+/** Album nodes the user closed (by name; they stay closed while the playlist changes). */
+const closedNodes = new Set<string>();
+
+/**
+ * Playlist / Playtree: rows of the player's playlist. A Playtree (unless `flat`) shows it as a
+ * tree, the way VLC does: runs of two or more tracks from the same album become a node, drawn
+ * with openimage / closedimage and opened or closed by a click; tracks are drawn with itemimage,
+ * indented under their node.
+ */
 class ListCtl extends Ctl {
   readonly dom = document.createElement('div');
   private anchor = -1;
@@ -753,54 +763,93 @@ class ListCtl extends Ctl {
     const bg = bitmap(this.a.bgimage);
     if (bg) Object.assign(this.dom.style, { backgroundImage: `url("${bg.url}")`, backgroundRepeat: 'repeat' });
   }
-  /** A Playtree (not flat) draws its items with itemimage, indented like tree leaves. */
-  private icon(): VltBitmap | undefined {
-    return this.node.tag === 'PLAYTREE' && !bool(this.a.flat) ? bitmap(this.a.itemimage) : undefined;
+  private get isTree(): boolean {
+    return this.node.tag === 'PLAYTREE' && !bool(this.a.flat);
+  }
+  private rows(): ListRow[] {
+    const list = state?.playlist ?? [];
+    if (!this.isTree) return list.map((_, i) => ({ item: i, depth: 0 }));
+    const out: ListRow[] = [];
+    for (let i = 0; i < list.length; ) {
+      const album = list[i].album?.trim();
+      let j = i + 1;
+      while (album && j < list.length && list[j].album?.trim() === album) j++;
+      if (!album || j - i < 2) {
+        out.push({ item: i, depth: 0 });
+        i++;
+        continue;
+      }
+      const artists = new Set(list.slice(i, j).map((t) => t.artist).filter(Boolean));
+      const label = artists.size === 1 ? `${[...artists][0]} - ${album}` : album;
+      const open = !closedNodes.has(label);
+      out.push({ node: label, label, first: i, last: j - 1, open });
+      if (open) for (let k = i; k < j; k++) out.push({ item: k, depth: 1 });
+      i = j;
+    }
+    return out;
   }
   private rowH(): number {
-    return Math.max(lineHeight(fontOf(this.a.font)), this.icon()?.h ?? 0);
+    const icons = ['itemimage', 'openimage', 'closedimage'].map((k) => (this.isTree ? bitmap(this.a[k])?.h ?? 0 : 0));
+    return Math.max(lineHeight(fontOf(this.a.font)), ...icons);
   }
-  private firstRow(): number {
-    const n = state?.playlist.length ?? 0;
+  private firstRow(n: number): number {
     const visible = Math.floor(this.rect.height / this.rowH());
     return Math.round(listScroll * Math.max(0, n - visible));
   }
+  private iconEl(b: VltBitmap | undefined, fallback: string, indent: number): HTMLElement {
+    const ic = document.createElement('span');
+    const w = b?.w ?? 12;
+    Object.assign(ic.style, { display: 'inline-block', width: `${w}px`, verticalAlign: 'middle', marginRight: '3px', marginLeft: `${indent}px` });
+    if (b) Object.assign(ic.style, { height: `${b.h}px`, backgroundImage: `url("${b.url}")`, backgroundRepeat: 'no-repeat' });
+    else ic.textContent = fallback;
+    return ic;
+  }
   update(): void {
     const list = state?.playlist ?? [];
+    const all = this.rows();
     const h = this.rowH();
-    const first = this.firstRow();
-    const count = Math.min(list.length - first, Math.ceil(this.rect.height / h));
+    const first = this.firstRow(all.length);
+    const count = Math.min(all.length - first, Math.ceil(this.rect.height / h));
     const rows: HTMLElement[] = [];
     const hasBg = !!bitmap(this.a.bgimage);
-    const icon = this.icon();
+    const item = this.isTree ? bitmap(this.a.itemimage) : undefined;
+    const indent = item?.w ?? bitmap(this.a.openimage)?.w ?? 12;
     for (let k = 0; k < count; k++) {
-      const i = first + k;
+      const r = all[first + k];
       const row = document.createElement('div');
-      const it = list[i];
-      row.textContent = `${i + 1}. ${[it.artist, it.title].filter(Boolean).join(' - ') || it.url.split(/[\\/]/).pop()}`;
       row.style.height = row.style.lineHeight = `${h}px`;
-      if (icon) {
-        const ic = document.createElement('span');
-        Object.assign(ic.style, {
-          display: 'inline-block', width: `${icon.w}px`, height: `${icon.h}px`, verticalAlign: 'middle', marginRight: '3px',
-          backgroundImage: `url("${icon.url}")`, backgroundRepeat: 'no-repeat',
-        });
-        row.prepend(ic);
+      if ('node' in r) {
+        row.textContent = r.label;
+        row.prepend(this.iconEl(bitmap(this.a[r.open ? 'openimage' : 'closedimage']), r.open ? '▾' : '▸', 0));
+        if (!hasBg) row.style.background = ((first + k) % 2 ? this.a.bgcolor2 : this.a.bgcolor1) ?? '#FFFFFF';
+      } else {
+        const i = r.item;
+        const it = list[i];
+        const name = [it.artist, it.title].filter(Boolean).join(' - ') || it.url.split(/[\\/]/).pop();
+        row.textContent = this.isTree ? `${r.depth ? it.title || name : name}` : `${i + 1}. ${name}`;
+        if (item || r.depth) row.prepend(this.iconEl(item, '', r.depth * indent));
+        if (i === state?.index) row.style.color = this.a.playcolor ?? '#FF0000';
+        if (selection.has(i)) row.style.background = this.a.selcolor ?? '#0000FF';
+        else if (!hasBg) row.style.background = ((first + k) % 2 ? this.a.bgcolor2 : this.a.bgcolor1) ?? '#FFFFFF';
       }
-      if (i === state?.index) row.style.color = this.a.playcolor ?? '#FF0000';
-      if (selection.has(i)) row.style.background = this.a.selcolor ?? '#0000FF';
-      else if (!hasBg) row.style.background = (i % 2 ? this.a.bgcolor2 : this.a.bgcolor1) ?? '#FFFFFF';
       rows.push(row);
     }
     this.dom.replaceChildren(...rows);
     if (!hasBg && !count) this.dom.style.background = this.a.bgcolor1 ?? '#FFFFFF';
   }
-  private rowAt(m: Mouse): number {
-    const i = this.firstRow() + Math.floor((m.y - this.rect.top) / this.rowH());
-    return i < (state?.playlist.length ?? 0) ? i : -1;
+  private rowAt(m: Mouse): ListRow | undefined {
+    const all = this.rows();
+    return all[this.firstRow(all.length) + Math.floor((m.y - this.rect.top) / this.rowH())];
   }
   override down(m: Mouse): void {
-    const i = this.rowAt(m);
+    const r = this.rowAt(m);
+    if (r && 'node' in r) {
+      // A click on an album opens or closes it.
+      if (r.open) closedNodes.add(r.node);
+      else closedNodes.delete(r.node);
+      return render();
+    }
+    const i = r ? r.item : -1;
     if (i < 0) {
       selection.clear();
     } else if (m.e.shiftKey && this.anchor >= 0) {
@@ -817,11 +866,12 @@ class ListCtl extends Ctl {
     render();
   }
   override dbl(m: Mouse): void {
-    const i = this.rowAt(m);
-    if (i >= 0) sk.player.playIndex(i);
+    const r = this.rowAt(m);
+    // An album plays from its first track (its two clicks opened and closed it again).
+    if (r) sk.player.playIndex('node' in r ? r.first : r.item);
   }
   override wheel(dy: number): void {
-    const n = state?.playlist.length ?? 0;
+    const n = this.rows().length;
     const visible = Math.floor(this.rect.height / this.rowH());
     if (n <= visible) return;
     listScroll = Math.max(0, Math.min(1, listScroll + (Math.sign(dy) * 3) / (n - visible)));

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { ContextAction, PlayerApi, SkinFile, SubtitleFile, Track } from '../shared/api';
+import type { ContextAction, PlayerApi, ServiceSettings, SkinFile, SubtitleFile, Track } from '../shared/api';
 import type { YtPlayerStatus, YtQueueMode, YtVideoSignal } from '../shared/ytmusic';
 import type { NdQueueMode } from '../shared/navidrome';
 
@@ -126,6 +126,12 @@ const api: PlayerApi = {
     openWindow: () => ipcRenderer.send('ytm:open-window'),
     radio: (seed) => ipcRenderer.invoke('ytm:radio', seed),
     toggleLike: (videoId) => ipcRenderer.invoke('ytm:toggle-like', videoId),
+  },
+  services: {
+    get: () => ipcRenderer.invoke('services:get'),
+    onChanged: (cb) => {
+      ipcRenderer.on('services:changed', (_e, s: ServiceSettings) => cb(s));
+    },
   },
   devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
   captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),

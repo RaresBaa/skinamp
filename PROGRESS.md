@@ -3,6 +3,54 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (settings, small gaps)
+
+### Done
+
+- **Right-click → Settings**, saved in settings.json:
+  - **YouTube Music** on / off (`ytMusicEnabled`). When off:
+    - its windows close and the hidden page is destroyed;
+    - every `ytmwin:` / `ytm:` call is refused, except `ytm:load`, which answers with an error status so the player says why;
+    - the menu, keys and F1 entries are hidden, and `--ytmusic` does nothing;
+    - playlist files skip YouTube links.
+  - **Navidrome** on / off (`navidromeEnabled`). When off:
+    - the window closes;
+    - `media://nd` and `media://nd-art` answer 503, and scrobbles are dropped;
+    - the menu, keys and F1 entries are hidden;
+    - the login stays saved.
+  - The renderer learns the state over `services:get` / `services:changed`. A playing track of a service that's turned off stops, with a toast. Ctrl+R / Ctrl+H explain why they do nothing.
+  - **A different skin at every start** (`randomSkin`): `skin:last` picks a library skin, or the built-in one, other than the last one used. `--skin` wins.
+  - `loadSettings` now keeps the file in memory (the media protocol asks on every request).
+- **VLC playtrees as a tree:**
+  - Runs of 2+ tracks from the same album become nodes, drawn with `openimage` / `closedimage` (▾ / ▸ without them). Tracks are drawn with `itemimage`, indented.
+  - Click a node to open or close it; double-click to play from its first track. Scrolling counts rows.
+  - `flat="true"` and Playlist controls are unchanged.
+  - The SDK's playlist entries now carry `album`. Skins never see paths, so folder nodes aren't possible.
+- **Navidrome ALAC in .m4a:** when Chromium can't decode a song that the server did send (checked with a 2-byte range request), the entry switches to `?mp3` and plays the server's transcode. Saved playlists then keep `&format=mp3`.
+
+### Verified
+
+- Built app, scratch profile, CDP (both services off, `--ytmusic --navidrome`):
+  - no YouTube Music, Navidrome or hidden youtube.com page opened;
+  - radio, like and star are refused with the "turned off" message, and `media://nd` answers 503;
+  - a `ytm:` track stops with the reason and no page loads.
+  - Six starts in a row: a different skin each time, the built-in one included.
+- A fake Subsonic server (ALAC `.m4a` raw, MP3 with `format=mp3`): the song plays through the transcode. A server error answer isn't retried as MP3 ("did not send").
+- `skinpage.mjs` with the test theme switched to `flat="false"`, 7 tracks with albums:
+  - nodes and indented tracks show, and the playing track is highlighted;
+  - a click closes a node, and a double-click on a node sends `playIndex 3`;
+  - the flat theme renders as before.
+- `tsc`, `npm test`.
+
+### Not verified
+
+- The Settings menu with real clicks: the user was at the machine. The click handlers only call `saveSettings`, whose change listeners the CDP runs above covered.
+
+### Left as is
+
+- K-Jöfol dock mode following other programs' windows: Electron can't see other applications' windows without a native module.
+- Mixed DPI (Winamp classic windows) and the unverified shortcuts need real hardware / input.
+
 ## 2026-11-23 (Navidrome)
 
 ### Done
@@ -465,12 +513,15 @@ Roadmap is the plan; this file is the record.
 
 **Known gaps**
 
-- Playlist editing, lyrics (liking came 2026-11-23); YouTube Music pages inside skins; gapless playback.
+(Liking, music videos and ad skipping came on 2026-11-23; Navidrome too, in its own section.)
+
+- Browsing happens only in the YouTube Music window, not inside the skins (SDK `search` / `browse`,
+  Winamp `gen.bmp` / `pledit.txt` colours, a WMP palette).
+- No Ctrl+K quick search across local files and YouTube Music.
+- Playlist editing, lyrics, gapless playback.
 
 **Todo, later**
 
-- Navidrome (Subsonic API) support: browse, search and stream a self-hosted server, with its
-  playlists, stars and scrobbling, as a remote source like YouTube Music.
 - YouTube Music video: check it in WMP / VLC / K-Jöfol video areas and fullscreen, and measure
   audio/video sync (the picture goes through a WebRTC encoder; the audio could be delayed to
   match with a DelayNode in the hidden page's graph if it trails).

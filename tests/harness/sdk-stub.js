@@ -1,6 +1,6 @@
 // Stand-in for the skinamp SDK (src/skin-sdk/sdk.ts) used by tests/harness/skinpage.mjs: a fake
 // player that applies the commands it receives and records them in window.__commands.
-// The page's query string picks the start state: ?state=playing|paused|stopped&tracks=N&video=1&cover=1
+// The page's query string picks the start state: ?state=playing|paused|stopped&tracks=N&video=1&cover=1&albums=1
 (() => {
   const q = new URLSearchParams(location.search);
   const n = Number(q.get('tracks') ?? 3);
@@ -8,6 +8,8 @@
     url: `file:///music/track${i + 1}.mp3`,
     title: ['Harness Tone', 'Second Song With a Rather Long Title That Scrolls', 'Third'][i % 3] + (i >= 3 ? ` ${i + 1}` : ''),
     artist: ['Test Artist', 'Another Band', ''][i % 3],
+    // albums=1: tracks 1-3 share an album, 4-5 another, the rest have none (VLC playtree nodes).
+    album: q.has('albums') ? (i < 3 ? 'First Album' : i < 5 ? 'Second Album' : '') : '',
     duration: 200 + i * 17,
   }));
   const playState = q.get('state') ?? 'stopped';

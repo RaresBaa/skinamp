@@ -66,7 +66,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       track: t
         ? { url: t.url, title: t.title, artist: t.artist, album: t.album, fileName: t.fileName, duration: core.duration, cover, bitrate: t.bitrate, sampleRate: t.sampleRate, channels: t.channels }
         : null,
-      playlist: core.playlist.map((p) => ({ url: p.url, title: p.title, artist: p.artist, duration: p.duration })),
+      playlist: core.playlist.map((p) => ({ url: p.url, title: p.title, artist: p.artist, album: p.album, duration: p.duration })),
       index: core.index,
       eq: { enabled: core.eqEnabled, gains: Array.from({ length: 10 }, (_, i) => core.getEqGain(i)), preamp: core.eqPreampDb },
       video: core.hasVideo ? { width: core.videoWidth, height: core.videoHeight } : null,

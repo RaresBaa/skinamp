@@ -101,6 +101,7 @@ const api: PlayerApi = {
     openWindow: () => {},
   },
   devOptions: () => ({ screenshot: false, autoplay: params.has('file') && params.has('track') }),
+  services: { get: async () => ({ ytMusic: true, navidrome: true }), onChanged: () => {} },
   captureScreenshot: async () => {},
 };
 (window as unknown as { api: PlayerApi }).api = api;

@@ -9,6 +9,7 @@ import {
 import { ytmUrl, ytmVideoId } from '../shared/ytmusic';
 import { ndPlaylistLocation, ndTrackFromLocation } from './navidrome';
 import { isMediaPath, pathForUrl, registerMedia } from './mediaProtocol';
+import { services } from './settings';
 
 const MAX_TRACKS = 20_000;
 
@@ -99,8 +100,11 @@ export async function tracksFromPlaylist(path: string): Promise<Track[]> {
   const mm = await import('music-metadata');
   const base = dirname(path);
   const out: Track[] = [];
+  const ytOn = services().ytMusic;
   for (const e of parsePlaylist(text, path).slice(0, MAX_TRACKS)) {
     const id = youTubeVideoId(e.location) ?? ytmVideoId(e.location);
+    // YouTube links are skipped while YouTube Music is turned off (the cover would come from YouTube).
+    if (id && !ytOn) continue;
     if (id) {
       const [artist, title] = splitLabel(e.title);
       out.push({

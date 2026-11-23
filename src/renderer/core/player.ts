@@ -261,6 +261,24 @@ export class PlayerCore {
       if (this.remoteOn) return;
       this.switching = false;
       this.fixingDuration = false;
+      // A Navidrome song Chromium can't decode although its suffix looked fine (ALAC in .m4a):
+      // ask the server for MP3 instead, and keep asking for this entry (saved playlists too).
+      // (Only when the server does serve the file: an error answer is not a format problem.)
+      const t = this.current;
+      if (t && !this.streaming && /^media:\/\/nd\/[^?]+$/.test(t.url) && m.getAttribute('src') === t.url) {
+        const token = this.loadToken;
+        void fetch(t.url, { headers: { Range: 'bytes=0-1' } })
+          .then((r) => (void r.body?.cancel(), r.ok), () => false)
+          .then((served) => {
+            if (token !== this.loadToken || t !== this.current) return;
+            if (!served) return this.fail('The Navidrome server did not send this song');
+            t.url += '?mp3';
+            m.src = t.url;
+            if (this.wantPlay) void m.play().catch(() => {});
+            this.emit('playlist');
+          });
+        return;
+      }
       // Not something Chromium can play: try again through ffmpeg.
       if (!this.streaming && this.index >= 0 && m.getAttribute('src')) {
         void this.fallbackToStream(this.loadToken);
