@@ -162,6 +162,9 @@ function startDrag(e: MouseEvent): void {
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
 }
+// Skins call preventDefault() on mousedown (to stop text selection while dragging), which also
+// stops the click from focusing this frame: focus it here, so the skin's own keys work.
+document.addEventListener('mousedown', () => window.focus(), true);
 document.addEventListener('mousedown', (e) => {
   const t = e.target as Element | null;
   if (t?.closest?.('[data-drag]') && !t.closest('[data-no-drag], button, input, select, textarea, a')) startDrag(e);

@@ -6,6 +6,8 @@ export interface SnapshotTrack {
   artist: string;
   album: string;
   duration: number;
+  /** The file's name (stable across runs, unlike a local file's url). */
+  fileName?: string;
   /** data: URL of embedded cover art, if any. */
   cover?: string;
   /** kbps, Hz and channel count, when known. */

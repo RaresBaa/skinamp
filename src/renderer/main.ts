@@ -4,6 +4,7 @@ import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
 import { YtRemote } from './core/ytRemote';
+import { ytmVideoId } from '../shared/ytmusic';
 import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
 import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
@@ -156,10 +157,18 @@ function installYtMusicQueue(): void {
     } else if (mode === 'next') {
       const at = player.index >= 0 ? player.index + 1 : player.playlist.length;
       player.insert(at, tracks);
+      // A radio started from the current song keeps growing like one started in the window.
+      if (continuation) radioToken = continuation;
     } else {
       player.add(tracks, false);
     }
-    toast(mode === 'play' ? `YouTube Music: ${tracks[start]?.title ?? ''}` : `${tracks.length} track(s) ${mode === 'next' ? 'play next' : 'added to the playlist'}`);
+    toast(
+      mode === 'play'
+        ? `YouTube Music: ${tracks[start]?.title ?? ''}`
+        : continuation && mode === 'next'
+          ? `Radio: ${tracks.length} songs play next`
+          : `${tracks.length} track(s) ${mode === 'next' ? 'play next' : 'added to the playlist'}`,
+    );
   });
   player.on('playlist', () => {
     if (!player.playlist.length) radioToken = undefined;
@@ -182,6 +191,22 @@ function installYtMusicQueue(): void {
       fetching = false;
     }
   });
+}
+
+/** A YouTube Music radio from the current song: its own, or the best match for a local file's tags. */
+async function startRadio(): Promise<void> {
+  const t = player.current;
+  if (!t) return toast('Play something first, then start a radio from it');
+  const videoId = ytmVideoId(t.url) ?? undefined;
+  const query = videoId ? undefined : [t.artist, t.title].filter(Boolean).join(' ') || t.fileName.replace(/\.[^.]+$/, '');
+  toast(`Starting a radio from "${t.title || t.fileName}"…`, 10000);
+  try {
+    const n = await window.api.ytm.radio({ videoId, query });
+    if (!n) toast('YouTube Music found nothing to start a radio from');
+  } catch (err) {
+    console.warn('[ytmusic] radio failed', err);
+    toast('Could not reach YouTube Music', 5000);
+  }
 }
 
 async function boot(): Promise<void> {
@@ -223,6 +248,27 @@ async function boot(): Promise<void> {
     if (file) await useSkin(file, false);
   });
   window.api.onMenuAction(async (action) => {
+    // Playback shortcuts (src/shared/shortcuts.ts).
+    switch (action) {
+      case 'play-pause': return player.current ? player.toggle() : player.playlist.length ? player.load(0, true) : undefined;
+      case 'stop': return player.stop();
+      case 'next': return player.next();
+      case 'previous': return player.previous();
+      case 'volume-up':
+      case 'volume-down': {
+        const v = Math.max(0, Math.min(1, player.volume + (action === 'volume-up' ? 0.05 : -0.05)));
+        player.setVolume(Math.round(v * 100) / 100);
+        return toast(`Volume ${Math.round(player.volume * 100)}%`, 1200);
+      }
+      case 'mute':
+        player.setMuted(!player.muted);
+        return toast(player.muted ? 'Muted' : 'Sound on', 1200);
+      case 'seek-forward':
+      case 'seek-back':
+        return player.current && player.skipBy(action === 'seek-forward' ? 10 : -10);
+      case 'ytm-radio':
+        return void startRadio();
+    }
     if (action === 'open-files') player.add(await window.api.openFiles());
     if (action === 'open-folder') {
       const n = await addFolder(player);
@@ -273,6 +319,10 @@ async function boot(): Promise<void> {
       const info = {
         skin: skinKind,
         state: player.state,
+        volume: player.volume,
+        muted: player.muted,
+        repeat: player.repeat,
+        shuffle: player.shuffle,
         position: Number(player.position.toFixed(2)),
         duration: Number(player.duration.toFixed(2)),
         track: t ? { title: t.title, artist: t.artist, album: t.album, url: t.url } : null,

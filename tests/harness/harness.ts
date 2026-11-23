@@ -82,6 +82,7 @@ const api: PlayerApi = {
     load: () => {},
     command: () => {},
     cover: async () => null,
+    radio: async () => 0,
     more: async () => ({ tracks: [] }),
     onStatus: () => {},
     onFrame: () => {},

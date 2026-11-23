@@ -24,6 +24,9 @@ const api: YtMusicWindowApi = {
     ipcRenderer.on('ytmwin:now-playing', (_e, id: string) => cb(id));
     ipcRenderer.send('ytmwin:now-playing');
   },
+  onFocusSearch: (cb) => {
+    ipcRenderer.on('ytmwin:focus-search', () => cb());
+  },
 };
 
 contextBridge.exposeInMainWorld('ytm', api);

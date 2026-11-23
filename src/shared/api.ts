@@ -145,6 +145,8 @@ export interface YtMusicWindowApi {
   skipAd(): void;
   /** The video the player is on ('' when it isn't playing YouTube Music). */
   onNowPlaying(cb: (videoId: string) => void): void;
+  /** Ctrl+Shift+Y: put the cursor in the search box. */
+  onFocusSearch(cb: () => void): void;
 }
 
 /** window.api.ytm in the player: the hidden YouTube Music page that plays ytm: tracks. */
@@ -160,6 +162,8 @@ export interface YtPlayerApi {
   /** Tracks sent from the YouTube Music window; `continuation` extends a radio. */
   onQueue(cb: (tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => void): void;
   openWindow(): void;
+  /** Starts a radio from a YouTube Music song, or from the first song a search finds; resolves to the number of tracks. */
+  radio(seed: { videoId?: string; query?: string }): Promise<number>;
 }
 
 export type ContextAction =
@@ -171,9 +175,16 @@ export type ContextAction =
   | 'load-skin'
   | 'import-skins'
   | 'default-skin'
-  | 'toggle-on-top'
-  | 'minimize'
-  | 'quit';
+  | 'play-pause'
+  | 'stop'
+  | 'next'
+  | 'previous'
+  | 'volume-up'
+  | 'volume-down'
+  | 'mute'
+  | 'seek-forward'
+  | 'seek-back'
+  | 'ytm-radio';
 
 export interface PlayerApi {
   platform: NodeJS.Platform;

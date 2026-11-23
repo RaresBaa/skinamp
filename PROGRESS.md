@@ -3,6 +3,64 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (shortcuts, small gaps)
+
+### Done
+
+- **Keyboard shortcuts** (`src/shared/shortcuts.ts`, `src/main/shortcuts.ts`): one table drives the
+  key handling, the right-click menu's accelerator hints and the F1 list. Keys are caught in the main
+  process (`before-input-event`), so they work in any skin, iframe or view window, and they all use
+  Ctrl or F-keys, so skins' bare-key hotkeys stay theirs. Text-editing combos only apply in the
+  player's windows. Media keys are registered system-wide (Chromium's own media-key handling is off,
+  so they don't also pause the element or drive the hidden YouTube page).
+- **YouTube Music shortcuts**: open (Ctrl+Y), search (Ctrl+Shift+Y, focuses the box), radio from the
+  current song (Ctrl+R; a local file is matched by artist + title), skip ad (Ctrl+Shift+A); in its
+  window Ctrl+1…7 for Home and the library pages, Ctrl+W / Esc to close. The menu got a YouTube Music
+  submenu with the same.
+- **Winamp classic**: EQ Auto (a preset per track, kept by file name or YouTube id in the skin's
+  storage; PRESETS → Save… → *Save for this track*); the Options menu (clutter bar O and MISC →
+  Options); R / S / Alt+G / Alt+E.
+- **VLC**: `speed.slider` (logarithmic 0.25×–4×, 1× in the middle).
+- The skin snapshot's track has `fileName`. `--keys=ctrl+M,alt+G` (testing) presses keys before a
+  `--screenshot`.
+- **Fixes found by testing with real input** (guictl):
+  - Native skins never had keyboard focus: their mousedown handlers call `preventDefault()`, which
+    also stops a click from focusing the skin's iframe, so Winamp's Z X C V B / R / S / Esc did
+    nothing. The SDK now focuses the frame on mousedown, and the player focuses it on load and
+    whenever the window is activated.
+  - `PlayerCore.setEqGain` and the EQ on/off switch didn't emit a change, so while stopped or paused
+    a skin's EQ graph didn't redraw and a Winamp preset saved (named or per-track) the previous
+    gains. Both now emit, and the band gains and on/off are remembered across runs (the preamp
+    already was).
+  - Options menu: "EQ Auto presets" is now a toggle with a check mark (it only opened the EQ).
+  - F1 list: the dialog's font is proportional and drops tabs, so lines are "keys: what".
+
+### Verified
+
+- Typecheck, `npm test`.
+- With real key presses and clicks (guictl, Winamp test skin):
+  - Ctrl+P plays / pauses; Ctrl+↓ lowers the volume, also while the skin frame has focus.
+  - The play/pause media key, with the player in front and with another app in front.
+  - Winamp keys with no click first: S (shuffle), Alt+G / Alt+E (windows close and the window
+    shrinks, then come back), Ctrl+D (double size), Esc (closes Options).
+  - F1 opens the list; Ctrl+Q quits.
+  - Ctrl+Shift+Y opens YouTube Music with the search box focused (typing shows suggestions); Esc
+    clears the box, then leaves it, then closes the window; Ctrl+Y opens, Ctrl+W closes.
+  - Ctrl+R against YouTube Music: 12 radio songs inserted after the current track.
+  - The Options menu opens from the clutter bar's O and shows the current state.
+  - EQ Auto: a preset saved for the track loads when the track starts (EQ left flat, app quit and
+    restarted with AUTO on: the band comes back); with AUTO off, flat stays flat.
+
+### Not verified
+
+- Stop / next / previous media keys; Ctrl+Left / Right with real tracks; the YouTube Music window's
+  Ctrl+1…7; Ctrl+T; a VLC theme that really has a `speed.slider`; anything on Linux.
+
+### Known gaps
+
+- VLC: a real tree (our playlist is flat).
+- K-Jöfol: dock mode doesn't follow other applications' windows (Noatun's does).
+
 ## 2026-11-23 (packaging)
 
 ### Done

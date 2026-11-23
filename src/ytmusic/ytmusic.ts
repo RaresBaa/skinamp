@@ -418,6 +418,7 @@ q.addEventListener('keydown', (e) => {
     suggestSel = e.key === 'ArrowDown' ? (suggestSel + 1 >= n ? -1 : suggestSel + 1) : suggestSel < 0 ? n - 1 : suggestSel - 1;
     items.forEach((li, i) => li.classList.toggle('sel', i === suggestSel));
   } else if (e.key === 'Escape') {
+    e.stopPropagation();
     closeSuggest();
   }
 });
@@ -453,7 +454,26 @@ addEventListener('keydown', (e) => {
     e.preventDefault();
     q.focus();
     q.select();
-  } else if (e.key === 'Escape') hideMenu();
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
+    e.preventDefault();
+    close();
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+    // Ctrl+1 home, Ctrl+2… the library pages (signed in).
+    e.preventDefault();
+    const n = Number(e.key);
+    if (n === 1) navigate({ kind: 'home' });
+    else if (account.signedIn) navigate({ kind: 'library', which: LIBRARY_KEYS[n - 2] });
+  } else if (e.key === 'Escape') {
+    // Esc closes a menu or the suggestions first, then leaves the search box, then closes the window.
+    if (!menuEl.hidden) hideMenu();
+    else if (document.activeElement === q) q.blur();
+    else close();
+  }
+});
+const LIBRARY_KEYS: Library[] = ['liked', 'playlists', 'albums', 'artists', 'songs', 'history'];
+ytm.onFocusSearch(() => {
+  q.focus();
+  q.select();
 });
 addEventListener('mouseup', (e) => {
   if (e.button === 3) void goBack();

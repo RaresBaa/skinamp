@@ -3,7 +3,7 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import type { Track, YtEnqueueRequest } from '../../shared/api';
-import { itemToTrack, type YtItem, type YtPlayerCommand, type YtQueueMode, type YtSearchFilter } from '../../shared/ytmusic';
+import { itemToTrack, ytmUrl, type YtItem, type YtPlayerCommand, type YtQueueMode, type YtSearchFilter } from '../../shared/ytmusic';
 import { LIBRARY_PAGES, YTM_ORIGIN, type LibraryPage } from './innertube';
 import { YtPlayerHost } from './player';
 import { coverDataUrl, hasSignInCookie, innerTube, signOut, YTM_PARTITION, ytSession } from './session';
@@ -21,10 +21,11 @@ const FILTERS: YtSearchFilter[] = ['all', 'songs', 'videos', 'albums', 'artists'
 const MODES: YtQueueMode[] = ['play', 'next', 'queue'];
 const isId = (s: unknown, max = 2000): s is string => typeof s === 'string' && s.length > 0 && s.length <= max && /^[\w.%=+/-]+$/.test(s);
 
-export function openYtMusicWindow(): void {
+export function openYtMusicWindow(focusSearch = false): void {
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
+    if (focusSearch) browser.webContents.send('ytmwin:focus-search');
     return;
   }
   browser = new BrowserWindow({
@@ -47,6 +48,7 @@ export function openYtMusicWindow(): void {
   browser.webContents.on('will-navigate', (e) => e.preventDefault());
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.once('ready-to-show', () => browser?.show());
+  if (focusSearch) browser.webContents.once('did-finish-load', () => browser?.webContents.send('ytmwin:focus-search'));
   browser.on('closed', () => (browser = null));
   void browser.loadFile(join(__dirname, '../ytmusic/index.html'));
 }
@@ -223,6 +225,29 @@ export function registerYtMusic(host: YtMusicHost): void {
     return { tracks: more.items.map(itemToTrack).filter((t): t is Track => !!t), continuation: more.continuation };
   });
   ipcMain.on('ytm:open-window', (e) => fromMain(e) && openYtMusicWindow());
+  // A radio from a YouTube Music song, or from the best song match for a local file's tags.
+  ipcMain.handle('ytm:radio', async (e, seed: unknown) => {
+    const main = host.mainWindow();
+    if (!fromMain(e) || !main || !seed || typeof seed !== 'object') return 0;
+    const { videoId, query } = seed as { videoId?: unknown; query?: unknown };
+    let id = isId(videoId, 20) ? videoId : undefined;
+    if (!id && typeof query === 'string' && query.trim() && query.length <= 300) {
+      const page = await innerTube().search(query.trim(), 'songs');
+      id = page.sections.flatMap((s) => s.items).find((it) => it.videoId)?.videoId;
+    }
+    if (!id) return 0;
+    // The radio plays after the current song (which is its seed, so it isn't repeated); the
+    // playlist and what's playing stay as they are.
+    const { tracks, continuation } = await resolveTracks({ mode: 'next', radio: id });
+    const rest = tracks.filter((t) => t.url !== ytmUrl(id));
+    if (rest.length) main.webContents.send('ytm:queue', rest, 'next', 0, continuation);
+    return rest.length;
+  });
+}
+
+/** Presses YouTube's "Skip ad" in the hidden player (a no-op when no ad plays). */
+export function skipYtAd(): void {
+  player?.command({ type: 'skipAd' });
 }
 
 export function disposeYtMusic(): void {

@@ -9,7 +9,7 @@
 // the EQ / PL buttons show or hide them. A video window (framed with gen.bmp) opens below
 // them while a video plays. Sprite coordinates follow the classic skin layout (as
 // documented by Webamp, MIT).
-import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
+import type { PlayerSnapshot, SnapshotTrack } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
 import { BUILTIN_PRESETS, parseEqf, type EqPreset } from './winampEq';
 
@@ -400,7 +400,7 @@ const clutterButton = (top: number, h: number, sx: number, title: string, onClic
     paint();
   };
 };
-clutterButton(3, 8, 304, 'Options', () => sk.window.menu());
+clutterButton(3, 8, 304, 'Options', () => toggleOptions());
 clutterButton(11, 7, 312, 'Always on top (in the player menu)', () => sk.window.menu());
 clutterButton(18, 7, 320, 'File info', () => {
   const t = state?.track;
@@ -408,6 +408,68 @@ clutterButton(18, 7, 320, 'File info', () => {
 });
 const setDoubleButton = clutterButton(25, 8, 328, 'Double size (Ctrl+D)', () => setDouble(scale === 1));
 clutterButton(33, 7, 336, 'Visualization mode', () => cycleVis());
+
+// The Options menu (the clutter bar's O, and the playlist's Misc ▸ Options): Winamp's
+// display and window toggles with their keys; "Player menu" has skins, always on top and the rest.
+let optionsMenu: HTMLDivElement | null = null;
+/** Set by the equalizer (when the skin has one): EQ Auto's state, for the Options menu. */
+let eqAuto: { on: () => boolean; set: (on: boolean) => void } | null = null;
+const closeOptions = () => {
+  optionsMenu?.remove();
+  optionsMenu = null;
+};
+function toggleOptions(): void {
+  if (optionsMenu) return closeOptions();
+  const s = state;
+  const items: [string, string, boolean | null, () => void][] = [
+    [remaining ? 'Time remaining' : 'Time elapsed', 'click time', null, () => {
+      remaining = !remaining;
+      paintTime();
+    }],
+    ['Double size', 'Ctrl+D', scale > 1, () => setDouble(scale === 1)],
+    ['Repeat', 'R', !!s?.repeat, () => sk.player.setRepeat(!s?.repeat)],
+    ['Shuffle', 'S', !!s?.shuffle, () => sk.player.setShuffle(!s?.shuffle)],
+    ['Equalizer', 'Alt+G', eqOpen, () => toggleWindow('eq')],
+    ['Playlist editor', 'Alt+E', plOpen, () => toggleWindow('pl')],
+    [`Visualization: ${visMode === 'spectrum' ? 'spectrum' : visMode === 'scope' ? 'scope' : 'off'}`, 'click vis', null, () => cycleVis()],
+    ...(eqAuto ? [['EQ Auto presets', 'EQ AUTO', eqAuto.on(), () => eqAuto?.set(!eqAuto.on())] as (typeof items)[number]] : []),
+    ['Player menu…', 'right-click', null, () => sk.window.menu()],
+  ];
+  const ROW = 10;
+  const m = el(mainFull, 18, 14, 160, items.length * ROW + 4, 'menu');
+  optionsMenu = m;
+  m.dataset.noDrag = '';
+  Object.assign(m.style, {
+    background: cfg.pledit.normalBg, border: `1px solid ${cfg.pledit.normal}`, boxSizing: 'border-box',
+    font: '9px Arial, sans-serif', color: cfg.pledit.normal, zIndex: '50',
+  });
+  m.addEventListener('mousedown', (e) => e.stopPropagation());
+  items.forEach(([label, key, checked, run], k) => {
+    const row = el(m, 0, 1 + k * ROW, 158, ROW);
+    Object.assign(row.style, { lineHeight: `${ROW}px`, padding: '0 4px 0 10px', boxSizing: 'border-box', whiteSpace: 'nowrap', cursor: 'default' });
+    const tick = document.createElement('span');
+    tick.textContent = checked ? '✓' : '';
+    Object.assign(tick.style, { position: 'absolute', left: '2px' });
+    const k2 = document.createElement('span');
+    k2.textContent = key;
+    Object.assign(k2.style, { float: 'right', opacity: '0.7' });
+    row.append(tick, k2, label);
+    row.addEventListener('mouseenter', () => Object.assign(row.style, { background: cfg.pledit.selectedBg, color: cfg.pledit.current }));
+    row.addEventListener('mouseleave', () => Object.assign(row.style, { background: '', color: '' }));
+    row.addEventListener('mouseup', () => {
+      closeOptions();
+      run();
+    });
+  });
+}
+document.addEventListener('mousedown', (e) => {
+  if (optionsMenu && !optionsMenu.contains(e.target as Node)) closeOptions();
+});
+function toggleWindow(which: 'eq' | 'pl'): void {
+  if (which === 'eq' && has('eqmain')) eqOpen = !eqOpen;
+  if (which === 'pl' && has('pledit')) plOpen = !plOpen;
+  relayout();
+}
 
 // Play state indicator.
 const playInd = el(mainFull, 26, 28, 9, 9);
@@ -638,18 +700,10 @@ onState(() => !balDragging && paintBalance(state?.balance ?? 0));
 // EQ / PL window toggles.
 const setEqButton = toggle(mainFull, 'shufrep', 219, 58, 23, 12,
   { off: [0, 61], offDown: [46, 61], on: [0, 73], onDown: [46, 73] },
-  () => {
-    if (!has('eqmain')) return;
-    eqOpen = !eqOpen;
-    relayout();
-  }, 'Equalizer');
+  () => toggleWindow('eq'), 'Equalizer (Alt+G)');
 const setPlButton = toggle(mainFull, 'shufrep', 242, 58, 23, 12,
   { off: [23, 61], offDown: [69, 61], on: [23, 73], onDown: [69, 73] },
-  () => {
-    if (!has('pledit')) return;
-    plOpen = !plOpen;
-    relayout();
-  }, 'Playlist');
+  () => toggleWindow('pl'), 'Playlist (Alt+E)');
 
 // Seek bar.
 const posbar = el(mainFull, 16, 72, 248, 10, 'slider');
@@ -756,9 +810,9 @@ if (has('eqmain')) {
   const setOn = toggle(eqWin, 'eqmain', 14, 18, 26, 12,
     { off: [10, 119], offDown: [128, 119], on: [69, 119], onDown: [187, 119] },
     () => sk.player.setEqEnabled(!state?.eq.enabled), 'Equalizer on/off');
-  toggle(eqWin, 'eqmain', 40, 18, 32, 12,
+  const setAutoLight = toggle(eqWin, 'eqmain', 40, 18, 32, 12,
     { off: [36, 119], offDown: [154, 119], on: [95, 119], onDown: [213, 119] },
-    () => undefined, 'Auto (not supported)');
+    () => setAuto(!autoOn), "Auto: load each track's own preset (Presets ▸ Save… ▸ for this track)");
   button(eqWin, 'eqmain', 217, 18, 44, 12, [224, 164], [224, 176], () => togglePresets(), 'Presets');
 
   // Response graph.
@@ -875,6 +929,51 @@ if (has('eqmain')) {
     flash(`EQ: ${p.name}`);
   };
 
+  // ── Auto: Winamp's autoload presets. A preset saved for a track loads whenever it starts. ──
+  const AUTO_KEY = 'eqAuto';
+  const AUTO_PRESETS_KEY = 'eqAutoPresets';
+  let autoOn = false;
+  /** What a track's preset is kept under: a YouTube Music id, else the file name (urls of local files change every run). */
+  const trackKey = (t: SnapshotTrack | null | undefined) =>
+    !t ? '' : t.url.startsWith('ytm:') ? t.url : (t.fileName || [t.artist, t.title].filter(Boolean).join(' - ')).toLowerCase();
+  const autoPresets = (): Record<string, EqPreset> => {
+    if (!canStore) return {};
+    try {
+      const v = JSON.parse(sk.storage.get(AUTO_PRESETS_KEY) ?? '{}') as unknown;
+      return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, EqPreset>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const setAutoPreset = (key: string, p: EqPreset | null) => {
+    const all = autoPresets();
+    if (p) all[key] = p;
+    else delete all[key];
+    sk.storage.set(AUTO_PRESETS_KEY, JSON.stringify(all));
+  };
+  const loadAutoPreset = () => {
+    const p = autoPresets()[trackKey(state?.track)];
+    if (p && Array.isArray(p.gains) && p.gains.length === 10) applyPreset(p);
+  };
+  const setAuto = (on: boolean) => {
+    autoOn = on;
+    setAutoLight(on);
+    if (canStore) sk.storage.set(AUTO_KEY, on ? '1' : '0');
+    flash(on ? 'EQ AUTO: ON' : 'EQ AUTO: OFF');
+    if (on) loadAutoPreset();
+  };
+  eqAuto = { on: () => autoOn, set: setAuto };
+  let autoRestored = false;
+  sk.on('track', () => {
+    // The storage arrives before the first state.
+    if (!autoRestored) {
+      autoRestored = true;
+      autoOn = canStore && sk.storage.get(AUTO_KEY) === '1';
+      setAutoLight(autoOn);
+    }
+    if (autoOn) loadAutoPreset();
+  });
+
   const pfont = `9px "${cfg.pledit.font.replace(/"/g, '')}", Arial, sans-serif`;
   let panel: HTMLDivElement | null = null;
   const closePresets = () => {
@@ -964,6 +1063,27 @@ if (has('eqmain')) {
         showPresets('load');
       });
       setTimeout(() => input.focus(), 0);
+      const key = trackKey(state?.track);
+      if (key) {
+        const row = document.createElement('div');
+        row.style.marginTop = '4px';
+        body.appendChild(row);
+        link(row, 'Save for this track (Auto)', () => {
+          const eq = state?.eq;
+          if (!eq) return;
+          setAutoPreset(key, { name: state?.track?.title || 'Track', gains: [...eq.gains], preamp: eq.preamp });
+          flash('EQ preset saved for this track');
+          if (!autoOn) setAuto(true);
+          showPresets('load');
+        }, 'Load these settings whenever this track starts (with Auto on)');
+        if (autoPresets()[key]) {
+          link(row, "Forget this track's preset", () => {
+            setAutoPreset(key, null);
+            flash('Track preset removed');
+            showPresets('load');
+          });
+        }
+      }
       return;
     }
     if (mode === 'delete') {
@@ -1341,7 +1461,7 @@ if (has('pledit')) {
   menuButton(() => 101, 'Miscellaneous', 154, [
     { sy: 111, title: 'Sort list', run: () => sortMenu() },
     { sy: 130, title: 'File info', run: () => fileInfo() },
-    { sy: 149, title: 'Options (not supported)', run: notYet('Options') },
+    { sy: 149, title: 'Options', run: () => toggleOptions() },
   ]);
   menuButton(() => plW - 44, 'List', 204, [
     { sy: 111, title: 'New list', run: () => sk.playlist.clear() },
@@ -1607,9 +1727,21 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return setDouble(scale === 1);
   }
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'g' || k === 'e') {
+      e.preventDefault();
+      toggleWindow(k === 'g' ? 'eq' : 'pl');
+    }
+    return;
+  }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
   const s = state;
+  if (e.key === 'Escape') return closeOptions();
   switch (e.key.toLowerCase()) {
+    case 'r': return s && sk.player.setRepeat(!s.repeat);
+    case 's': return s && sk.player.setShuffle(!s.shuffle);
     case 'z': return sk.player.previous();
     case 'x': return sk.player.play();
     case 'c': return sk.player.toggle();

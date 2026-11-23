@@ -59,7 +59,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       repeatOne: core.repeatOne,
       rate: core.rate,
       track: t
-        ? { url: t.url, title: t.title, artist: t.artist, album: t.album, duration: core.duration, cover, bitrate: t.bitrate, sampleRate: t.sampleRate, channels: t.channels }
+        ? { url: t.url, title: t.title, artist: t.artist, album: t.album, fileName: t.fileName, duration: core.duration, cover, bitrate: t.bitrate, sampleRate: t.sampleRate, channels: t.channels }
         : null,
       playlist: core.playlist.map((p) => ({ url: p.url, title: p.title, artist: p.artist, duration: p.duration })),
       index: core.index,
@@ -274,6 +274,14 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   };
   window.addEventListener('message', onMessage);
 
+  // Keys go to the skin: focus its frame once it loads and whenever the window is activated
+  // (the window's own document has nothing that takes keys while a native skin is shown).
+  const focusFrame = () => {
+    if (document.activeElement !== frame) frame.focus();
+  };
+  frame.addEventListener('load', focusFrame);
+  window.addEventListener('focus', focusFrame);
+
   return {
     destroy() {
       shell.externalProbe = undefined;
@@ -285,6 +293,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       if (core.fullscreen) core.requestFullscreen(false);
       unplaceVideo();
       window.removeEventListener('message', onMessage);
+      window.removeEventListener('focus', focusFrame);
       frame.remove();
       window.api.unmountHtmlSkin(url);
     },

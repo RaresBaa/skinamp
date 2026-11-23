@@ -12,7 +12,9 @@ import { loadSettings, saveSettings } from './settings';
 import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from './libraryBrowser';
 import { savePlaylist, tracksFromPaths } from './tracks';
 import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
-import { disposeYtMusic, openYtMusicWindow, registerYtMusic } from './ytmusic';
+import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd } from './ytmusic';
+import { installShortcuts, showShortcutsHelp } from './shortcuts';
+import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
 
 const argValue = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -27,6 +29,9 @@ const cliMedia = process.argv
 protocol.registerSchemesAsPrivileged([mediaScheme(), registerSkinScheme()]);
 // HTMLMediaElement.audioTracks, for switching between a file's audio tracks without ffmpeg.
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
+// The media keys are ours (src/main/shortcuts.ts): Chromium's own handling would also pause the
+// playing element, or drive the hidden YouTube page's own queue.
+app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
 
 let win: BrowserWindow | null = null;
 
@@ -172,6 +177,23 @@ function createWindow(): void {
   });
 
   win.loadFile(join(__dirname, '../renderer/index.html'));
+
+  // Testing: --keys=ctrl+m,alt+g,r presses keys in the player 2 s after it loads (before a --screenshot).
+  const keys = argValue('keys');
+  if (keys) {
+    win.webContents.once('did-finish-load', () =>
+      setTimeout(() => {
+        for (const combo of keys.split(',')) {
+          const parts = combo.split('+');
+          const keyCode = parts.pop()!;
+          const modifiers = parts.map((m) => (m === 'ctrl' ? 'control' : m)) as Electron.KeyboardInputEvent['modifiers'];
+          win?.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+          if (keyCode.length === 1) win?.webContents.sendInputEvent({ type: 'char', keyCode, modifiers });
+          win?.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+        }
+      }, 2000),
+    );
+  }
 }
 
 function isFullscreenSized(bw: BrowserWindow): boolean {
@@ -229,6 +251,33 @@ function targetWindow(e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, ta
   // Only the main window's renderer may drive view windows.
   return child && !child.isDestroyed() && own === win ? child : null;
 }
+
+function toggleAlwaysOnTop(): void {
+  const next = !win?.isAlwaysOnTop();
+  [win, ...viewWindows.values()].forEach((w) => w && !w.isDestroyed() && w.setAlwaysOnTop(next));
+  saveSettings({ alwaysOnTop: next });
+}
+
+/** Shortcut actions: window and app ones here, playback and file ones in the player's renderer. */
+function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
+  switch (action) {
+    case 'skin-library': return openLibraryBrowser();
+    case 'toggle-on-top': return toggleAlwaysOnTop();
+    case 'ytm-open': return openYtMusicWindow();
+    case 'ytm-search': return openYtMusicWindow(true);
+    case 'ytm-skip-ad': return skipYtAd();
+    case 'shortcuts-help': return showShortcutsHelp(from);
+    case 'quit': return app.quit();
+    default:
+      if (win && !win.isDestroyed()) win.webContents.send('menu:action', action);
+  }
+}
+
+/** A menu item's accelerator hint (the keys themselves are handled by src/main/shortcuts.ts). */
+const keys = (action: ShortcutAction): Partial<Electron.MenuItemConstructorOptions> => {
+  const accelerator = shortcutFor(action);
+  return accelerator ? { accelerator, registerAccelerator: false } : {};
+};
 
 let mediaMenu: MediaMenuInfo = { audio: [], audioIndex: 0, subtitles: [], subtitleIndex: -1, hasTrack: false };
 
@@ -505,16 +554,24 @@ function registerIpc(): void {
     const pick = (kind: 'audio' | 'subtitle', index: number) => () => owner.webContents.send('menu:track', kind, index);
     const m = mediaMenu;
     Menu.buildFromTemplate([
-      { label: 'Open files…', click: send('open-files') },
-      { label: 'Add folder…', click: send('open-folder') },
+      { label: 'Open files…', ...keys('open-files'), click: send('open-files') },
+      { label: 'Add folder…', ...keys('open-folder'), click: send('open-folder') },
       {
         label: 'Playlist',
         submenu: [
-          { label: 'Load playlist…', click: send('load-playlist') },
-          { label: 'Save playlist…', click: send('save-playlist') },
+          { label: 'Load playlist…', ...keys('load-playlist'), click: send('load-playlist') },
+          { label: 'Save playlist…', ...keys('save-playlist'), click: send('save-playlist') },
         ],
       },
-      { label: 'YouTube Music…', click: () => openYtMusicWindow() },
+      {
+        label: 'YouTube Music',
+        submenu: [
+          { label: 'Open YouTube Music…', ...keys('ytm-open'), click: () => openYtMusicWindow() },
+          { label: 'Search…', ...keys('ytm-search'), click: () => openYtMusicWindow(true) },
+          { label: 'Start a radio from this song', ...keys('ytm-radio'), enabled: m.hasTrack, click: send('ytm-radio') },
+          { label: 'Skip the ad', ...keys('ytm-skip-ad'), click: () => skipYtAd() },
+        ],
+      },
       {
         label: 'Audio track',
         enabled: m.audio.length > 1,
@@ -531,7 +588,7 @@ function registerIpc(): void {
         ],
       },
       { type: 'separator' },
-      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol / .vlt)…', click: send('load-skin') },
+      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol / .vlt)…', ...keys('load-skin'), click: send('load-skin') },
       {
         label: 'Skins',
         submenu: (() => {
@@ -540,7 +597,7 @@ function registerIpc(): void {
             ? items.map((s) => ({ label: s.name, click: () => owner.webContents.send('menu:library-skin', s.path) }))
             : [{ label: '(library is empty)', enabled: false }];
           return [
-            { label: 'Browse library…', click: () => openLibraryBrowser() },
+            { label: 'Browse library…', ...keys('skin-library'), click: () => openLibraryBrowser() },
             { type: 'separator' as const },
             ...entries,
             { type: 'separator' as const },
@@ -555,14 +612,12 @@ function registerIpc(): void {
         label: 'Always on top',
         type: 'checkbox',
         checked: bw.isAlwaysOnTop(),
-        click: () => {
-          const next = !bw.isAlwaysOnTop();
-          allWindows().forEach((w) => w.setAlwaysOnTop(next));
-          saveSettings({ alwaysOnTop: next });
-        },
+        ...keys('toggle-on-top'),
+        click: () => toggleAlwaysOnTop(),
       },
       { label: 'Minimize', click: () => allWindows().forEach((w) => w.minimize()) },
-      { label: 'Quit', click: () => app.quit() },
+      { label: 'Keyboard shortcuts…', ...keys('shortcuts-help'), click: () => showShortcutsHelp(bw) },
+      { label: 'Quit', ...keys('quit'), click: () => app.quit() },
     ]).popup({ window: bw });
   });
 
@@ -595,6 +650,10 @@ app.whenReady().then(() => {
   // The renderer never needs device or notification permissions.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   registerIpc();
+  installShortcuts({
+    isPlayerWindow: (bw) => bw === win || [...viewWindows.values()].includes(bw),
+    run: runAction,
+  });
   createWindow();
   if (process.argv.includes('--library')) openLibraryBrowser();
   if (process.argv.includes('--ytmusic')) openYtMusicWindow();

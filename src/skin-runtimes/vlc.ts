@@ -123,6 +123,14 @@ const isDb = (v: string) => /^equalizer\.(preamp|band\(\s*\d+\s*\))$/i.test(v);
 const dbToValue = (db: number) => Math.max(0, Math.min(1, (db + 14) / 28));
 const valueToDb = (v: number) => Math.round((v * 28 - 14) * 10) / 10;
 
+// speed.slider (VLC 2.0+): logarithmic, the middle is normal speed, the ends are our 0.25× and 4×.
+const rateToValue = (r: number) => Math.max(0, Math.min(1, 0.5 + Math.log2(Math.max(0.25, Math.min(4, r))) / 4));
+const valueToRate = (v: number) => {
+  const r = 2 ** ((Math.max(0, Math.min(1, v)) - 0.5) * 4);
+  // Snap to normal speed near the middle, otherwise two decimals.
+  return Math.abs(r - 1) < 0.04 ? 1 : Math.round(r * 100) / 100;
+};
+
 /** A slider's variable (0…1). */
 function numVar(name: string): number {
   const s = state;
@@ -132,6 +140,7 @@ function numVar(name: string): number {
   if (n === 'equalizer.preamp') return dbToValue(s?.eq.preamp ?? 0);
   const band = /^equalizer\.band\((\d+)\)$/.exec(n);
   if (band) return dbToValue(s?.eq.gains[Number(band[1])] ?? 0);
+  if (n === 'speed.slider') return rateToValue(s?.rate ?? 1);
   if (n === 'playlist.slider' || n === 'playtree.slider' || n === 'none' || n === '') return 1 - listScroll;
   return 0;
 }
@@ -145,6 +154,9 @@ function setNumVar(name: string, v: number, final: boolean): void {
   else if (/^equalizer\.band\(\d+\)$/.test(n)) {
     const band = Number(/\d+/.exec(n)![0]);
     if (band < 10) sk.player.setEqGain(band, valueToDb(v));
+  } else if (n === 'speed.slider') {
+    if (typeof sk.player.setRate !== 'function') return unsupported('playback speed');
+    sk.player.setRate(valueToRate(v));
   } else if (n === 'playlist.slider' || n === 'playtree.slider' || n === 'none' || n === '') {
     listScroll = 1 - v;
     render();

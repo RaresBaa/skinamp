@@ -109,6 +109,7 @@ const api: PlayerApi = {
       ipcRenderer.on('ytm:queue', (_e, tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => cb(tracks, mode, start, continuation));
     },
     openWindow: () => ipcRenderer.send('ytm:open-window'),
+    radio: (seed) => ipcRenderer.invoke('ytm:radio', seed),
   },
   devOptions: () => ipcRenderer.sendSync('dev:options') as { screenshot: boolean; autoplay: boolean; importSkin?: boolean; logInput?: boolean },
   captureScreenshot: (info) => ipcRenderer.invoke('dev:screenshot', info),

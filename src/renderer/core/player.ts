@@ -905,8 +905,8 @@ export class PlayerCore {
   // ───── 10-band graphic equalizer (the WMP bands) ─────
 
   static readonly EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  private eqGains = PlayerCore.EQ_BANDS.map(() => 0);
-  private eqOn = true;
+  private eqGains = loadEqGains();
+  private eqOn = localStorageGet('eqOn') !== '0';
   private eqPreamp = Number(localStorageGet('preamp')) || 0;
   private _balance = Number(localStorageGet('balance')) || 0;
   private filters: BiquadFilterNode[] = [];
@@ -920,14 +920,19 @@ export class PlayerCore {
   setEqGain(band: number, db: number): void {
     if (band < 0 || band >= this.eqGains.length || !Number.isFinite(db)) return;
     this.eqGains[band] = Math.max(-14, Math.min(14, db));
+    localStorageSet('eqGains', JSON.stringify(this.eqGains));
     this.applyEq();
+    // Like the preamp: skins see the change (and save the right values in their presets).
+    this.emit('volume');
   }
   get eqEnabled(): boolean {
     return this.eqOn;
   }
   set eqEnabled(on: boolean) {
     this.eqOn = on;
+    localStorageSet('eqOn', on ? '1' : '0');
     this.applyEq();
+    this.emit('volume');
   }
   /** Gain applied before the bands, in dB (−14…+14); bypassed with the equalizer. */
   get eqPreampDb(): number {
@@ -997,6 +1002,18 @@ export class PlayerCore {
 
 function channelName(n: number): string {
   return n === 1 ? 'mono' : n === 2 ? 'stereo' : n === 6 ? '5.1' : n === 8 ? '7.1' : `${n}ch`;
+}
+
+/** The 10 band gains saved by the last run (all 0 if none, or if the saved value is unusable). */
+function loadEqGains(): number[] {
+  try {
+    const v = JSON.parse(localStorageGet('eqGains') ?? 'null') as unknown;
+    if (Array.isArray(v) && v.length === PlayerCore.EQ_BANDS.length && v.every((g) => typeof g === 'number' && Number.isFinite(g)))
+      return v.map((g: number) => Math.max(-14, Math.min(14, g)));
+  } catch {
+    // fall through
+  }
+  return PlayerCore.EQ_BANDS.map(() => 0);
 }
 
 function localStorageGet(key: string): string | null {

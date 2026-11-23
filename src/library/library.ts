@@ -125,6 +125,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape' && document.activeElement === search && search.value) {
     search.value = '';
     render();
+  } else if (e.key === 'Escape' || (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w')) {
+    e.preventDefault();
+    close();
   }
 });
 lib.onChanged(() => void refresh());
