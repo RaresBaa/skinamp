@@ -97,6 +97,8 @@ const api: PlayerApi = {
   nd: {
     scrobble: () => {},
     toggleStar: async () => false,
+    onWatchPosition: () => {},
+    position: () => {},
     onQueue: () => {},
     openWindow: () => {},
   },

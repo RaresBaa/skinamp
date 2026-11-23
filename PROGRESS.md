@@ -3,6 +3,25 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-23 (Navidrome extras)
+
+### Done
+
+- **Internet radio** (`subsonic.ts` `radios` / `radioStream`): a Radio page (Ctrl+7) lists the server's stations (http(s) streams only). They play from `media://nd-radio/<stationId>`: the main process looks the address up on the server (kept 10 minutes) and streams it, because the player's CSP allows no http media. A live stream skips the "find the duration" seek.
+- **Ratings**: `userRating` on songs and albums; `setRating`. Song rows show their stars; the item menu has a row of five stars (clicking the current one removes the rating). Right-click → Navidrome → **Rate this song** for the one playing.
+- **Lyrics**: OpenSubsonic `getLyricsBySongId` (synced preferred, `offset` applied), else the classic `getLyrics` by artist and title; a server error there means no lyrics. A Lyrics page (Ctrl+8, or right-click → Navidrome → **Lyrics…**) shows the playing song's and follows the player to the next song. For synced lyrics the page asks for the position (`nd:watch-position`); the player then sends it about 5 times a second (`nd:position`), only while the page is open, and the current line is highlighted and scrolled to the middle.
+- **F1**: with YouTube Music off and Navidrome on, Ctrl+H is listed under Navidrome as "Star / unstar"; with Navidrome off, it reads "Like / unlike".
+- Dropped from the roadmap: full ASS styling and image subtitles (PGS / VobSub).
+
+### Verified
+
+- Unit tests: stations (non-http dropped), station lookup, setRating, song rating, synced lyrics with offset, the getLyrics fallback, no lyrics.
+- The built app against a fake Subsonic server (CDP): a station plays through `media://nd-radio` from a chunked stream with no length; the Radio page lists it without a star button; the lyrics page shows the synced lines and the highlight follows the song line by line (screenshot checked); a song row shows ★★☆☆☆, the menu shows two lit stars, and picking four sends `setRating id=s1 rating=4` and updates the row.
+
+### Not verified
+
+- A real Navidrome server (stations, lyrics embedded in files or `.lrc` sidecars), the player-menu Rating submenu and Lyrics item by hand, the F1 text.
+
 ## 2026-11-23 (settings, small gaps)
 
 ### Done

@@ -1,6 +1,6 @@
 // Contract between main process, preload and renderer.
 
-import type { NdAccount, NdAlbumList, NdEnqueueRequest, NdPage, NdQueueMode } from './navidrome';
+import type { NdAccount, NdAlbumList, NdEnqueueRequest, NdLyrics, NdPage, NdQueueMode } from './navidrome';
 import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter, YtVideoSignal } from './ytmusic';
 
 export interface Track {
@@ -193,6 +193,17 @@ export interface NavidromeWindowApi {
   playlists(): Promise<NdPage>;
   starred(): Promise<NdPage>;
   search(query: string): Promise<NdPage>;
+  /** The internet radio stations saved on the server. */
+  radios(): Promise<NdPage>;
+  /** A song's lyrics (null: the server has none). */
+  lyrics(songId: string): Promise<NdLyrics | null>;
+  /** 1-5, or 0 to remove the rating. */
+  rate(id: string, rating: number): Promise<void>;
+  /** While on: the player's position in the Navidrome song it plays (for synced lyrics). */
+  watchPosition(on: boolean): void;
+  onPosition(cb: (songId: string, seconds: number) => void): void;
+  onRated(cb: (id: string, rating: number) => void): void;
+  onShowLyrics(cb: () => void): void;
   /** Resolves to the number of tracks added. */
   enqueue(req: NdEnqueueRequest): Promise<number>;
   /** Stars or unstars; resolves to the new status. */
@@ -213,6 +224,9 @@ export interface NdPlayerApi {
   /** Tracks sent from the Navidrome window. */
   onQueue(cb: (tracks: Track[], mode: NdQueueMode, start: number) => void): void;
   openWindow(): void;
+  /** The Navidrome window's lyrics page wants the position (on) or no longer does (off). */
+  onWatchPosition(cb: (on: boolean) => void): void;
+  position(songId: string, seconds: number): void;
 }
 
 export type ContextAction =

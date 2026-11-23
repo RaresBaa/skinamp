@@ -1,6 +1,7 @@
 // Tells the Navidrome server what the player plays: "now playing" when a Navidrome song starts,
 // and a scrobble once it has played for half its length or 4 minutes (Last.fm's rule; songs
 // under 30 seconds don't count). Seeking doesn't count as listening: only playing time adds up.
+// While the Navidrome window shows lyrics, it also reports the position (for synced lyrics).
 import type { NdPlayerApi } from '../../shared/api';
 import { ndSongId } from '../../shared/navidrome';
 import type { PlayerCore } from './player';
@@ -12,6 +13,13 @@ export function installNdScrobbler(player: PlayerCore, api: NdPlayerApi): void {
   let sent = false;
   let last = performance.now();
   let lastPos = 0;
+  let watching = false;
+  let lastSent = 0;
+  api.onWatchPosition((on) => {
+    watching = on;
+    lastSent = 0;
+    if (on) tick();
+  });
 
   const tick = () => {
     const now = performance.now();
@@ -29,6 +37,10 @@ export function installNdScrobbler(player: PlayerCore, api: NdPlayerApi): void {
     last = now;
     lastPos = pos;
     const id = t ? ndSongId(t.url) : null;
+    if (watching && id && (now - lastSent > 200 || !playing)) {
+      lastSent = now;
+      api.position(id, pos);
+    }
     const want = playing ? (id ?? '') : announced;
     if (want !== announced) {
       announced = want;

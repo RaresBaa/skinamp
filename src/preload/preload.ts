@@ -104,6 +104,10 @@ const api: PlayerApi = {
       ipcRenderer.on('nd:queue', (_e, tracks: Track[], mode: NdQueueMode, start: number) => cb(tracks, mode, start));
     },
     openWindow: () => ipcRenderer.send('nd:open-window'),
+    onWatchPosition: (cb) => {
+      ipcRenderer.on('nd:watch-position', (_e, on: boolean) => cb(on));
+    },
+    position: (songId, seconds) => ipcRenderer.send('nd:position', songId, seconds),
   },
   ytm: {
     load: (videoId, autoplay) => ipcRenderer.send('ytm:load', videoId, autoplay),

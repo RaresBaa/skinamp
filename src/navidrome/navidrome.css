@@ -199,3 +199,20 @@ section.letter h2 { margin: 14px 0 6px; font-size: 15px; color: var(--muted); }
 #connect .err { color: #ff8a80; margin-top: 12px; min-height: 1.4em; }
 #connect .note { margin-top: 10px; font-size: 12px; color: var(--muted); }
 h1.title { margin: 16px 0 6px; font-size: 22px; }
+
+/* ratings */
+.row .rating { color: var(--accent); font-size: 11px; letter-spacing: 1px; margin-right: 10px; }
+#menu .rate { display: flex; align-items: center; gap: 2px; padding: 4px 10px 4px 14px; border-top: 1px solid var(--line); margin-top: 4px; }
+#menu .rate span { flex: 1; color: var(--muted); }
+#menu .rate button { width: auto; padding: 2px 4px; font-size: 16px; color: var(--muted); }
+#menu .rate button.on { color: var(--accent); }
+
+/* radio */
+.row .noimg.radio { display: grid; place-items: center; font-size: 20px; }
+
+/* lyrics */
+.lyrics-head { color: var(--muted); margin-bottom: 18px; }
+.lyrics { max-width: 640px; padding-bottom: 40vh; }
+.lyrics p { margin: 0; padding: 4px 0; font-size: 17px; line-height: 1.45; white-space: pre-wrap; }
+.lyrics.synced p { color: var(--muted); transition: color 0.2s; }
+.lyrics.synced p.now { color: var(--text); font-weight: 600; }

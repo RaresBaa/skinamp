@@ -82,7 +82,7 @@ export const OTHER_KEYS: readonly { keys: string; label: string; where: string }
   { keys: 'Ctrl+F', label: 'Search', where: 'YouTube Music, Navidrome, skin library' },
   { keys: 'Alt+Left', label: 'Back', where: 'YouTube Music, Navidrome' },
   { keys: 'Ctrl+1 … Ctrl+7', label: 'Home, liked songs, playlists, albums, artists, songs, history', where: 'YouTube Music' },
-  { keys: 'Ctrl+1 … Ctrl+6', label: 'Recently added, artists, playlists, starred, recently played, most played', where: 'Navidrome' },
+  { keys: 'Ctrl+1 … Ctrl+8', label: 'Recently added, artists, playlists, starred, recently played, most played, radio, lyrics', where: 'Navidrome' },
   { keys: 'Ctrl+W / Esc', label: 'Close the window', where: 'YouTube Music, Navidrome, skin library' },
   { keys: 'Z X C V B', label: 'Previous, play, pause, stop, next', where: 'Winamp skins' },
   { keys: 'R / S', label: 'Repeat / shuffle', where: 'Winamp skins' },

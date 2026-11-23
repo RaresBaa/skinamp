@@ -14,6 +14,19 @@ const api: NavidromeWindowApi = {
   playlists: () => ipcRenderer.invoke('ndwin:playlists'),
   starred: () => ipcRenderer.invoke('ndwin:starred'),
   search: (query) => ipcRenderer.invoke('ndwin:search', query),
+  radios: () => ipcRenderer.invoke('ndwin:radios'),
+  lyrics: (songId) => ipcRenderer.invoke('ndwin:lyrics', songId),
+  rate: (id, rating) => ipcRenderer.invoke('ndwin:rate', id, rating),
+  watchPosition: (on) => ipcRenderer.send('ndwin:watch-position', on),
+  onPosition: (cb) => {
+    ipcRenderer.on('ndwin:position', (_e, id: string, seconds: number) => cb(id, seconds));
+  },
+  onRated: (cb) => {
+    ipcRenderer.on('ndwin:rated', (_e, id: string, rating: number) => cb(id, rating));
+  },
+  onShowLyrics: (cb) => {
+    ipcRenderer.on('ndwin:show-lyrics', () => cb());
+  },
   enqueue: (req) => ipcRenderer.invoke('ndwin:enqueue', req),
   setStar: (kind, id, on) => ipcRenderer.invoke('ndwin:star', kind, id, on),
   onAccountChanged: (cb) => {

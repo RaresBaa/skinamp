@@ -2,7 +2,7 @@
 // the Navidrome window needs, stars and scrobbles. `fetch` is passed in, so tests can feed it
 // recorded answers. https://www.subsonic.org/pages/api.jsp, https://opensubsonic.netlify.app
 import { createHash, randomBytes } from 'node:crypto';
-import type { NdAlbumList, NdItem, NdPage } from '../../shared/navidrome';
+import type { NdAlbumList, NdItem, NdLyrics, NdPage } from '../../shared/navidrome';
 
 export const CLIENT_NAME = 'skinamp';
 const API_VERSION = '1.16.1';
@@ -67,6 +67,7 @@ export function songItem(s: Json): NdItem {
     coverArt: str(s.coverArt) || undefined,
     duration: num(s.duration),
     starred: !!s.starred,
+    rating: num(s.userRating),
     artist: str(s.displayArtist) || str(s.artist),
     artistId: str(s.artistId) || undefined,
     album: str(s.album),
@@ -88,6 +89,7 @@ export function albumItem(a: Json): NdItem {
     coverArt: str(a.coverArt) || undefined,
     duration: num(a.duration),
     starred: !!a.starred,
+    rating: num(a.userRating),
     artist,
     artistId: str(a.artistId) || undefined,
     year: num(a.year),
@@ -118,6 +120,40 @@ export function playlistItem(p: Json): NdItem {
     duration: num(p.duration),
     songCount: n,
   };
+}
+
+/** An internet radio station; only http(s) streams are kept. */
+export function radioItem(r: Json): NdItem | null {
+  const stream = httpUrl(str(r.streamUrl));
+  if (!stream) return null;
+  return {
+    kind: 'radio',
+    id: str(r.id),
+    title: str(r.name) || new URL(stream).host,
+    subtitle: new URL(stream).host,
+    homePage: httpUrl(str(r.homePageUrl)) ?? undefined,
+  };
+}
+
+function httpUrl(s: string): string | null {
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** OpenSubsonic structured lyrics → our shape, the synced version first. `offset` (ms) moves every line earlier. */
+export function parseLyrics(songId: string, title: string, artist: string, list: Json[]): NdLyrics | null {
+  const pick = list.find((l) => l.synced && arr(l.line).length) ?? list.find((l) => arr(l.line).length);
+  if (!pick) return null;
+  const offset = (num(pick.offset) ?? 0) / 1000;
+  const lines = arr(pick.line).map((l) => {
+    const start = num(l.start);
+    return { start: pick.synced && start !== undefined ? Math.max(0, start / 1000 - offset) : undefined, text: str(l.value) };
+  });
+  return { songId, title: str(pick.displayTitle) || title, artist: str(pick.displayArtist) || artist, synced: !!pick.synced, lines };
 }
 
 const PAGE = 60;
@@ -237,6 +273,52 @@ export class Subsonic {
       out.push(...songs.slice(0, max - out.length));
     }
     return out;
+  }
+
+  async radios(): Promise<NdPage> {
+    const r = await this.call('getInternetRadioStations');
+    const items = arr(r.internetRadioStations?.internetRadioStation).map(radioItem).filter((x): x is NdItem => !!x);
+    return { sections: [{ title: '', layout: 'rows', items }] };
+  }
+
+  /** A station's stream address (null when the server doesn't have it). */
+  async radioStream(id: string): Promise<string | null> {
+    const r = await this.call('getInternetRadioStations');
+    const st = arr(r.internetRadioStations?.internetRadioStation).find((x) => str(x.id) === id);
+    return st ? httpUrl(str(st.streamUrl)) : null;
+  }
+
+  /** 1-5, or 0 to remove the rating. Navidrome rates songs, albums and artists by id. */
+  async setRating(id: string, rating: number): Promise<void> {
+    await this.call('setRating', { id, rating });
+  }
+
+  /**
+   * A song's lyrics: OpenSubsonic's getLyricsBySongId (synced when the server has them), else the
+   * classic getLyrics by artist and title (plain text). Null when there are none.
+   */
+  async lyrics(id: string): Promise<NdLyrics | null> {
+    const song = await this.song(id);
+    const artist = song.artist ?? '';
+    try {
+      const r = await this.call('getLyricsBySongId', { id });
+      const found = parseLyrics(id, song.title, artist, arr(r.lyricsList?.structuredLyrics));
+      if (found) return found;
+    } catch (err) {
+      // Not an OpenSubsonic server (or an older one): try the classic call below.
+      if (!(err instanceof SubsonicError)) throw err;
+    }
+    if (!artist) return null;
+    let l: Json;
+    try {
+      l = (await this.call('getLyrics', { artist, title: song.title })).lyrics ?? {};
+    } catch (err) {
+      if (err instanceof SubsonicError && err.code) return null; // the server's "not found" and the like
+      throw err;
+    }
+    const text = str(l.value).replace(/\r\n?/g, '\n').trim();
+    if (!text) return null;
+    return { songId: id, title: song.title, artist, synced: false, lines: text.split('\n').map((t) => ({ text: t })) };
   }
 
   async setStar(kind: 'song' | 'album' | 'artist', id: string, on: boolean): Promise<void> {

@@ -51,7 +51,13 @@ export function showShortcutsHelp(parent: BrowserWindow | null): void {
   const off = [...(on.ytMusic ? [] : ['YouTube Music']), ...(on.navidrome ? [] : ['Navidrome'])];
   const lines: string[] = [];
   let group = '';
-  for (const s of SHORTCUTS) {
+  for (const entry of SHORTCUTS) {
+    let s = entry;
+    // Ctrl+H likes YouTube Music songs and stars Navidrome ones: list it under whichever is on.
+    if (s.action === 'ytm-like') {
+      if (!on.ytMusic && on.navidrome) s = { ...s, group: 'Navidrome', label: 'Star / unstar the playing song' };
+      else if (on.ytMusic && !on.navidrome) s = { ...s, label: 'Like / unlike the playing song' };
+    }
     if (off.includes(s.group)) continue;
     if (s.group !== group) {
       group = s.group;

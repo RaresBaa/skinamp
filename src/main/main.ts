@@ -13,7 +13,7 @@ import { notifyLibraryChanged, openLibraryBrowser, registerLibraryBrowser } from
 import { savePlaylist, tracksFromPaths } from './tracks';
 import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
 import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd, ytNowPlayingLike } from './ytmusic';
-import { ndNowPlayingStar, openNavidromeWindow, registerNavidrome } from './navidrome';
+import { ndNowPlayingStar, openNavidromeWindow, registerNavidrome, setNdRating } from './navidrome';
 import { installShortcuts, showShortcutsHelp } from './shortcuts';
 import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
 
@@ -309,7 +309,7 @@ function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
     case 'ytm-search': return openYtMusicWindow(true);
     case 'ytm-skip-ad': return skipYtAd();
     case 'nd-open': return openNavidromeWindow();
-    case 'nd-search': return openNavidromeWindow(true);
+    case 'nd-search': return openNavidromeWindow('search');
     case 'shortcuts-help': return showShortcutsHelp(from);
     case 'quit': return app.quit();
     default:
@@ -684,7 +684,9 @@ function registerIpc(): void {
         label: 'Navidrome',
         submenu: [
           { label: 'Open Navidrome…', ...keys('nd-open'), click: () => openNavidromeWindow() },
-          { label: 'Search…', ...keys('nd-search'), click: () => openNavidromeWindow(true) },
+          { label: 'Search…', ...keys('nd-search'), click: () => openNavidromeWindow('search') },
+          { label: 'Lyrics…', enabled: !!star.id, click: () => openNavidromeWindow('lyrics') },
+          { type: 'separator' },
           {
             label: 'Star this song',
             type: 'checkbox',
@@ -692,6 +694,16 @@ function registerIpc(): void {
             enabled: !!star.id,
             ...keys('ytm-like'),
             click: send('ytm-like'),
+          },
+          {
+            label: 'Rate this song',
+            enabled: !!star.id,
+            submenu: [0, 1, 2, 3, 4, 5].map((r) => ({
+              label: r ? '★'.repeat(r) + '☆'.repeat(5 - r) : 'No rating',
+              type: 'radio' as const,
+              checked: (star.rating ?? 0) === r,
+              click: () => void setNdRating(star.id, r).catch((err) => console.warn('[navidrome] rating', (err as Error).message)),
+            })),
           },
         ],
       }),

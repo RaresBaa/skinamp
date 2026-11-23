@@ -5,7 +5,7 @@ import { BrowserWindow, ipcMain, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import type { Track } from '../../shared/api';
 import {
-  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, isNdId, ndArtUrl, ndSongId, ndUrl,
+  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, ND_RADIO_HOST, isNdId, ndArtUrl, ndRadioUrl, ndSongId, ndUrl,
   type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdQueueMode,
 } from '../../shared/navidrome';
 import { NATIVE_EXTENSIONS, serveMediaHost } from '../mediaProtocol';
@@ -20,8 +20,11 @@ let browser: BrowserWindow | null = null;
 /** The client for the saved login (undefined: not read yet). */
 let client: Promise<Subsonic | null> | undefined;
 let serverName = '';
-/** The Navidrome song playing, and whether it's starred (looked up when it starts). */
-let nowPlaying: { id: string; starred?: boolean } = { id: '' };
+/** The Navidrome song playing, whether it's starred and its rating (looked up when it starts). */
+let nowPlaying: { id: string; starred?: boolean; rating?: number } = { id: '' };
+/** The window's lyrics page is open: the player then reports the position (for synced lyrics). */
+let watchingPosition = false;
+let hostRef: NavidromeHost | null = null;
 
 /** Off (right-click → Settings): no window, no requests to the server. The login is kept. */
 const enabled = () => services().navidrome;
@@ -103,6 +106,10 @@ function notifyAccount(): void {
 const NATIVE = new Set(NATIVE_EXTENSIONS);
 
 export function ndTrack(s: NdItem): Track | null {
+  if (s.kind === 'radio' && isNdId(s.id)) {
+    // A live stream: no duration; the main process looks up its address on the server.
+    return { url: ndRadioUrl(s.id), title: s.title, artist: '', album: '', duration: 0, fileName: s.title };
+  }
   if (s.kind !== 'song' || !isNdId(s.id)) return null;
   const ext = s.suffix ?? '';
   return {
@@ -215,6 +222,25 @@ function serveMedia(): void {
     if (!id || !c) return new Response('not found', { status: 404 });
     return proxy(c.streamUrl(id, url.search === '?mp3'), request);
   });
+  // Stations: the address is the server's (looked up again after a while, in case it changes).
+  const stations = new Map<string, { url: string | null; at: number }>();
+  serveMediaHost(ND_RADIO_HOST, async (request, url) => {
+    if (!enabled()) return new Response(ND_OFF, { status: 503 });
+    const id = idOf(url);
+    const c = await api();
+    if (!id || !c) return new Response('not found', { status: 404 });
+    let st = stations.get(id);
+    if (!st || Date.now() - st.at > 10 * 60_000) {
+      try {
+        st = { url: await c.radioStream(id), at: Date.now() };
+      } catch (err) {
+        return new Response(`Navidrome: ${message(err)}`, { status: 502 });
+      }
+      stations.set(id, st);
+    }
+    if (!st.url) return new Response('This station is no longer on the server', { status: 404 });
+    return proxy(st.url, request);
+  });
   serveMediaHost(ND_ART_HOST, async (request, url) => {
     if (!enabled()) return new Response(ND_OFF, { status: 503 });
     const id = idOf(url);
@@ -227,12 +253,14 @@ function serveMedia(): void {
 
 // ───────── the Navidrome window ─────────
 
-export function openNavidromeWindow(focusSearch = false): void {
+/** Opens (or focuses) the Navidrome window, optionally on its search box or lyrics page. */
+export function openNavidromeWindow(page?: 'search' | 'lyrics'): void {
   if (!enabled()) return;
+  const channel = page === 'search' ? 'ndwin:focus-search' : page === 'lyrics' ? 'ndwin:show-lyrics' : '';
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
-    if (focusSearch) browser.webContents.send('ndwin:focus-search');
+    if (channel) browser.webContents.send(channel);
     return;
   }
   browser = new BrowserWindow({
@@ -255,8 +283,11 @@ export function openNavidromeWindow(focusSearch = false): void {
   browser.webContents.on('will-navigate', (e) => e.preventDefault());
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.once('ready-to-show', () => browser?.show());
-  if (focusSearch) browser.webContents.once('did-finish-load', () => browser?.webContents.send('ndwin:focus-search'));
-  browser.on('closed', () => (browser = null));
+  if (channel) browser.webContents.once('did-finish-load', () => browser?.webContents.send(channel));
+  browser.on('closed', () => {
+    browser = null;
+    watchPosition(false);
+  });
   void browser.loadFile(join(__dirname, '../navidrome/index.html'));
 }
 
@@ -274,20 +305,37 @@ export async function setNdStar(id: string, on?: boolean): Promise<boolean> {
   return next;
 }
 
-/** For the player menu: the Navidrome song playing and whether it's starred. */
-export function ndNowPlayingStar(): { id: string; starred?: boolean } {
+/** Rates a song (1-5, 0 removes the rating). */
+export async function setNdRating(id: string, rating: number): Promise<void> {
+  const r = Math.max(0, Math.min(5, Math.round(rating)));
+  await (await need()).setRating(id, r);
+  if (nowPlaying.id === id) nowPlaying.rating = r;
+  if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:rated', id, r);
+}
+
+/** For the player menu: the Navidrome song playing, whether it's starred and its rating. */
+export function ndNowPlayingStar(): { id: string; starred?: boolean; rating?: number } {
   return { ...nowPlaying };
+}
+
+function watchPosition(on: boolean): void {
+  if (on === watchingPosition) return;
+  watchingPosition = on;
+  const main = hostRef?.mainWindow();
+  if (main && !main.isDestroyed()) main.webContents.send('nd:watch-position', on);
 }
 
 const message = (err: unknown) => (err instanceof SubsonicError || err instanceof Error ? err.message : String(err));
 
 export function registerNavidrome(host: NavidromeHost): void {
+  hostRef = host;
   serveMedia();
   onSettingsChanged((s) => {
     if (services(s).navidrome) return;
     if (browser && !browser.isDestroyed()) browser.destroy();
     browser = null;
     nowPlaying = { id: '' };
+    watchPosition(false);
   });
 
   const fromBrowser = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => !!browser && !browser.isDestroyed() && e.sender === browser.webContents;
@@ -316,6 +364,13 @@ export function registerNavidrome(host: NavidromeHost): void {
   handle('ndwin:artists', async () => (await need()).artists());
   handle('ndwin:playlists', async () => (await need()).playlists());
   handle('ndwin:starred', async () => (await need()).starred());
+  handle('ndwin:radios', async () => (await need()).radios());
+  handle('ndwin:rate', async (id: unknown, rating: unknown) => {
+    if (!isNdId(id) || typeof rating !== 'number' || !Number.isInteger(rating) || rating < 0 || rating > 5) throw new Error('bad rating');
+    await setNdRating(id, rating);
+  });
+  handle('ndwin:lyrics', async (id: unknown) => (isNdId(id) ? (await need()).lyrics(id) : Promise.reject(new Error('bad song'))));
+  ipcMain.on('ndwin:watch-position', (e, on: unknown) => fromBrowser(e) && watchPosition(on === true && enabled()));
   handle('ndwin:search', async (q: unknown) => {
     if (typeof q !== 'string' || !q.trim() || q.length > 300) throw new Error('bad query');
     return (await need()).search(q.trim());
@@ -341,6 +396,11 @@ export function registerNavidrome(host: NavidromeHost): void {
   // ── The player (main window) ──
   const fromMain = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => e.sender === host.mainWindow()?.webContents;
   ipcMain.on('nd:open-window', (e) => fromMain(e) && openNavidromeWindow());
+  // While the lyrics page is open: the playing song's position, for synced lyrics.
+  ipcMain.on('nd:position', (e, id: unknown, pos: unknown) => {
+    if (!fromMain(e) || !watchingPosition || !isNdId(id) || typeof pos !== 'number') return;
+    if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:position', id, pos);
+  });
   // The player reports what it plays: "now playing" when a song starts (an empty id when it
   // plays something else), a scrobble once it has played long enough.
   ipcMain.on('nd:scrobble', async (e, id: unknown, submission: unknown) => {
@@ -350,7 +410,16 @@ export function registerNavidrome(host: NavidromeHost): void {
       if (id !== nowPlaying.id) {
         nowPlaying = { id: id as string };
         if (browser && !browser.isDestroyed()) browser.webContents.send('ndwin:now-playing', id);
-        if (id && c) void c.song(id as string).then((s) => nowPlaying.id === id && (nowPlaying.starred = s.starred), () => undefined);
+        if (id && c) {
+          void c.song(id as string).then(
+            (s) => {
+              if (nowPlaying.id !== id) return;
+              nowPlaying.starred = s.starred;
+              nowPlaying.rating = s.rating ?? 0;
+            },
+            () => undefined,
+          );
+        }
       }
       if (!id) return;
     }

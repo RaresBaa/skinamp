@@ -2,7 +2,7 @@
 // artists, playlists and stars, search, and send songs to the player. All data comes through
 // window.nd (the main process talks to the server); everything shown is set as text.
 import type { NavidromeWindowApi } from '../shared/api';
-import { ndArtUrl, type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdPage, type NdQueueMode, type NdSection } from '../shared/navidrome';
+import { ndArtUrl, type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdLyrics, type NdPage, type NdQueueMode, type NdSection } from '../shared/navidrome';
 
 declare global {
   interface Window {
@@ -21,7 +21,7 @@ const toastEl = $<HTMLDivElement>('toast');
 type Route =
   | { kind: 'connect' }
   | { kind: 'albums'; list: NdAlbumList }
-  | { kind: 'artists' | 'playlists' | 'starred' }
+  | { kind: 'artists' | 'playlists' | 'starred' | 'radios' | 'lyrics' }
   | { kind: 'search'; query: string }
   | { kind: 'album' | 'artist' | 'playlist'; id: string };
 
@@ -32,6 +32,11 @@ let current: Route = { kind: 'albums', list: 'newest' };
 let renderToken = 0;
 /** Stars changed since the pages were loaded (here or in the player). */
 const stars = new Map<string, boolean>();
+/** Ratings changed since the pages were loaded. */
+const ratings = new Map<string, number>();
+/** Songs and radio stations go to the player; the rest open a page. */
+const playable = (it: NdItem) => it.kind === 'song' || it.kind === 'radio';
+const starrable = (it: NdItem) => it.kind === 'song' || it.kind === 'album' || it.kind === 'artist';
 
 // ───────── helpers ─────────
 
@@ -87,7 +92,7 @@ async function enqueue(req: NdEnqueueRequest, label: string): Promise<void> {
 
 /** Play / next / queue for any item. A song played from a list plays the list from there. */
 function act(it: NdItem, mode: NdQueueMode, list: NdItem[] | null): void {
-  if (it.kind === 'song') {
+  if (playable(it)) {
     if (mode === 'play' && list) return void enqueue({ mode, songs: list, start: list.indexOf(it) }, it.title);
     return void enqueue({ mode, songs: [it] }, it.title);
   }
@@ -96,8 +101,8 @@ function act(it: NdItem, mode: NdQueueMode, list: NdItem[] | null): void {
 }
 
 function open(it: NdItem, list: NdItem[] | null): void {
-  if (it.kind === 'song') return act(it, 'play', list);
-  navigate({ kind: it.kind, id: it.id });
+  if (playable(it)) return act(it, 'play', list);
+  navigate({ kind: it.kind as 'album' | 'artist' | 'playlist', id: it.id });
 }
 
 // ───────── stars ─────────
@@ -105,9 +110,9 @@ function open(it: NdItem, list: NdItem[] | null): void {
 const isStarred = (it: NdItem) => stars.get(it.id) ?? it.starred ?? false;
 
 async function setStar(it: NdItem, on: boolean): Promise<void> {
-  if (it.kind === 'playlist') return;
+  if (!starrable(it)) return;
   try {
-    const now = await nd.setStar(it.kind, it.id, on);
+    const now = await nd.setStar(it.kind as 'song' | 'album' | 'artist', it.id, on);
     showStar(it.id, now);
     toast(now ? `Starred "${it.title}"` : `Unstarred "${it.title}"`);
   } catch (err) {
@@ -136,11 +141,52 @@ function starButton(it: NdItem, cls = ''): HTMLButtonElement {
   return b;
 }
 
+// ───────── ratings ─────────
+
+const ratingOf = (it: NdItem) => ratings.get(it.id) ?? it.rating ?? 0;
+const ratingText = (r: number) => (r ? '★'.repeat(r) + '☆'.repeat(5 - r) : '');
+
+async function rate(it: NdItem, r: number): Promise<void> {
+  try {
+    await nd.rate(it.id, r);
+    showRating(it.id, r);
+    toast(r ? `Rated "${it.title}" ${r} of 5` : `Removed the rating of "${it.title}"`);
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+function showRating(id: string, r: number): void {
+  ratings.set(id, r);
+  for (const e of document.querySelectorAll<HTMLElement>('.rating')) if (e.dataset.id === id) e.textContent = ratingText(r);
+}
+
+/** The menu's rating line: five stars; clicking the current rating removes it. */
+function ratingMenuRow(it: NdItem): HTMLElement {
+  const cur = ratingOf(it);
+  const wrap = el('div', 'rate');
+  wrap.append(el('span', '', 'Rating'));
+  for (let r = 1; r <= 5; r++) {
+    const b = el('button', r <= cur ? 'on' : '', r <= cur ? '★' : '☆');
+    b.title = r === cur ? 'Remove the rating' : `${r} of 5`;
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('role', 'menuitem');
+    b.onclick = () => {
+      hideMenu();
+      void rate(it, r === cur ? 0 : r);
+    };
+    wrap.append(b);
+  }
+  return wrap;
+}
+
 // ───────── context menu ─────────
 
-function showMenu(x: number, y: number, entries: [string, () => void][]): void {
+function showMenu(x: number, y: number, entries: ([string, () => void] | HTMLElement)[]): void {
   menuEl.replaceChildren(
-    ...entries.map(([label, fn]) => {
+    ...entries.map((entry) => {
+      if (entry instanceof HTMLElement) return entry;
+      const [label, fn] = entry;
       const b = el('button', '', label);
       b.setAttribute('role', 'menuitem');
       b.onclick = () => {
@@ -154,7 +200,7 @@ function showMenu(x: number, y: number, entries: [string, () => void][]): void {
   const r = menuEl.getBoundingClientRect();
   menuEl.style.left = `${Math.min(x, innerWidth - r.width - 4)}px`;
   menuEl.style.top = `${Math.min(y, innerHeight - r.height - 4)}px`;
-  (menuEl.firstElementChild as HTMLElement | null)?.focus();
+  menuEl.querySelector<HTMLElement>('button')?.focus();
 }
 function hideMenu(): void {
   menuEl.hidden = true;
@@ -165,16 +211,17 @@ addEventListener('mousedown', (e) => {
 addEventListener('blur', hideMenu);
 
 function itemMenu(it: NdItem, list: NdItem[] | null, x: number, y: number): void {
-  const entries: [string, () => void][] = [
+  const entries: ([string, () => void] | HTMLElement)[] = [
     ['Play', () => act(it, 'play', list)],
     ['Play next', () => act(it, 'next', list)],
     ['Add to playlist', () => act(it, 'queue', list)],
   ];
-  if (it.kind !== 'song') entries.unshift(['Open', () => open(it, list)]);
-  if (it.kind !== 'playlist') {
+  if (!playable(it)) entries.unshift(['Open', () => open(it, list)]);
+  if (starrable(it)) {
     const on = isStarred(it);
     entries.push([on ? 'Unstar' : 'Star', () => void setStar(it, !on)]);
   }
+  if (it.kind === 'song' || it.kind === 'album') entries.push(ratingMenuRow(it));
   if (it.kind !== 'artist' && it.artistId) entries.push([`Go to ${it.artist || 'artist'}`, () => navigate({ kind: 'artist', id: it.artistId! })]);
   if (it.kind === 'song' && it.albumId) entries.push(['Go to album', () => navigate({ kind: 'album', id: it.albumId! })]);
   showMenu(x, y, entries);
@@ -213,13 +260,22 @@ function row(it: NdItem, list: NdItem[] | null, numbered: boolean): HTMLElement 
   const text = el('div');
   text.append(el('div', 't', it.title), el('div', 's', it.subtitle));
   const acts = el('div', 'acts');
-  if (it.kind !== 'playlist') acts.append(starButton(it));
+  if (starrable(it)) acts.append(starButton(it));
   acts.append(
     iconButton('▶', 'Play', () => act(it, 'play', list)),
     iconButton('⤵', 'Play next', () => act(it, 'next', list)),
     iconButton('+', 'Add to playlist', () => act(it, 'queue', list)),
   );
-  r.append(numbered ? el('div', 'n', it.track ? String(it.track) : '') : cover(it, 88), text, el('div', 'd', fmt(it.duration)), acts);
+  const d = el('div', 'd');
+  if (it.kind === 'song') {
+    const rating = el('span', 'rating', ratingText(ratingOf(it)));
+    rating.dataset.id = it.id;
+    rating.title = 'Your rating (right-click to change)';
+    d.append(rating);
+  }
+  d.append(fmt(it.duration));
+  const lead = numbered ? el('div', 'n', it.track ? String(it.track) : '') : it.kind === 'radio' ? el('div', 'noimg radio', '📻') : cover(it, 88);
+  r.append(lead, text, d, acts);
   interactive(r, it, list);
   return r;
 }
@@ -239,7 +295,7 @@ function card(it: NdItem): HTMLElement {
 function section(s: NdSection, opts: { grid: boolean; numbered?: boolean; letter?: boolean }): HTMLElement {
   const sec = el('section', opts.letter ? 'letter' : '');
   if (s.title) sec.append(el('h2', '', s.title));
-  const songs = s.items.filter((it) => it.kind === 'song');
+  const songs = s.items.filter(playable);
   const body = el('div', s.layout === 'cards' ? (opts.grid ? 'grid' : 'cards') : 'rows');
   body.append(...s.items.map((it) => (s.layout === 'cards' ? card(it) : row(it, songs, !!opts.numbered))));
   sec.append(body);
@@ -269,7 +325,7 @@ function header(p: NdPage): HTMLElement | null {
   const queue = el('button', 'btn', 'Add to playlist');
   queue.onclick = () => act(it, 'queue', null);
   actions.append(play, next, queue);
-  if (it.kind !== 'playlist') {
+  if (starrable(it)) {
     const star = starButton(it, 'btn');
     star.onclick = (e) => {
       e.stopPropagation();
@@ -354,6 +410,7 @@ async function load(route: Route): Promise<NdPage> {
     case 'artists': return nd.artists();
     case 'playlists': return nd.playlists();
     case 'starred': return nd.starred();
+    case 'radios': return nd.radios();
     case 'search': return nd.search(route.query);
     case 'album': return nd.album(route.id);
     case 'artist': return nd.artist(route.id);
@@ -369,10 +426,13 @@ async function render(route: Route): Promise<void> {
     const n = b.dataset.nav;
     b.classList.toggle('on', n === route.kind || (route.kind === 'albums' && n === route.list));
   }
+  nd.watchPosition(false);
+  lyricLines = [];
   if (route.kind === 'connect' || !account.connected) {
     pageEl.replaceChildren(connectForm());
     return;
   }
+  if (route.kind === 'lyrics') return renderLyrics(token);
   pageEl.replaceChildren(el('div', 'loading', 'Loading…'));
   let p: NdPage;
   try {
@@ -387,15 +447,74 @@ async function render(route: Route): Promise<void> {
   if (route.kind === 'albums') out.push(el('h1', 'title', LIST_TITLES[route.list]));
   else if (route.kind === 'artists' || route.kind === 'playlists' || route.kind === 'starred') {
     out.push(el('h1', 'title', route.kind[0].toUpperCase() + route.kind.slice(1)));
-  } else if (route.kind === 'search') out.push(el('h1', 'title', `Results for "${route.query}"`));
+  } else if (route.kind === 'radios') out.push(el('h1', 'title', 'Internet radio')); else if (route.kind === 'search') out.push(el('h1', 'title', `Results for "${route.query}"`));
   const h = header(p);
   if (h) out.push(h);
   for (const s of p.sections) {
     out.push(section(s, { grid: route.kind !== 'search', numbered: route.kind === 'album', letter: route.kind === 'artists' }));
   }
   if (route.kind === 'albums' && p.next !== undefined) out.push(moreButton(route.list, p.next, out[out.length - 1]));
-  if (!p.sections.some((s) => s.items.length)) out.push(el('div', 'empty', route.kind === 'search' ? 'No results' : 'Nothing here'));
+  if (!p.sections.some((s) => s.items.length)) {
+    const none =
+      route.kind === 'search' ? 'No results' : route.kind === 'radios' ? "No radio stations on the server (add them in Navidrome's web UI)" : 'Nothing here';
+    out.push(el('div', 'empty', none));
+  }
   pageEl.replaceChildren(...out);
+}
+
+// ───────── lyrics ─────────
+
+/** The synced lines on screen, with their start times. */
+let lyricLines: { start: number; node: HTMLElement }[] = [];
+let lyricNow = -1;
+
+async function renderLyrics(token: number): Promise<void> {
+  const out: HTMLElement[] = [el('h1', 'title', 'Lyrics')];
+  if (!nowPlaying) {
+    pageEl.replaceChildren(...out, el('div', 'empty', 'Play a song from Navidrome to see its lyrics here.'));
+    return;
+  }
+  const songId = nowPlaying;
+  pageEl.replaceChildren(...out, el('div', 'loading', 'Loading…'));
+  let ly: NdLyrics | null;
+  try {
+    ly = await nd.lyrics(songId);
+  } catch (err) {
+    if (token !== renderToken) return;
+    pageEl.replaceChildren(...out, el('div', 'error', `Could not load the lyrics: ${errText(err)}`));
+    return;
+  }
+  if (token !== renderToken) return;
+  if (!ly || !ly.lines.some((l) => l.text.trim())) {
+    pageEl.replaceChildren(...out, el('div', 'empty', 'The server has no lyrics for this song.'));
+    return;
+  }
+  out.push(el('div', 'lyrics-head', [ly.title, ly.artist].filter(Boolean).join(' · ')));
+  const box = el('div', `lyrics${ly.synced ? ' synced' : ''}`);
+  lyricLines = [];
+  lyricNow = -1;
+  for (const l of ly.lines) {
+    const p = el('p', '', l.text || '\u00a0');
+    box.append(p);
+    if (ly.synced && l.start !== undefined) lyricLines.push({ start: l.start, node: p });
+  }
+  out.push(box);
+  pageEl.replaceChildren(...out);
+  if (lyricLines.length) nd.watchPosition(true);
+}
+
+function followLyrics(songId: string, pos: number): void {
+  if (songId !== nowPlaying || !lyricLines.length) return;
+  let i = -1;
+  // A little early, so the line lights up as it's sung rather than just after.
+  while (i + 1 < lyricLines.length && lyricLines[i + 1].start <= pos + 0.2) i++;
+  if (i === lyricNow) return;
+  lyricLines[lyricNow]?.node.classList.remove('now');
+  lyricNow = i;
+  const cur = lyricLines[i]?.node;
+  if (!cur) return;
+  cur.classList.add('now');
+  cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 /** "Load more" under an album list: appends the next page to the grid above it. */
@@ -452,6 +571,8 @@ const NAV: Route[] = [
   { kind: 'starred' },
   { kind: 'albums', list: 'recent' },
   { kind: 'albums', list: 'frequent' },
+  { kind: 'radios' },
+  { kind: 'lyrics' },
 ];
 
 document.querySelectorAll<HTMLButtonElement>('.nav').forEach((b) => {
@@ -460,7 +581,7 @@ document.querySelectorAll<HTMLButtonElement>('.nav').forEach((b) => {
     if (n === 'search') {
       q.focus();
       q.select();
-    } else if (n === 'artists' || n === 'playlists' || n === 'starred') navigate({ kind: n });
+    } else if (n === 'artists' || n === 'playlists' || n === 'starred' || n === 'radios' || n === 'lyrics') navigate({ kind: n });
     else navigate({ kind: 'albums', list: n as NdAlbumList });
   };
 });
@@ -477,8 +598,9 @@ addEventListener('keydown', (e) => {
   } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
     e.preventDefault();
     close();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
-    // Ctrl+1 recently added, 2 artists, 3 playlists, 4 starred, 5 recently played, 6 most played.
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) {
+    // Ctrl+1 recently added, 2 artists, 3 playlists, 4 starred, 5 recently played, 6 most played,
+    // 7 radio, 8 lyrics.
     e.preventDefault();
     if (account.connected) navigate(NAV[Number(e.key) - 1]);
   } else if (e.key === 'Escape') {
@@ -507,6 +629,7 @@ async function refreshAccount(): Promise<void> {
   const was = account.connected;
   account = await nd.account().catch(() => ({ connected: false }) as NdAccount);
   stars.clear();
+  ratings.clear();
   $<HTMLElement>('libnav').hidden = !account.connected;
   q.disabled = !account.connected;
   const who = $<HTMLElement>('who');
@@ -521,8 +644,16 @@ async function refreshAccount(): Promise<void> {
 
 nd.onAccountChanged(() => void refreshAccount());
 nd.onStarred(showStar);
+nd.onRated(showRating);
+nd.onPosition(followLyrics);
+nd.onShowLyrics(() => {
+  if (account.connected && current.kind !== 'lyrics') navigate({ kind: 'lyrics' });
+});
 nd.onNowPlaying((id) => {
+  const changed = id !== nowPlaying;
   nowPlaying = id;
+  // The lyrics page follows the player to its next song.
+  if (changed && current.kind === 'lyrics' && account.connected) void render(current);
   for (const r of pageEl.querySelectorAll<HTMLElement>('.row')) r.classList.toggle('playing', !!id && r.dataset.song === id);
 });
 

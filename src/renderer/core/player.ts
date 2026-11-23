@@ -1,6 +1,7 @@
 // Skin-independent playback core. Skins (native or WMP) only talk to this.
 import type { SubtitleFile, Track, TrackDetails } from '../../shared/api';
 import { parseSubtitles, plainCueText, type Cue } from './subtitles';
+import { isNdRadioUrl } from '../../shared/navidrome';
 
 export type PlayState = 'stopped' | 'paused' | 'playing' | 'buffering' | 'ended';
 
@@ -251,7 +252,8 @@ export class PlayerCore {
     m.addEventListener('loadedmetadata', () => {
       if (this.remoteOn) return;
       this.updateVideoSize();
-      if (m.duration === Infinity && !this.streaming) this.fixDuration();
+      // (Not for live radio: it has no end to find.)
+      if (m.duration === Infinity && !this.streaming && !isNdRadioUrl(this.current?.url ?? '')) this.fixDuration();
       this.emit('opened');
     });
     m.addEventListener('loadeddata', () => (this.switching = false));

@@ -458,6 +458,31 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
   const stream = new URL(sub.streamUrl('s1', false));
   const mp3 = new URL(sub.streamUrl('s1', true));
   check('subsonic: stream raw, or transcoded to mp3', stream.searchParams.get('format') === 'raw' && mp3.searchParams.get('format') === 'mp3' && mp3.searchParams.get('id') === 's1');
+
+  // Radio stations, ratings, lyrics.
+  answers.getInternetRadioStations = { status: 'ok', internetRadioStations: { internetRadioStation: [
+    { id: 'r1', name: 'Jazz FM', streamUrl: 'http://stream.example/jazz', homePageUrl: 'https://jazz.example' },
+    { id: 'r2', name: 'Bad', streamUrl: 'rtsp://x/y' }] } };
+  const radios = (await sub.radios()).sections[0].items;
+  check('subsonic: radio stations (http only)', radios.length === 1 && radios[0].kind === 'radio' && radios[0].title === 'Jazz FM' && radios[0].subtitle === 'stream.example');
+  check('subsonic: radio stream lookup', (await sub.radioStream('r1')) === 'http://stream.example/jazz' && (await sub.radioStream('r2')) === null);
+  answers.setRating = { status: 'ok' };
+  await sub.setRating('s1', 4);
+  const rq = new URL(seen[seen.length - 1]).searchParams;
+  check('subsonic: setRating', rq.get('id') === 's1' && rq.get('rating') === '4');
+  answers.getSong = { status: 'ok', song: { id: 's1', title: 'All I Want', artist: 'Joni', userRating: 3 } };
+  check('subsonic: song rating', (await sub.song('s1')).rating === 3);
+  answers.getLyricsBySongId = { status: 'ok', lyricsList: { structuredLyrics: [
+    { lang: 'xxx', synced: false, line: [{ value: 'plain' }] },
+    { lang: 'xxx', synced: true, offset: 500, line: [{ start: 1000, value: 'one' }, { start: 3000, value: 'two' }] }] } };
+  const ly = await sub.lyrics('s1');
+  check('subsonic: synced lyrics preferred, offset applied', !!ly && ly.synced && ly.lines.length === 2 && ly.lines[0].start === 0.5 && ly.lines[1].text === 'two' && ly.title === 'All I Want');
+  delete answers.getLyricsBySongId;
+  answers.getLyrics = { status: 'ok', lyrics: { artist: 'Joni', title: 'All I Want', value: 'a\r\nb' } };
+  const ly2 = await sub.lyrics('s1');
+  check('subsonic: classic getLyrics fallback', !!ly2 && !ly2.synced && ly2.lines.map((l) => l.text).join('|') === 'a|b');
+  delete answers.getLyrics;
+  check('subsonic: no lyrics → null', (await sub.lyrics('s1')) === null);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
