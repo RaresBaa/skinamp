@@ -3,7 +3,7 @@
   "productName": "Skinamp",
   "version": "0.1.0",
   "description": "Cross-platform skinnable media player with Windows Media Player (.wmz) skin support",
-  "license": "GPL-2.0-only",
+  "license": "GPL-3.0-only",
   "author": "RaresBaa",
   "homepage": "https://github.com/RaresBaa/skinamp",
   "repository": {

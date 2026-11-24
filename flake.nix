@@ -88,7 +88,7 @@
             meta = {
               description = packageJson.description;
               homepage = packageJson.homepage;
-              license = lib.licenses.gpl2Only;
+              license = lib.licenses.gpl3Only;
               mainProgram = "skinamp";
               platforms = systems;
             };

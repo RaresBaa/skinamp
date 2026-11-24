@@ -627,8 +627,8 @@ Roadmap is the plan; this file is the record.
 
 ### Done
 
-- **License**: GPL v2 only (`LICENSE`, `package.json`). The bundled ffmpeg-static binary is GPL v3,
-  a separate program run as a child process.
+- **License**: GPL v3 only (`LICENSE`, `package.json`, `flake.nix`). The bundled ffmpeg-static
+  binary is also GPL v3, a separate program run as a child process.
 - **Packaging** (`npm run dist`, electron-builder): Windows NSIS installer + zip, Linux AppImage +
   tar.gz, into `release/`. ffmpeg-static is unpacked from the asar (the path rewrite in
   `main/ffmpeg.ts` already expected that). npm 11's `allowScripts` approves the install scripts of

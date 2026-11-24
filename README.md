@@ -267,7 +267,7 @@ git tag v0.2.0 && git push origin v0.2.0
 ## License
 
 Copyright (C) 2026 RaresBaa. Skinamp is free software, released under the GNU General Public
-License version 2 ([LICENSE](LICENSE)). Source: <https://github.com/RaresBaa/skinamp>.
+License version 3 only ([LICENSE](LICENSE)). Source: <https://github.com/RaresBaa/skinamp>.
 
 The bundled ffmpeg binary ([ffmpeg-static](https://www.npmjs.com/package/ffmpeg-static))
 is a separate program under its own license (GPL v3), run as a child process.
