@@ -38,6 +38,8 @@ Roadmap is the plan; this file is the record.
   Ctrl+Shift+K closes it; the player page stays at 60 fps.
 - WMP (`drive/wmp-effects.mjs`, OrbitTest): MilkDrop draws in EFFECTS, `nextPreset` steps, `next()`
   after the last preset moves on to Bars, the effect is remembered over a reload.
+- Classic with a gen.bmp: Winamp's base skin 2.91 (from Webamp's repo) passes the same steps; the
+  window is framed with its gen.bmp and titled MILKDROP in its alphabet.
 - `local-gapless.mjs` re-run: 0 ms of silence between the files (10 ms without the standby).
 
 ### Fixed after testing in the app
@@ -51,8 +53,7 @@ Roadmap is the plan; this file is the record.
 
 ### Not verified
 
-- A classic skin with a gen.bmp around the MilkDrop window (ClassicTest has none). The song-title
-  animation wasn't looked at. WMP preset buttons in a real skin (OrbitTest has none).
+- The song-title animation wasn't looked at. WMP preset buttons in a real skin (OrbitTest has none).
 
 ## 2026-11-24 (MilkDrop instead of AVS; GPL v3)
 
