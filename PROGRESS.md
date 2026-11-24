@@ -81,7 +81,8 @@ Roadmap is the plan; this file is the record.
   harness and in the app's frame, and the later runs of that test couldn't find the app's window at
   all, so it looks like the test setup. Stopped there at the user's request (no more tests on their
   desktop). The real-mouse WMP drag wasn't repeated.
-- The harness, gapless and Navidrome checks weren't re-run after the last edits.
+- The gapless and Navidrome checks weren't re-run after the last edits (the gapless one opens the app on
+  the desktop). The headless harness renders of the five `.wal` skins were re-run later: no page errors.
 - TrueType sizes against real Winamp; Linux / macOS.
 
 ### Known gaps
