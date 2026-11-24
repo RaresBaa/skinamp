@@ -13,6 +13,7 @@ import { youTubeVideoId } from '../../../shared/playlistFile';
 import { ytmUrl } from '../../../shared/ytmusic';
 import { drawSubtitle } from '../wmp/elements';
 import { onServices } from '../../core/services';
+import { loadMilkdrop } from './milkdropLoader';
 
 /** What skinamp.library may ask of the player (main/ytmusic/index.ts checks the arguments). */
 const LIB_METHODS = new Set(['account', 'home', 'search', 'browse', 'library', 'more', 'lyrics', 'enqueue']);
@@ -175,14 +176,12 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   };
 
   // ── MilkDrop: a [data-milkdrop] region gets Butterchurn's frames (milkdrop.ts, loaded on first use). ──
-  type MilkdropModule = typeof import('./milkdrop');
   type MilkdropRun = { vis: import('./milkdrop').Milkdrop | null; width: number; height: number; raf: number; wave: Uint8Array<ArrayBuffer> };
   let md: MilkdropRun | null = null;
-  let mdModule: Promise<MilkdropModule> | null = null;
   let mdRandom = true;
-  const mdUrl = './milkdrop.js';
   const stopMilkdrop = () => {
     if (md) cancelAnimationFrame(md.raf);
+    md?.vis?.dispose();
     md = null;
   };
   const milkdropLoop = () => {
@@ -202,8 +201,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     }
     const m: MilkdropRun = { vis: null, width, height, raf: 0, wave: new Uint8Array(core.analyserBins * 2) };
     md = m;
-    mdModule ??= import(/* @vite-ignore */ mdUrl) as Promise<MilkdropModule>;
-    mdModule.then(
+    loadMilkdrop().then(
       (mod) => {
         if (md !== m) return;
         try {

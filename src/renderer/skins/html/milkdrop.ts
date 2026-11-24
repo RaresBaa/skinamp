@@ -35,11 +35,17 @@ export interface Milkdrop {
   /** A random other preset, or the previous one in the history. */
   next(): void;
   previous(): void;
+  /** Switches to a preset by name (one of `presets`). */
+  select(name: string): void;
   /** MilkDrop's song title animation. */
   title(text: string): void;
   /** Changes to a random preset every AUTO_SECONDS by itself. */
   random: boolean;
   readonly preset: string;
+  /** Frees the WebGL context (the page has a limited number of them). */
+  dispose(): void;
+  /** Every preset's name, sorted. */
+  readonly presets: readonly string[];
 }
 
 export function createMilkdrop(width: number, height: number): Milkdrop {
@@ -102,6 +108,17 @@ export function createMilkdrop(width: number, height: number): Milkdrop {
     previous() {
       const p = history.pop();
       if (p) load(p, USER_BLEND);
+    },
+    select(name) {
+      if (!(name in presets) || name === current) return;
+      history.push(current);
+      if (history.length > 50) history.shift();
+      load(name, USER_BLEND);
+    },
+    presets: names,
+    dispose() {
+      const gl = canvas.getContext('webgl2') as WebGL2RenderingContext | null;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
     },
     title(text) {
       if (text) vis.launchSongTitleAnim(text);

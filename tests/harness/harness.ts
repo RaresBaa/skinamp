@@ -8,6 +8,8 @@ import skinB64 from '../../samples/OrbitTest.wmz';
 const bytes = Uint8Array.from(atob(skinB64 as string), (c) => c.charCodeAt(0));
 const params = new URLSearchParams(location.search);
 const frame = document.getElementById('frame')!;
+// ?effect=MilkDrop: the effect WMP EFFECTS elements start on (they remember the last one).
+if (params.get('effect')) localStorage.setItem('wmp.effect', params.get('effect')!);
 
 const api: PlayerApi = {
   platform: 'win32',

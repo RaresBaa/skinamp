@@ -264,6 +264,7 @@ const eqWin = el(app, 0, MAIN_H, W, EQ_H, 'win');
 const plWin = el(app, 0, MAIN_H + EQ_H, W, PL_H, 'win');
 const vidWin = el(app, 0, 0, W, VID_H, 'win');
 const mlWin = el(app, 0, 0, ML_W, ML_H, 'win');
+const mdWin = el(app, 0, 0, W, VID_H, 'win');
 app.style.transformOrigin = '0 0';
 
 let state: PlayerSnapshot | null = null;
@@ -272,6 +273,8 @@ let eqOpen = has('eqmain');
 let plOpen = has('pledit');
 let vidOpen = false;
 let mlOpen = false;
+/** The MilkDrop window (Ctrl+Shift+K), as Winamp's visualization plug-in window. */
+let mdOpen = false;
 /** The playlist's own window shade: a 14-pixel bar with the current track. */
 let plShaded = false;
 /** Playlist size: 275 + 25·n wide, 116 + 29·n tall (dragged from its bottom-right corner). */
@@ -300,14 +303,14 @@ function clipTo(win: HTMLElement, section: string): void {
 // below / right of it along. Without skinamp.window.open (other hosts, the test harness) the
 // windows are stacked in the one skin window instead.
 
-type WinId = 'eq' | 'pl' | 'vid' | 'ml';
+type WinId = 'eq' | 'pl' | 'vid' | 'ml' | 'md';
 type AnyWin = 'main' | WinId;
-const WIN_IDS: WinId[] = ['eq', 'pl', 'vid', 'ml'];
+const WIN_IDS: WinId[] = ['eq', 'pl', 'vid', 'ml', 'md'];
 const ALL_WINS: AnyWin[] = ['main', ...WIN_IDS];
-const WIN_TITLES: Record<WinId, string> = { eq: 'Equalizer', pl: 'Playlist', vid: 'Video', ml: 'Media Library' };
+const WIN_TITLES: Record<WinId, string> = { eq: 'Equalizer', pl: 'Playlist', vid: 'Video', ml: 'Media Library', md: 'MilkDrop' };
 const SNAP = 10;
 let separate = typeof sk.window.open === 'function';
-const winEls = (): Record<AnyWin, HTMLElement> => ({ main: mainWin, eq: eqWin, pl: plWin, vid: vidWin, ml: mlWin });
+const winEls = (): Record<AnyWin, HTMLElement> => ({ main: mainWin, eq: eqWin, pl: plWin, vid: vidWin, ml: mlWin, md: mdWin });
 /** The open separate windows, and the #app element each one's window sits in. */
 const popups: Partial<Record<WinId, { win: Window; app: HTMLElement }>> = {};
 /** Top-left corners in screen pixels. Closed windows keep theirs, for when they reopen. */
@@ -318,11 +321,11 @@ const lastBounds: Partial<Record<WinId, string>> = {};
 /** What closing a window from outside (Alt+F4) does: each window's section sets its own. */
 const onClosed: Partial<Record<WinId, () => void>> = {};
 
-const isOpen = (id: AnyWin): boolean => (id === 'main' ? true : id === 'eq' ? eqOpen : id === 'pl' ? plOpen : id === 'ml' ? mlOpen : vidOpen);
+const isOpen = (id: AnyWin): boolean => (id === 'main' ? true : id === 'eq' ? eqOpen : id === 'pl' ? plOpen : id === 'ml' ? mlOpen : id === 'md' ? mdOpen : vidOpen);
 /** Size in screen pixels (double size included). */
 function sizeOf(id: AnyWin): [number, number] {
   const [w, h] =
-    id === 'main' ? [W, shaded ? SHADE_H : MAIN_H] : id === 'eq' ? [W, EQ_H] : id === 'pl' ? [plW, plShaded ? SHADE_H : plH] : id === 'ml' ? [ML_W, ML_H] : [W, VID_H];
+    id === 'main' ? [W, shaded ? SHADE_H : MAIN_H] : id === 'eq' ? [W, EQ_H] : id === 'pl' ? [plW, plShaded ? SHADE_H : plH] : id === 'ml' ? [ML_W, ML_H] : [W, VID_H]; // vid, md
   return [w * scale, h * scale];
 }
 type Rect = { l: number; t: number; r: number; b: number };
@@ -437,6 +440,7 @@ function defaultPos(id: WinId): [number, number] {
   if (id === 'eq') return below('main');
   if (id === 'pl') return pos.eq && eqOpen ? below('eq') : below('main');
   if (id === 'ml' && vidOpen && pos.vid) return below('vid');
+  if (id === 'md' && vidOpen && pos.vid) return below('vid');
   return [m[0] + W * scale, m[1]];
 }
 
@@ -586,6 +590,7 @@ function relayout(): void {
   plWin.style.height = `${plShaded ? SHADE_H : plH}px`;
   vidWin.style.display = vidOpen ? '' : 'none';
   mlWin.style.display = mlOpen ? '' : 'none';
+  mdWin.style.display = mdOpen ? '' : 'none';
   if (separate && !layoutSeparate(mainH)) {
     // The player wouldn't open a window: stack them in this one from now on.
     separate = false;
@@ -607,6 +612,8 @@ function relayout(): void {
     if (vidOpen) y += VID_H;
     mlWin.style.top = `${y}px`;
     if (mlOpen) y += ML_H;
+    mdWin.style.top = `${y}px`;
+    if (mdOpen) y += VID_H;
     const width = Math.max(W, plOpen ? plW : W, mlOpen ? ML_W : W);
     app.style.width = `${width}px`;
     app.style.height = `${y}px`;
@@ -632,7 +639,7 @@ function saveLayout(): void {
   const at: Record<string, [number, number]> = {};
   const m = pos.main;
   if (m) for (const id of WIN_IDS) if (pos[id]) at[id] = [pos[id]![0] - m[0], pos[id]![1] - m[1]];
-  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, ml: mlOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode, at });
+  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, ml: mlOpen, md: mdOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode, at });
   if (s === layoutSaved) return;
   layoutSaved = s;
   sk.storage.set(LAYOUT_KEY, s);
@@ -652,6 +659,7 @@ function restoreLayout(): void {
     eqOpen = has('eqmain') && flag(s.eq, eqOpen);
     plOpen = has('pledit') && flag(s.pl, plOpen);
     mlOpen = flag(s.ml, mlOpen);
+    mdOpen = flag(s.md, mdOpen);
     shaded = flag(s.shade, shaded);
     plShaded = flag(s.plShade, plShaded);
     scale = flag(s.double, false) ? 2 : 1;
@@ -780,6 +788,7 @@ function toggleOptions(): void {
     ['Equalizer', 'Alt+G', eqOpen, () => toggleWindow('eq')],
     ['Playlist editor', 'Alt+E', plOpen, () => toggleWindow('pl')],
     ['Media Library', 'Alt+L', mlOpen, () => toggleMl()],
+    ['MilkDrop', 'Ctrl+Shift+K', mdOpen, () => toggleMd()],
     [`Visualization: ${visMode === 'spectrum' ? 'spectrum' : visMode === 'scope' ? 'scope' : 'off'}`, 'click vis', null, () => cycleVis()],
     ...(eqAuto ? [['EQ Auto presets', 'EQ AUTO', eqAuto.on(), () => eqAuto?.set(!eqAuto.on())] as (typeof items)[number]] : []),
     ['Player menu…', 'right-click', null, () => sk.window.menu()],
@@ -2123,12 +2132,43 @@ if (sk.library) {
   });
 }
 
+// ═════════════ MilkDrop ═════════════
+// Winamp's visualization plug-in window (Ctrl+Shift+K): a gen.bmp window whose client area is a
+// [data-milkdrop] region the player draws MilkDrop into. Click: next preset, Shift+click: back.
+
+function toggleMd(): void {
+  mdOpen = !mdOpen;
+  relayout();
+}
+{
+  const frame = canvas(mdWin, 0, 0, W, VID_H);
+  frame.canvas.dataset.drag = '';
+  const area = el(mdWin, 11, 20, W - 19, VID_H - 34);
+  area.dataset.milkdrop = '';
+  area.dataset.noDrag = '';
+  area.style.background = '#000';
+  area.title = 'Click: next preset, Shift+click: previous';
+  const titleBar = el(mdWin, 0, 0, W, 14);
+  titleBar.dataset.drag = '';
+  onClosed.md = () => (mdOpen = false);
+  const close = button(mdWin, has('gen') ? 'gen' : '', W - 11, 3, 9, 9, null, has('gen') ? [148, 42] : null, () => {
+    mdOpen = false;
+    relayout();
+  }, 'Close (Ctrl+Shift+K)');
+  if (!has('gen')) close.style.background = '#888';
+  void imagesReady.then(() => paintGenFrame(frame, W, VID_H, 'MILKDROP'));
+}
+
 // ───────────── keyboard (Winamp's z x c v b) ─────────────
 
 onDocs('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
     e.preventDefault();
     return setDouble(scale === 1);
+  }
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    return toggleMd();
   }
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const k = e.key.toLowerCase();

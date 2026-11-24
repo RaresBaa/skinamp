@@ -4,6 +4,8 @@ import type { WmsNode } from './wmsParser';
 import { canvasPixels, cssColor, parseColor, pixelAt, putBitmap, type Bitmap, type RGB, type SkinResources } from './resources';
 import type { ScriptHost } from './script';
 import { com } from './script';
+import { loadMilkdrop } from '../html/milkdropLoader';
+import type { Milkdrop } from '../html/milkdrop';
 
 // ───────── shared context ─────────
 
@@ -1617,14 +1619,31 @@ export class VideoElement extends WElement {
   }
 }
 
-const EFFECT_TYPES = ['Bars', 'Ocean Mist', 'Scope'];
+// MilkDrop (Butterchurn, see skins/html/milkdrop.ts) stands in for WMP's own plug-in
+// visualizations; its presets are the effect's presets. The chosen effect is remembered.
+const EFFECT_TYPES = ['Bars', 'Ocean Mist', 'Scope', 'MilkDrop'];
+const MILKDROP = EFFECT_TYPES.indexOf('MilkDrop');
+const EFFECT_KEY = 'wmp.effect';
+const savedEffect = (): number => {
+  try {
+    const i = EFFECT_TYPES.indexOf(localStorage.getItem(EFFECT_KEY) ?? '');
+    return i < 0 ? 0 : i;
+  } catch {
+    return 0;
+  }
+};
 
 export class EffectsElement extends WElement {
   private canvas!: HTMLCanvasElement;
   private raf = 0;
-  private type = 0;
+  private _type = savedEffect();
   private _fg = '';
   private _bg = 'black';
+  /** MilkDrop, once loaded (null while loading, or when WebGL 2 isn't there). */
+  private md: Milkdrop | null = null;
+  private mdState: 'none' | 'loading' | 'failed' = 'none';
+  private mdWave = new Uint8Array(1);
+  private offTrack: (() => void) | null = null;
   allowAll = true;
   windowed = true;
   fullScreen = false;
@@ -1643,6 +1662,23 @@ export class EffectsElement extends WElement {
   set foregroundColor(v: unknown) { this._fg = str(v); }
   get backgroundColor(): string { return this._bg; }
   set backgroundColor(v: unknown) { this._bg = str(v); this.dom.style.backgroundColor = cssColor(v); }
+  private get type(): number { return this._type; }
+  private set type(i: number) {
+    if (i === this._type) return;
+    this._type = i;
+    try {
+      localStorage.setItem(EFFECT_KEY, EFFECT_TYPES[i]);
+    } catch {
+      /* ignore */
+    }
+    if (i !== MILKDROP) this.dropMilkdrop();
+  }
+  private get onMilkdrop(): boolean { return this.type === MILKDROP && !!this.md; }
+  private presetIndex(): number { return this.md ? Math.max(0, this.md.presets.indexOf(this.md.preset)) : 0; }
+  private selectPreset(i: number): void {
+    const p = this.md?.presets;
+    if (p?.length) this.md!.select(p[((i % p.length) + p.length) % p.length]);
+  }
   get effectCount() { return EFFECT_TYPES.length; }
   get currentEffectType(): string { return EFFECT_TYPES[this.type]; }
   set currentEffectType(v: unknown) {
@@ -1654,21 +1690,36 @@ export class EffectsElement extends WElement {
   get currentEffectTitle() { return this.currentEffectType; }
   get currentEffect(): number { return this.type; }
   set currentEffect(v: unknown) { this.type = Math.abs(num(v)) % EFFECT_TYPES.length; }
-  get currentPreset(): number { return 0; }
-  set currentPreset(_v: unknown) {}
-  get currentPresetTitle() { return this.currentEffectType; }
-  get presetCount() { return 1; }
-  get preset(): number { return 0; }
-  set preset(_v: unknown) {}
-  next(): void { this.type = (this.type + 1) % EFFECT_TYPES.length; }
-  previous(): void { this.type = (this.type - 1 + EFFECT_TYPES.length) % EFFECT_TYPES.length; }
-  nextEffect(): void { this.next(); }
-  previousEffect(): void { this.previous(); }
-  nextPreset(): void { this.next(); }
-  previousPreset(): void { this.previous(); }
+  get currentPreset(): number { return this.presetIndex(); }
+  set currentPreset(v: unknown) { this.selectPreset(Math.abs(num(v))); }
+  get currentPresetTitle() { return this.onMilkdrop ? this.md!.preset : this.currentEffectType; }
+  get presetCount() { return this.onMilkdrop ? this.md!.presets.length : 1; }
+  get preset(): number { return this.currentPreset; }
+  set preset(v: unknown) { this.currentPreset = v; }
+  /** As WMP: the next preset, and after the effect's last one the next effect. */
+  next(): void {
+    if (this.onMilkdrop && this.presetIndex() < this.md!.presets.length - 1) return this.selectPreset(this.presetIndex() + 1);
+    this.nextEffect();
+  }
+  previous(): void {
+    if (this.onMilkdrop && this.presetIndex() > 0) return this.selectPreset(this.presetIndex() - 1);
+    this.previousEffect();
+  }
+  nextEffect(): void { this.type = (this.type + 1) % EFFECT_TYPES.length; }
+  previousEffect(): void { this.type = (this.type - 1 + EFFECT_TYPES.length) % EFFECT_TYPES.length; }
+  nextPreset(): void {
+    if (this.onMilkdrop) this.selectPreset(this.presetIndex() + 1);
+    else this.nextEffect();
+  }
+  previousPreset(): void {
+    if (this.onMilkdrop) this.selectPreset(this.presetIndex() - 1);
+    else this.previousEffect();
+  }
   getEffectTitle(i: number): string { return EFFECT_TYPES[num(i)] ?? ''; }
   getEffectType(i: number): string { return EFFECT_TYPES[num(i)] ?? ''; }
-  getPresetTitle(): string { return this.currentEffectType; }
+  getPresetTitle(i?: unknown): string {
+    return this.onMilkdrop ? this.md!.presets[i === undefined ? this.presetIndex() : num(i)] ?? '' : this.currentEffectType;
+  }
 
   override render(): void {
     const w = Math.max(1, Math.round(this.width));
@@ -1690,6 +1741,7 @@ export class EffectsElement extends WElement {
     g.clearRect(0, 0, w, h);
     const core = this.ctx.core;
     if (this.bins.length !== core.analyserBins) this.bins = new Uint8Array(core.analyserBins);
+    if (this.type === MILKDROP) return this.drawMilkdrop(g, w, h);
     const fg = parseColor(this._fg);
     const color = (a: number, i = 0) => (fg ? `rgba(${fg.join(',')},${a})` : `hsla(${190 + i * 2},90%,60%,${a})`);
     if (EFFECT_TYPES[this.type] === 'Scope') {
@@ -1735,8 +1787,65 @@ export class EffectsElement extends WElement {
     }
   };
 
+  /** Butterchurn draws at CSS pixels x the screen's scale; each frame is copied onto the canvas. */
+  private drawMilkdrop(g: CanvasRenderingContext2D, w: number, h: number): void {
+    const core = this.ctx.core;
+    const dpr = Math.min(2, this.ctx.win.devicePixelRatio || 1);
+    const mw = Math.max(1, Math.round((w / 2) * dpr));
+    const mh = Math.max(1, Math.round((h / 2) * dpr));
+    if (!this.md) {
+      if (this.mdState === 'failed') {
+        // No WebGL 2: back to the bars.
+        this.type = 0;
+        return;
+      }
+      if (this.mdState === 'none') {
+        this.mdState = 'loading';
+        loadMilkdrop().then(
+          (mod) => {
+            if (this.mdState !== 'loading') return;
+            try {
+              this.md = mod.createMilkdrop(mw, mh);
+              this.mdState = 'none';
+              const t = core.current;
+              if (t) this.md.title(t.title || t.fileName || '');
+              this.offTrack ??= core.on('track', () => {
+                const c = core.current;
+                if (c) this.md?.title(c.title || c.fileName || '');
+              });
+            } catch (err) {
+              console.warn('[milkdrop] no WebGL 2', err);
+              this.mdState = 'failed';
+            }
+          },
+          (err) => {
+            console.warn('[milkdrop] failed to load', err);
+            this.mdState = 'failed';
+          },
+        );
+      }
+      return;
+    }
+    const md = this.md;
+    if (this.mdWave.length !== core.analyserBins * 2) this.mdWave = new Uint8Array(core.analyserBins * 2);
+    const bmp = md.frame(core.waveform(this.mdWave) ? this.mdWave : null);
+    if (bmp.width !== mw || bmp.height !== mh) md.resize(mw, mh);
+    g.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+  }
+
+  private dropMilkdrop(): void {
+    this.md?.dispose();
+    this.md = null;
+    if (this.mdState === 'loading') this.mdState = 'none';
+    this.offTrack?.();
+    this.offTrack = null;
+  }
+
   override destroy(): void {
     this.ctx.win.cancelAnimationFrame(this.raf);
+    this.dropMilkdrop();
+    this.mdState = 'failed';
     super.destroy();
   }
 }

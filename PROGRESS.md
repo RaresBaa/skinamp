@@ -3,6 +3,37 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-24 (MilkDrop in Winamp classic and WMP skins)
+
+### Done
+
+- **Winamp classic:** a MilkDrop window, framed with gen.bmp like the video and Media Library windows
+  (title MILKDROP): Ctrl+Shift+K or Options → MilkDrop opens / closes it; it is a window of its own,
+  snaps and docks like the others, and its open state and place are remembered. Click: next preset,
+  Shift+click: previous.
+- **WMP `EFFECTS`:** MilkDrop is a fourth effect after Bars, Ocean Mist and Scope. Its presets are the
+  effect's presets (`presetCount`, `currentPreset`, `currentPresetTitle`, `getPresetTitle(i)`,
+  `nextPreset` / `previousPreset`); `next()` / `previous()` go through the presets and then on to the
+  next effect, as in WMP. The chosen effect is remembered (`wmp.effect`). Without WebGL 2 it falls
+  back to Bars.
+- **Engine:** `select(name)`, `presets`, `dispose()` (frees the WebGL context when a region or
+  effect goes away); one loader (`milkdropLoader.ts`) shared by native and WMP skins.
+
+### Verified
+
+- `tsc`, `npm test`, `tests/harness/milkdrop.mjs` (now also `select`).
+- Classic, `skinpage.mjs` with ClassicTest.wsz: Ctrl+Shift+K adds a 256×198 `data-milkdrop` region
+  below the playlist (the stub stacks the windows), the layout saves `md: true`, and Ctrl+Shift+K
+  again hides it.
+- WMP, the browser harness with OrbitTest and a tone playing, `?effect=MilkDrop` (new harness option):
+  MilkDrop draws in the skin's round effects area; no page errors.
+
+### Not verified
+
+- In the real app: the classic MilkDrop window as a separate window (the frames reach it through the
+  SDK's region tracking over skin windows), and a skin with a gen.bmp (ClassicTest has none, so the
+  plain frame was what rendered). WMP preset buttons weren't clicked (OrbitTest has none).
+
 ## 2026-11-24 (MilkDrop instead of AVS; GPL v3)
 
 ### Done

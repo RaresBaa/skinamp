@@ -1,6 +1,6 @@
 // Builds the browser harness (tests/harness) into dist/harness.
 import * as esbuild from 'esbuild';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import { bundleText } from './bundleText.mjs';
 
@@ -28,3 +28,5 @@ await esbuild.build({
   plugins: [bundleText],
 });
 for (const f of ['tests/harness/harness.html', 'src/renderer/styles.css']) copyFileSync(f, `dist/harness/${basename(f)}`);
+// MilkDrop is loaded at run time from next to the bundle (WMP EFFECTS); `npm run build` makes it.
+if (existsSync('dist/renderer/milkdrop.js')) copyFileSync('dist/renderer/milkdrop.js', 'dist/harness/milkdrop.js');

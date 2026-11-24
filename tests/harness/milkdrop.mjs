@@ -93,7 +93,9 @@ window.run = async () => {
   for (let f = 0; f < 60; f++) { fill(true); md.frame(wave).close(); }
   const s4 = stats(md.frame(wave)); sg.drawImage(s4.c, 3 * W, 0);
   md.title('Test Artist - Harness Tone');
-  return { first, second, back, lit: shots.map((s) => s.lit), sums: shots.map((s) => s.sum), size: [shots[0].w, shots[0].h], smallW, smallH, stored: localStorage.getItem('milkdrop.preset') };
+  md.select(md.presets[5]);
+  const selected = md.preset === md.presets[5] && md.presets.length > 50;
+  return { selected, first, second, back, lit: shots.map((s) => s.lit), sums: shots.map((s) => s.sum), size: [shots[0].w, shots[0].h], smallW, smallH, stored: localStorage.getItem('milkdrop.preset') };
 };
 window.ready = true;
 </script>`,
@@ -109,6 +111,7 @@ window.ready = true;
   check('next() picks another preset', r.second && r.second !== r.first);
   check('previous() goes back', r.back === r.first);
   check('the preset is remembered', r.stored === r.back);
+  check('select() switches to a named preset', r.selected);
   check('resize changes the frame size', r.smallW === 200 && r.smallH === 100, `${r.smallW}x${r.smallH}`);
   const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1280, height: 180, scale: 1 } });
   writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
