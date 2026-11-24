@@ -87,7 +87,9 @@ Roadmap is the plan; this file is the record.
 ### Known gaps
 
 - AVS presets are dropped: the AVS window shows the spectrum.
-- Layout `desktopalpha` (per-pixel transparency against the desktop) beyond what the window already does.
+- Layout `desktopalpha`: closed. Windows are always per-pixel transparent, so every layout already
+  gets desktop alpha; `Layout.setDesktopAlpha` / `getDesktopAlpha` now remember the flag for scripts
+  (it was dropped, and the getter always said true). Turning it off doesn't flatten the window.
 
 ## 2026-11-24 (Winamp 3 / 5 modern skins: `.wal` importer, runtime and MAKI interpreter)
 

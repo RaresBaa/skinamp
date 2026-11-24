@@ -631,8 +631,10 @@ export class Layout extends Group {
   m_getsnapadjustbottom() { return num(this.a.snapadjustbottom); }
   m_setredrawonresize() {}
   m_setendmovenresize() {}
-  m_setdesktopalpha() {}
-  m_getdesktopalpha() { return true; }
+  // Windows are always per-pixel transparent, so the layout always gets desktop alpha; the
+  // flag is only remembered for scripts that read it back.
+  m_setdesktopalpha(on: boolean) { this.a.desktopalpha = on ? '1' : '0'; }
+  m_getdesktopalpha() { return this.a.desktopalpha == null || this.a.desktopalpha === '' ? true : bool(this.a.desktopalpha); }
   m_getscale() { return uiScale; }
   m_setscale(s: number) { uiHooks.setScale(Number(s) >= 1.5 ? 2 : 1); }
   m_settransparency(a: number) { this.m_setalpha(a); }
