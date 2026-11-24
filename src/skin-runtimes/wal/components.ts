@@ -373,11 +373,9 @@ export class ComponentHolder extends Group {
       this.el.dataset.video = '';
       this.el.style.background = '#000';
     } else if (kind === 'vis') {
-      // Winamp's visualization (AVS) window: the spectrum, filling it.
-      const v = new Vis();
-      for (const [k, val] of Object.entries({ x: '0', y: '0', w: '0', h: '0', relatw: '1', relath: '1', colorallbands: '120,200,255', colorbandpeak: '255,255,255' })) v.setXml(k, val);
+      // Winamp's visualization window: MilkDrop, rendered by the player into this region.
+      this.el.dataset.milkdrop = '';
       this.el.style.background = '#000';
-      this.add(v);
     } else if (kind === 'ml') {
       // YouTube Music, in the skin's list colours.
       const c = listColors();

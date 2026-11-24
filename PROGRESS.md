@@ -3,6 +3,47 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-24 (MilkDrop instead of AVS; GPL v3)
+
+### Done
+
+- **Licence:** GPL v3 only (was GPL v2 only): the bundled ffmpeg is GPL v3, and v3 takes Apache-2.0 code.
+- **MilkDrop** (`renderer/skins/html/milkdrop.ts`, its own bundle `dist/renderer/milkdrop.js`, loaded on
+  first use): Butterchurn (MIT) with butterchurn-presets' default pack (100 presets). It runs in the
+  player's page, since presets compile with `new Function` and the skins' CSP doesn't allow that;
+  frames go to the skin as ImageBitmaps. The audio is the player's own waveform (`core.waveform`,
+  the last 1024 samples), given to Butterchurn per frame with a silent `OfflineAudioContext`, so
+  local files, YouTube Music and Navidrome all drive it. A random preset every 20 s (2.7 s blend),
+  click = next, Shift+click = previous, the last preset is remembered, the song title animates on
+  track changes.
+- **SDK:** `[data-milkdrop]` regions (the first visible one, in the main window or a skin window),
+  `skinamp.milkdrop.next / previous / setRandom`.
+- **`.wal`:** the visualization (AVS) component is a MilkDrop region instead of a spectrum; `VIS_NEXT` /
+  `VIS_PREV` switch presets; the AVS `Random` attribute turns the automatic changes on and off;
+  Ctrl+Shift+K (`TOGGLE_VIS`) opens the window, also shown in the Windows menu.
+- `.wal` `Layout.setDesktopAlpha` / `getDesktopAlpha` remember the flag.
+
+### Dropped
+
+- AVS presets: MilkDrop replaces them.
+
+### Verified
+
+- `tsc`, `npm test`.
+- `tests/harness/milkdrop.mjs` (new; headless Chrome, the built `milkdrop.js`, a synthetic beat):
+  frames at the asked size, 60–93 % lit, moving; next / previous / remembered preset; resize.
+- Harness, Winamp Modern: Ctrl+Shift+K opens the Visualizer window, whose component is a
+  342×232 `data-milkdrop` region (a hidden one in the drawer comes first, so regions are picked
+  by visibility); Prev / Next / Random reach `skinamp.milkdrop`. Winamp Modern sets Random to 0, so
+  in that skin the preset only changes on Next / Random.
+- The five `.wal` skins re-rendered in the harness: no page errors.
+
+### Not verified
+
+- Anything in the real app: the host side (frames sent to the skin, the click on the region,
+  the title animation) wasn't run, since that needs the app on the desktop. Frame rate and GPU
+  load at large window sizes are unknown.
+
 ## 2026-11-24 (the known gaps: `.wal`, local gapless, Navidrome; window dragging; smaller package)
 
 ### Done: dragging skins with the mouse
@@ -87,7 +128,7 @@ Roadmap is the plan; this file is the record.
 
 ### Known gaps
 
-- AVS presets are dropped: the AVS window shows the spectrum.
+- AVS presets: dropped later in favour of MilkDrop (see above).
 - Layout `desktopalpha`: closed. Windows are always per-pixel transparent, so every layout already
   gets desktop alpha; `Layout.setDesktopAlpha` / `getDesktopAlpha` now remember the flag for scripts
   (it was dropped, and the getter always said true). Turning it off doesn't flatten the window.

@@ -20,6 +20,8 @@ const builds = [
   { ...common, entryPoints: ['src/preload/ytPlayerPreload.ts'], outfile: 'dist/preload/ytPlayerPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/preload/quicksearchPreload.ts'], outfile: 'dist/preload/quicksearchPreload.js', platform: 'node', format: 'cjs', external: ['electron'] },
   { ...common, entryPoints: ['src/renderer/main.ts'], outfile: 'dist/renderer/main.js', platform: 'browser', format: 'esm' },
+  // MilkDrop (Butterchurn and its presets), imported by main.js when a skin shows a [data-milkdrop] region.
+  { ...common, sourcemap: false, entryPoints: ['src/renderer/skins/html/milkdrop.ts'], outfile: 'dist/renderer/milkdrop.js', platform: 'browser', format: 'esm' },
   { ...common, entryPoints: ['src/library/library.ts'], outfile: 'dist/library/library.js', platform: 'browser', format: 'iife' },
   { ...common, entryPoints: ['src/ytmusic/ytmusic.ts'], outfile: 'dist/ytmusic/ytmusic.js', platform: 'browser', format: 'iife' },
   { ...common, entryPoints: ['src/navidrome/navidrome.ts'], outfile: 'dist/navidrome/navidrome.js', platform: 'browser', format: 'iife' },

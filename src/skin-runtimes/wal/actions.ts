@@ -89,6 +89,10 @@ export function runAction(action: string, param: string, target: string, from: G
     case 'TOGGLE_ML': findContainer('ml')?.toggle(); break;
     case 'TOGGLE_VIDEO': findContainer('video')?.toggle(); break;
     case 'TOGGLE_EQWND': findContainer('eq')?.toggle(); break;
+    case 'TOGGLE_VIS': case 'TOGGLE_AVS': findContainer('avs')?.toggle(); break;
+    // The visualization window shows MilkDrop: its previous / next buttons switch presets.
+    case 'VIS_NEXT': sk.milkdrop?.next(); break;
+    case 'VIS_PREV': sk.milkdrop?.previous(); break;
     case 'MENU': case 'SYSMENU': case 'CONTROLMENU': case 'MAIN_MENU': case 'WA5_MENU':
       menu('main');
       break;
@@ -105,7 +109,7 @@ export function runAction(action: string, param: string, target: string, from: G
     case 'CB_PREV': case 'CB_NEXT': case 'CB_PREVPAGE': case 'CB_NEXTPAGE':
       uiHooks.bucketAction(a, from);
       break;
-    case 'VID_1X': case 'VID_2X': case 'VID_TV': case 'VIS_NEXT': case 'VIS_PREV': case 'VIS_CFG': case 'SWITCHTO':
+    case 'VID_1X': case 'VID_2X': case 'VID_TV': case 'VIS_CFG': case 'SWITCHTO':
       break;
     case 'PL_ADD': case 'PL_ADDFILES': p.openFiles(); break;
     case 'PL_ADDDIR': sk.playlist.addFolder(); break;

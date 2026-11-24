@@ -3,7 +3,7 @@
 // button, Alt+F…). Winamp builds these itself; here they are rebuilt from the player's commands,
 // shown with the skin's PopupMenu windows.
 import { sk, state, uiHooks, uiScale } from './ctx';
-import { runAction, seekBy } from './actions';
+import { findContainer, runAction, seekBy } from './actions';
 import { containers } from './windows';
 import { currentTheme, selectTheme, themeNames } from './gamma';
 import { PopupMenu, showMenu } from './system';
@@ -67,12 +67,13 @@ function optionsMenu(): Item[] {
   ];
 }
 
-const KEYS: Record<string, string> = { pl: 'Alt+E', eq: 'Alt+G', ml: 'Alt+L' };
+const KEYS: Record<string, string> = { pl: 'Alt+E', eq: 'Alt+G', ml: 'Alt+L', vis: 'Ctrl+Shift+K' };
 function windowsMenu(): Item[] {
+  const vis = findContainer('avs');
   return containers
     .filter((c) => c.layouts.length && !c.dynamic && c.name)
     .map((c) => {
-      const kind = /^(pl|playlist|pledit)$/i.test(c.id) ? 'pl' : /^(eq|equalizer)$/i.test(c.id) ? 'eq' : /^(ml|library)$/i.test(c.id) ? 'ml' : '';
+      const kind = /^(pl|playlist|pledit)$/i.test(c.id) ? 'pl' : /^(eq|equalizer)$/i.test(c.id) ? 'eq' : /^(ml|library)$/i.test(c.id) ? 'ml' : c === vis ? 'vis' : '';
       return { text: c.name, key: KEYS[kind], checked: c.visible, disabled: c.isMain, run: () => c.toggle() };
     });
 }

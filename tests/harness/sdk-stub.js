@@ -119,6 +119,7 @@
       keys: () => Object.keys(JSON.parse(sessionStorage.getItem('stub-storage') ?? '{}')),
     },
     // Synthetic frames, so visualizers show something in screenshots.
+    milkdrop: { next: () => commands.push(['milkdropNext']), previous: () => commands.push(['milkdropPrevious']), setRandom: (on) => commands.push(['milkdropRandom', !!on]) },
     spectrum: (n, cb) => { const t = setInterval(() => cb(Array.from({ length: n }, (_, i) => 0.9 - (0.7 * i) / n)), 50); return () => clearInterval(t); },
     waveform: (n, cb) => { const t = setInterval(() => cb(Array.from({ length: n }, (_, i) => 0.7 * Math.sin((i / n) * Math.PI * 4))), 50); return () => clearInterval(t); },
     formatTime: (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`,

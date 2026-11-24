@@ -252,6 +252,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
    - ✅ **Editing your playlists** (new, rename, delete, add, remove, reorder), **lyrics** (synced when YouTube Music has them timed), **gapless** transitions (the next song preloads in a second, muted page).
    - Caveats: unofficial API, so it can break when YouTube changes it. Respect its terms: no downloading and no ad stripping.
 10. ✅ **Navidrome / Subsonic**: a window to browse and search your server (album lists, artists, playlists, stars), playing through the player's own media protocol (Range requests pass through; the server transcodes formats Chromium can't play). Also stars (Ctrl+H), ratings, internet radio stations, lyrics (synced ones follow the song), scrobbling, saved playlists, editing your own playlists on the server (new, edit, delete, add songs, reorder by drag, remove, save the player's playlist), browsing inside skins (Ctrl+B) and Ctrl+K, gapless playback, podcasts (subscribe by feed, newest episodes, download on the server, play), and a setting to turn it off.
+11. ✅ **MilkDrop visualizations** through [Butterchurn](https://github.com/jberg/butterchurn) (MIT) and its 100-preset pack: Winamp modern skins' visualization window (AVS presets are dropped; that window shows MilkDrop instead, with its Prev / Next / Random buttons and Ctrl+Shift+K), and a `data-milkdrop` region plus `skinamp.milkdrop` in native skins. Rendered by the player from its own audio, so it follows local files, YouTube Music and Navidrome alike.
 
 ## Releases
 

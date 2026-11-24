@@ -174,6 +174,58 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     send({ type: 'video-frame', bitmap }, [bitmap]);
   };
 
+  // ── MilkDrop: a [data-milkdrop] region gets Butterchurn's frames (milkdrop.ts, loaded on first use). ──
+  type MilkdropModule = typeof import('./milkdrop');
+  type MilkdropRun = { vis: import('./milkdrop').Milkdrop | null; width: number; height: number; raf: number; wave: Uint8Array<ArrayBuffer> };
+  let md: MilkdropRun | null = null;
+  let mdModule: Promise<MilkdropModule> | null = null;
+  let mdRandom = true;
+  const mdUrl = './milkdrop.js';
+  const stopMilkdrop = () => {
+    if (md) cancelAnimationFrame(md.raf);
+    md = null;
+  };
+  const milkdropLoop = () => {
+    const m = md;
+    if (!m) return;
+    m.raf = requestAnimationFrame(milkdropLoop);
+    if (!m.vis) return;
+    const bitmap = m.vis.frame(core.waveform(m.wave) ? m.wave : null);
+    send({ type: 'milkdrop-frame', bitmap }, [bitmap]);
+  };
+  const startMilkdrop = (width: number, height: number) => {
+    if (md) {
+      md.width = width;
+      md.height = height;
+      md.vis?.resize(width, height);
+      return;
+    }
+    const m: MilkdropRun = { vis: null, width, height, raf: 0, wave: new Uint8Array(core.analyserBins * 2) };
+    md = m;
+    mdModule ??= import(/* @vite-ignore */ mdUrl) as Promise<MilkdropModule>;
+    mdModule.then(
+      (mod) => {
+        if (md !== m) return;
+        try {
+          m.vis = mod.createMilkdrop(m.width, m.height);
+          m.vis.random = mdRandom;
+          if (core.current) m.vis.title(core.current.title || core.current.fileName || '');
+        } catch (err) {
+          console.warn('[milkdrop] no WebGL 2', err);
+          stopMilkdrop();
+        }
+      },
+      (err) => console.warn('[milkdrop] failed to load', err),
+    );
+    milkdropLoop();
+  };
+  offs.push(
+    core.on('track', () => {
+      const t = core.current;
+      if (md?.vis && t) md.vis.title(t.title || t.fileName || '');
+    }),
+  );
+
   // Spectrum / waveform streams while the skin is subscribed.
   let spectrumRaf = 0;
   let wantSpectrum = false;
@@ -339,6 +391,21 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         }
         break;
       }
+      case 'milkdrop-frames': {
+        const w = Number(m.width);
+        const h = Number(m.height);
+        if (m.on !== true || !(w >= 1 && h >= 1 && w <= 4096 && h <= 4096)) stopMilkdrop();
+        else startMilkdrop(Math.round(w), Math.round(h));
+        break;
+      }
+      case 'milkdrop':
+        if (m.action === 'next') md?.vis?.next();
+        else if (m.action === 'previous') md?.vis?.previous();
+        else if (m.action === 'random' && typeof m.on === 'boolean') {
+          mdRandom = m.on;
+          if (md?.vis) md.vis.random = mdRandom;
+        }
+        break;
       case 'spectrum':
         if (typeof m.on === 'boolean') wantSpectrum = m.on;
         syncStreams();
@@ -393,6 +460,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       cancelAnimationFrame(spectrumRaf);
       cancelAnimationFrame(queued);
       stopFrames();
+      stopMilkdrop();
       window.api.window.closeSkinWindows(mount);
       drag?.release();
       offs.forEach((off) => off());

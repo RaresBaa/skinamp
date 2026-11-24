@@ -83,7 +83,7 @@ where the player has none (then lay everything out in the main window).
 
 - `name` is letters, digits, `-` and `_`. Opening a name that is already open returns that window
   and moves it.
-- `data-drag`, `data-no-drag`, the player menu on right-click and `[data-video]` work there too.
+- `data-drag`, `data-no-drag`, the player menu on right-click, `[data-video]` and `[data-milkdrop]` work there too.
   In another window the video is drawn into a canvas in the region, frame by frame, instead of
   being placed under it.
 - Listeners on the main `document` don't see events in the other windows: add them to each
@@ -143,6 +143,25 @@ skinamp.video.setSubtitleTrack(-1);
 ```
 
 Aurora shows a video screen under its capsule. See `skins/aurora`.
+
+### MilkDrop
+
+Mark an element with `data-milkdrop` and the player renders MilkDrop presets into it
+([Butterchurn](https://github.com/jberg/butterchurn) and its default pack of 100 presets). It works
+with whatever is playing: local files, YouTube Music and Navidrome. The player draws the frames and
+puts a canvas at the start of the element, so the skin's own content stays on top. The preset
+equations run in the player, not in your page, so your skin's CSP stays as it is.
+
+- The first visible `[data-milkdrop]` element is used, in the main window or in one of the skin's
+  own windows. Frames match the element's size in device pixels.
+- A click in the region switches to another preset, and Shift+click goes back to the previous one.
+- By default the preset changes by itself every 20 seconds, with a blend. The last preset is
+  remembered. The song title floats over the picture when the track changes, as in MilkDrop.
+
+```js
+skinamp.milkdrop.next(); skinamp.milkdrop.previous();
+skinamp.milkdrop.setRandom(false); // stay on the current preset
+```
 
 ### YouTube Music inside the skin
 
@@ -396,7 +415,10 @@ At run time:
   other settings are remembered.
 - **Components**: a `<component>` / `<windowholder>` holding Winamp's playlist shows the player's
   playlist; the video one is the `data-video` region (its window opens when a video starts); the
-  Media Library one shows YouTube Music (`skinamp.library`), which Ctrl+B also opens.
+  Media Library one shows YouTube Music (`skinamp.library`), which Ctrl+B also opens. The
+  visualization (AVS) one shows **MilkDrop** (a `data-milkdrop` region; AVS presets aren't
+  supported): `VIS_NEXT` / `VIS_PREV` switch presets, the AVS `Random` setting turns the automatic
+  changes on or off, and Ctrl+Shift+K opens the window.
 - **Colour themes**: a `<gammaset>` scales the colours of each gamma group's bitmaps and `<color>`s
   (`value` r,g,b in 1/4096 steps, `boost`, `gray`).
 - **Clicks** go to the topmost object whose picture isn't transparent at that point.

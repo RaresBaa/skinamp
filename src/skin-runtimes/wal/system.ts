@@ -587,7 +587,17 @@ export class ConfigAttribute {
   constructor(readonly item: string, readonly name: string, private value: string) {
     const stored = sk.storage.get(this.key());
     if (stored != null) this.value = stored;
+    // MilkDrop changes presets by itself unless told not to.
+    else if (this.isVisRandom() && this.value === '') this.value = '1';
     configAttributes.push(this);
+    this.applyVis();
+  }
+  private isVisRandom(): boolean {
+    return this.item.replace(/[{}]/g, '').toLowerCase() === '0000000a-000c-0010-ff7b-01014263450c' && this.name.toLowerCase() === 'random';
+  }
+  /** The visualizer's Random setting turns MilkDrop's automatic preset changes on or off. */
+  private applyVis(): void {
+    if (this.isVisRandom()) sk.milkdrop?.setRandom(this.value !== '0' && this.value !== '');
   }
   private key() { return `wal:cfg:${this.item.toLowerCase()}:${this.name.toLowerCase()}`; }
   get(): string {
@@ -599,6 +609,7 @@ export class ConfigAttribute {
     else {
       this.value = v;
       sk.storage.set(this.key(), v);
+      this.applyVis();
     }
     this.changed();
   }

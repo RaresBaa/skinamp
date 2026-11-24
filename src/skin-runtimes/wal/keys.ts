@@ -67,6 +67,7 @@ function winampKey(e: KeyboardEvent, from: GuiObj | null): boolean {
     case 'alt+g': runAction('TOGGLE_EQWND', '', '', from); return true;
     case 'alt+e': runAction('TOGGLE_PL', '', '', from); return true;
     case 'alt+l': runAction('TOGGLE_ML', '', '', from); return true;
+    case 'ctrl+shift+k': runAction('TOGGLE_VIS', '', '', from); return true;
     case 'z': p.previous(); return true;
     case 'x': p.play(); return true;
     case 'c': p.toggle(); return true;

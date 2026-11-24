@@ -99,6 +99,12 @@ window.addEventListener('message', (e) => {
     const g = frameCanvas?.getContext('bitmaprenderer');
     if (g) g.transferFromImageBitmap(bmp instanceof ImageBitmap ? bmp : null);
     else if (bmp instanceof ImageBitmap) bmp.close();
+  } else if (m.type === 'milkdrop-frame') {
+    // A MilkDrop frame for the [data-milkdrop] region (see trackMilkdropRegion).
+    const bmp = (m as { bitmap?: unknown }).bitmap;
+    const g = mdCanvas?.getContext('bitmaprenderer');
+    if (g && bmp instanceof ImageBitmap) g.transferFromImageBitmap(bmp);
+    else if (bmp instanceof ImageBitmap) bmp.close();
   } else if (m.type === 'spectrum' && m.data) {
     const data = m.data;
     spectrumListeners.forEach(({ bands, cb }) => cb(resample(data, bands)));
@@ -344,6 +350,61 @@ function trackVideoRegion(): void {
   post(frames ? { type: 'video-frames', on: true, width: w, height: h } : { type: 'video-frames', on: false });
 }
 requestAnimationFrame(trackVideoRegion);
+
+// ── MilkDrop region: the player renders MilkDrop presets (Butterchurn) into the first visible
+// [data-milkdrop] element, in this window or one of the skin's own windows. A click there
+// switches to another preset (Shift+click: back to the previous one). ──
+let mdCanvas: HTMLCanvasElement | null = null;
+let mdSize = '';
+const onMilkdropClick = (e: MouseEvent) => {
+  if (e.button !== 0) return;
+  post({ type: 'milkdrop', action: e.shiftKey ? 'previous' : 'next' });
+};
+/** The first [data-milkdrop] element that is shown (a skin may have several, e.g. in a closed drawer). */
+const shownMilkdrop = (d: Document): HTMLElement | null => {
+  for (const el of d.querySelectorAll<HTMLElement>('[data-milkdrop]')) {
+    if (!el.getClientRects().length || d.defaultView?.getComputedStyle(el).visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width >= 2 && r.height >= 2) return el;
+  }
+  return null;
+};
+function trackMilkdropRegion(): void {
+  requestAnimationFrame(trackMilkdropRegion);
+  let el = shownMilkdrop(document);
+  if (!el && popups.size) for (const [, p] of livePopups()) if ((el = shownMilkdrop(p.document))) break;
+  if (mdCanvas && mdCanvas.parentElement !== el) {
+    mdCanvas.parentElement?.removeEventListener('click', onMilkdropClick);
+    mdCanvas.remove();
+    mdCanvas = null;
+  }
+  let size = '';
+  if (el) {
+    const view = el.ownerDocument.defaultView;
+    const r = el.getBoundingClientRect();
+    const dpr = view?.devicePixelRatio || 1;
+    const w = Math.max(1, Math.min(4096, Math.round(r.width * dpr)));
+    const h = Math.max(1, Math.min(4096, Math.round(r.height * dpr)));
+    size = `${w}x${h}`;
+    if (!mdCanvas) {
+      mdCanvas = el.ownerDocument.createElement('canvas');
+      mdCanvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+      if (view?.getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      el.prepend(mdCanvas);
+      el.addEventListener('click', onMilkdropClick);
+      mdSize = '';
+    }
+    if (size !== mdSize) {
+      mdCanvas.width = w;
+      mdCanvas.height = h;
+    }
+  }
+  if (size === mdSize) return;
+  mdSize = size;
+  const [w, h] = size.split('x').map(Number);
+  post(size ? { type: 'milkdrop-frames', on: true, width: w, height: h } : { type: 'milkdrop-frames', on: false });
+}
+requestAnimationFrame(trackMilkdropRegion);
 
 // ── YouTube Music inside the skin (skinamp.library) ──
 // The panel (libraryPanel.ts) mounts into every [data-library] element, coloured by the
@@ -658,6 +719,13 @@ const api = {
     /** The default: a window of the skin's own with the panel, in the skin's colours. */
     openWindow: (): boolean => openLibraryWindow(),
     closeWindow: (): void => closeLibraryWindow(),
+  },
+  /** MilkDrop presets in the [data-milkdrop] region: switch to another one, or back. */
+  milkdrop: {
+    next: (): void => post({ type: 'milkdrop', action: 'next' }),
+    previous: (): void => post({ type: 'milkdrop', action: 'previous' }),
+    /** Automatic changes to a random preset every 20 s (on by default). */
+    setRandom: (on: boolean): void => post({ type: 'milkdrop', action: 'random', on: !!on }),
   },
   /** Frequency bands 0…1 (log-spaced, bass first) every animation frame. Returns unsubscribe. */
   spectrum(bands: number, cb: SpectrumListener): () => void {
