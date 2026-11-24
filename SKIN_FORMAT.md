@@ -9,7 +9,7 @@ manifest names an **engine** that runs the rest of the package:
 | `wmp` | An imported Windows Media Player skin, stored pre-parsed |
 
 Importers convert other formats into packages, either into an engine of their own (`wmp`)
-or into an ordinary `html` skin (Winamp classic `.wsz`, K-Jöfol, VLC `.vlt`). Players reject `formatVersion`s newer
+or into an ordinary `html` skin (Winamp classic `.wsz`, Winamp modern `.wal`, K-Jöfol, VLC `.vlt`). Players reject `formatVersion`s newer
 than they understand.
 
 ## `skin.json`
@@ -352,3 +352,51 @@ At run time:
   `playlist.add/del/next/previous/sort/setRandom/setLoop`, `equalizer.enable/disable`,
   `dialogs.file` (open files), `dialogs.popup` and the other dialogs (the player menu),
   `<menu>.popup()`, `<window>.show/hide/setLayout`. Unsupported ones are logged once.
+
+## Imported Winamp modern skins (`html` engine)
+
+A Winamp 3 / 5 skin (`.wal`) is a zip holding `skin.xml`, more XML pulled in with `<include>`,
+images, fonts and compiled MAKI scripts (`.maki`). The importer writes a normal native skin; the
+shared runtime builds the windows from the XML and interprets the scripts when the skin loads.
+
+| In the `.wal` | In the `.skinamp` |
+|---|---|
+| `skin.xml` and its `<include file>`s (relative to the including file) | `html/config.js` (`window.WAL`): one element tree, tags and attribute names lower-cased. Includes of Winamp's own default skin (`@DEFAULTSKINPATH@…`) aren't in the skin and are skipped |
+| `<bitmap>`, `<bitmapfont>`, `<color>`, `<truetypefont>`, `<elementalias>` | tables in `window.WAL`; each image file once, as `html/img/*.png` (BMPs: magenta made transparent); fonts as `html/fonts/*` with `@font-face` |
+| `*.maki` | `html/maki/*.maki`, unchanged: the runtime reads and interprets them |
+| `<skininfo>` | the manifest's name and author; the screenshot it names becomes `preview.png` |
+| — | `html/modern.js` (`src/skin-runtimes/winampModern.ts`), `html/index.html`, `html/style.css` |
+
+At run time:
+
+- **Windows**: each `<container>` is a window (the main one is the skin's own window, the others
+  open with `skinamp.window.open`) showing one of its `<layout>`s. `SWITCH`, `TOGGLE`, `CLOSE` and
+  the scripts' `switchToLayout` / `show` / `hide` change them. Places, layouts and visibility are
+  remembered.
+- **Groups**: a `<group id>` instantiates that `<groupdef>` (after its `inherit_group`); the
+  groupdef's attributes are the defaults and the element's own override them. An element whose tag
+  is a groupdef's `xuitag` instantiates it too, and its other attributes reach the group's scripts
+  as `System.onSetXuiParam` (and its `embed_xui` object). `<Wasabi:StandardFrame:…>`,
+  `<Wasabi:Button>` and `<Wasabi:TitleBar>` without a definition in the skin, and the
+  `wasabi.frame.*` / `wasabi.titlebar.*` / `wasabi.button.*` pictures Winamp supplied itself, get
+  plain stand-ins.
+- **Scripts**: each `<script>` runs in its own interpreter, with `System.getScriptGroup()` its group
+  and `getParam()` its `param`; a group's scripts start once the group is in its layout. Events:
+  `onScriptLoaded`, `onSetXuiParam`, mouse events (coordinates in the layout), `onResize` (also when a
+  layout appears), `onTargetReached`, `onTimer`, `onToggle` / `onActivate` / `onLeftClick`,
+  `onSetPosition` / `onPostedPosition`, `onTextChanged`, and the System's `onPlay` / `onPause` /
+  `onResume` / `onStop` / `onTitleChange` / `onVolumeChanged` / `onEqChanged` / `onEqBandChanged` /
+  `onEqPreampChanged`. Methods that aren't supported are logged once and return nothing.
+- **Actions**: `PLAY`, `PAUSE`, `STOP`, `PREV`, `NEXT`, `EJECT`, `REWIND_5S` / `FFWD_5S`, `EQ_TOGGLE` /
+  `EQ_RESET`, `SWITCH;<layout>`, `TOGGLE;<container, or component GUID>`, `CLOSE`, `MINIMIZE`,
+  `COLORTHEMES_NEXT` / `_PREVIOUS` / `_SWITCH`, the playlist ones (`PE_ADD`…) and video fullscreen.
+  Winamp's own menus (`SYSMENU`, `MENU`, the `<menu>` titles of a menu bar) open the player menu.
+- **Sliders**: `SEEK`, `VOLUME`, `PAN`, `EQ_BAND` (`param` 1–10) and `EQ_PREAMP` (−127…127 = ±14 dB),
+  or a `cfgattrib`. Toggle buttons with a `cfgattrib` follow the player's shuffle and repeat;
+  other settings are remembered.
+- **Components**: a `<component>` / `<windowholder>` holding Winamp's playlist shows the player's
+  playlist; the video one is the `data-video` region (its window opens when a video starts); the
+  Media Library one shows YouTube Music (`skinamp.library`), which Ctrl+B also opens.
+- **Colour themes**: a `<gammaset>` scales the colours of each gamma group's bitmaps and `<color>`s
+  (`value` r,g,b in 1/4096 steps, `boost`, `gray`).
+- **Clicks** go to the topmost object whose picture isn't transparent at that point.

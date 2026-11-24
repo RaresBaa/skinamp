@@ -18,6 +18,8 @@ import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
 import { decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId } from '../src/shared/playlistFile';
 import { decodeCursor } from '../src/renderer/skins/import/cursor';
 import { matchPlaylist } from '../src/shared/quickSearch';
+import { classByName, parseMaki } from '../src/skin-runtimes/wal/makiParser';
+import { ScriptInstance, type MakiHost } from '../src/skin-runtimes/wal/makiVm';
 import { contrast, paletteFrom } from '../src/skin-sdk/palette';
 import { BUILTIN_PRESETS, dbToEqValue, eqValueToDb, parseEqf, writeEqf } from '../src/skin-runtimes/winampEq';
 import { makeToken, NO_PODCASTS, normalizeServer, playlistItem, Subsonic } from '../src/main/navidrome/subsonic';
@@ -617,6 +619,86 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
   const sub3 = new Subsonic({ server: 'https://m.example', user: 'me', token: 't', salt: 's' }, noPod as never);
   check('subsonic: no podcasts on the server → notice', (await sub3.podcasts()).notice === NO_PODCASTS && (await sub3.podcast('c1')).notice === NO_PODCASTS);
 }
+
+// ── Winamp modern skins: MAKI bytecode (a hand-assembled script) ──
+{
+  const bytes: number[] = [];
+  const u8 = (v: number) => bytes.push(v & 255);
+  const u16 = (v: number) => (u8(v), u8(v >> 8));
+  const u32 = (v: number) => (u16(v & 0xffff), u16(v >>> 16));
+  const str = (s: string) => (u16(s.length), [...s].forEach((c) => u8(c.charCodeAt(0))));
+  // The file stores GUIDs as four u32s, words swapped as makiParser's guidKey undoes.
+  const guid = (key: string) => {
+    const g = key.match(/^(.{8})(.{4})(.{4})(..)(..)(..)(..)(..)(..)(..)(..)$/)!;
+    const raw = g[1] + g[3] + g[2] + g[7] + g[6] + g[5] + g[4] + g[11] + g[10] + g[9] + g[8];
+    for (let i = 0; i < 32; i += 8) u32(parseInt(raw.slice(i, i + 8), 16));
+  };
+  u8(0x46); u8(0x47); u16(0x0403); u32(23);
+  u32(1); guid('d6f50f6493fa49b793f1ba66efae3e98'); // System
+  const methods = ['onScriptLoaded', 'getToken', 'onSetXuiParam', 'integerToString'];
+  u32(methods.length);
+  for (const m of methods) (u16(0), u16(0), str(m));
+  // Variables: 0 System, 1 NULL, 2 Int 7, 3 Int 2, 4 Float, 5 Int r, 6 String "a,b,c", 7 String ",", 8 Int 1,
+  // 9 String result, 10 String param, 11 String value, 12 Int -3, 13 Float 1.5, 14 String "4"
+  type V = [type: number, obj: number, a: number, b: number];
+  const vars: V[] = [[0, 1, 0, 0], [2, 0, 0, 0], [2, 0, 7, 0], [2, 0, 2, 0], [3, 0, 0, 0], [2, 0, 0, 0], [6, 0, 0, 0], [6, 0, 0, 0], [2, 0, 1, 0],
+    [6, 0, 0, 0], [6, 0, 0, 0], [6, 0, 0, 0], [2, 0, 0xfffd, 0xffff], [3, 0, 0, 0x3fc0], [6, 0, 0, 0]];
+  u32(vars.length);
+  vars.forEach(([t, o, a, b], i) => (u8(t), u8(o), u16(0), u16(a), u16(b), u16(0), u16(0), u8(1), u8(i === 0 ? 1 : 0)));
+  const strings: [number, string][] = [[6, 'a,b,c'], [7, ','], [14, '4']];
+  u32(strings.length);
+  for (const [v, sv] of strings) (u32(v), str(sv));
+  const code: number[] = [];
+  const op = (o: number, arg?: number, extra: number[] = []) => {
+    code.push(o);
+    if (arg != null) for (let k = 0; k < 4; k++) code.push((arg >>> (8 * k)) & 255);
+    code.push(...extra);
+  };
+  const protect = (n: number) => [n & 255, 0, 0xff, 0xff];
+  // onScriptLoaded: f = 7 / 2; r = 7 / 2; result = getToken("a,b,c", ",", 1)
+  const onLoaded = code.length;
+  op(1, 4); op(1, 2); op(1, 3); op(0x43); op(0x30); op(2);
+  op(1, 5); op(1, 2); op(1, 3); op(0x43); op(0x30); op(2);
+  op(1, 9); op(1, 0); op(1, 8); op(1, 7); op(1, 6); op(0x18, 1, protect(3)); op(0x30); op(2);
+  op(1, 1); op(0x21);
+  // onSetXuiParam(param, value): calls integerToString(-3) through 0x70, returns value + param.
+  const onXui = code.length;
+  op(3, 10); op(3, 11);
+  op(1, 0); op(1, 12); op(0x70, 3, [1]); op(2);
+  op(1, 11); op(1, 10); op(0x40); op(0x21);
+  u32(2);
+  u32(0); u32(0); u32(onLoaded);
+  u32(0); u32(2); u32(onXui);
+  u32(code.length);
+  bytes.push(...code);
+
+  const script = parseMaki(new Uint8Array(bytes));
+  check('maki: header, methods, variables, strings, bindings', script.version === 23 && script.methods.map((m) => m.name).join() === 'onscriptloaded,gettoken,onsetxuiparam,integertostring' &&
+    script.variables[6].init === 'a,b,c' && script.variables[12].init === -3 && script.variables[13].init === 1.5 && script.variables[0].system && script.bindings.length === 2);
+  check('maki: System GUID resolves', classByName('System') != null && script.classes[0] === 'd6f50f6493fa49b793f1ba66efae3e98');
+  const calls: string[] = [];
+  const host: MakiHost = {
+    call(_obj, name, args) {
+      calls.push(`${name}(${args.join('|')})`);
+      if (name === 'gettoken') return String(args[0]).split(String(args[1]))[Number(args[2])] ?? '';
+      if (name === 'integertostring') return String(args[0]);
+      return undefined;
+    },
+    create: () => null,
+    destroy() {},
+    warn: (m) => calls.push(`warn ${m}`),
+  };
+  const inst = new ScriptInstance(script, host, 'test');
+  const sys = {};
+  inst.vars[0].v = sys;
+  inst.dispatch(sys, 'onscriptloaded', []);
+  check('maki: division gives a float, an Int keeps the whole part', inst.vars[4].v === 3.5 && inst.vars[5].v === 3);
+  check('maki: call pops its arguments in order (stack protection read)', inst.vars[9].v === 'b' && calls[0] === 'gettoken(a,b,c|,|1)');
+  const r = inst.dispatch(sys, 'onsetxuiparam', ['content', 'grp']);
+  check('maki: event arguments, a 0x70 call, string +, return value', r === 'grpcontent' && calls[1] === 'integertostring(-3)');
+  check('maki: events on other objects are ignored', inst.dispatch({}, 'onscriptloaded', []) === undefined && calls.length === 2);
+}
+
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

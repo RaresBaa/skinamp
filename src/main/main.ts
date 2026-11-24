@@ -40,7 +40,7 @@ app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,WebRt
 
 let win: BrowserWindow | null = null;
 
-const isSkinPath = (p: string) => ['.wmz', '.wsz', '.kjofol', '.vlt', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
+const isSkinPath = (p: string) => ['.wmz', '.wsz', '.wal', '.kjofol', '.vlt', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
 
 const libraryDir = () => join(app.getPath('userData'), 'skins');
 
@@ -444,10 +444,11 @@ function registerIpc(): void {
   });
 
   const skinFilters: Electron.FileFilter[] = [
-    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'kjofol', 'vlt', 'zip'] },
+    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'wal', 'kjofol', 'vlt', 'zip'] },
     { name: 'Skinamp skin', extensions: [SKIN_EXTENSION] },
     { name: 'Windows Media Player skin', extensions: ['wmz'] },
     { name: 'Winamp classic skin', extensions: ['wsz'] },
+    { name: 'Winamp modern skin', extensions: ['wal'] },
     { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
     { name: 'VLC skin', extensions: ['vlt'] },
   ];
@@ -468,9 +469,10 @@ function registerIpc(): void {
       title: 'Import skins into the library',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Skins', extensions: ['wmz', 'wsz', 'kjofol', 'vlt', 'zip'] },
+        { name: 'Skins', extensions: ['wmz', 'wsz', 'wal', 'kjofol', 'vlt', 'zip'] },
         { name: 'Windows Media Player skin', extensions: ['wmz'] },
         { name: 'Winamp classic skin', extensions: ['wsz'] },
+        { name: 'Winamp modern skin', extensions: ['wal'] },
         { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
         { name: 'VLC skin', extensions: ['vlt'] },
       ],
@@ -738,7 +740,7 @@ function registerIpc(): void {
       // Skins without a video area (K-Jöfol, many WMP skins) have no other way to the picture.
       { label: 'Fullscreen video', ...keys('fullscreen'), enabled: m.hasVideo, click: send('fullscreen') },
       { type: 'separator' },
-      { label: 'Load skin (.skinamp / .wmz / .wsz / .kjofol / .vlt)…', ...keys('load-skin'), click: send('load-skin') },
+      { label: 'Load skin (.skinamp / .wmz / .wsz / .wal / .kjofol / .vlt)…', ...keys('load-skin'), click: send('load-skin') },
       {
         label: 'Skins',
         submenu: (() => {

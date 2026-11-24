@@ -39,7 +39,7 @@ async function describe(name: string, path: string): Promise<LibraryEntry> {
     Object.assign(entry, {
       name: m.name || name,
       broken: false,
-      kind: ({ wmz: 'wmp', wsz: 'winamp', kjofol: 'kjofol', vlt: 'vlc' } as const)[m.source?.type ?? ''] ?? 'native',
+      kind: ({ wmz: 'wmp', wsz: 'winamp', wal: 'winamp', kjofol: 'kjofol', vlt: 'vlc' } as const)[m.source?.type ?? ''] ?? 'native',
       author: m.author,
       description: m.description,
     });

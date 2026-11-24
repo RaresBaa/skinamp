@@ -4,6 +4,7 @@
 //
 // node tests/harness/skinpage.mjs <skin file> <out.png> [actions] [query]
 //   actions: comma-separated: wait:ms  move:x:y  click:x:y  dbl:x:y  press:x:y  release:x:y  type:text  key:Enter
+//            eval:<js, URI-encoded>
 //            drag:x1:y1:x2:y2  wheel:x:y:dy  (coordinates relative to the page's top-left)
 //   query:   start state for the stub, e.g. "state=playing&tracks=5&cover=1"
 // Prints the import warnings, page errors and the commands the skin sent.
@@ -111,6 +112,8 @@ try {
       for (let k = 1; k <= 8; k++) await mouse('mouseMoved', a + ((c - a) * k) / 8, b + ((d - b) * k) / 8, { buttons: 1 });
       await mouse('mouseReleased', c, d);
     } else if (kind === 'wheel') await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: a, y: b, deltaX: 0, deltaY: c });
+    // eval:<encodeURIComponent(js)>: prints the expression's value (commas must be encoded)
+    else if (kind === 'eval') console.log('eval:', JSON.stringify(await evaluate(decodeURIComponent(n.join(':')))));
     // type:some text (into the focused element)   key:Enter / key:Escape / key:Tab
     else if (kind === 'type') await send('Input.insertText', { text: n.join(':') });
     else if (kind === 'key') {

@@ -92,7 +92,7 @@ function render(): void {
   empty.hidden = !!grid.children.length && entries.length > 0;
   if (!entries.length) {
     empty.hidden = false;
-    empty.textContent = 'The library is empty. Import .wmz, .wsz, .vlt or K-Jöfol skins, or drop one on the player, to add it here.';
+    empty.textContent = 'The library is empty. Import .wmz, .wsz, .wal, .vlt or K-Jöfol skins, or drop one on the player, to add it here.';
   } else if (!grid.children.length) {
     empty.hidden = false;
     empty.textContent = 'No skins match.';

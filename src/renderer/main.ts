@@ -15,6 +15,7 @@ import { loadHtmlSkin } from './skins/html/htmlSkin';
 import { importWmz } from './skins/import/wmz';
 import { importKjofol, isKjofol } from './skins/import/kjofol';
 import { importWsz, isWsz } from './skins/import/wsz';
+import { importWal, isWal } from './skins/import/wal';
 import { importVlt, isVlt } from './skins/import/vlt';
 import { withCurrentRuntime } from './skins/import/runtimes';
 import type { SkinInstance } from './skins/skin';
@@ -75,8 +76,8 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
         next = w;
         kind = 'wmp';
       }
-    } else if (isVlt(file.bytes) || isKjofol(file.bytes) || isWsz(file.bytes)) {
-      // .vlt, .kjofol and .wsz always run from their converted package (the html engine).
+    } else if (isVlt(file.bytes) || isKjofol(file.bytes) || isWal(file.bytes) || isWsz(file.bytes)) {
+      // .vlt, .kjofol, .wal and .wsz always run from their converted package (the html engine).
       const { bytes, manifest, warnings } = await importRaw(file);
       next = await loadHtmlSkin(bytes, manifest, player, stage);
       kind = 'html';
@@ -117,16 +118,17 @@ async function saveImported(name: string, bytes: Uint8Array, remember: boolean):
   }
 }
 
-/** Converts a VLC, K-Jöfol or Winamp classic skin into an html-engine package. */
+/** Converts a VLC, K-Jöfol or Winamp classic / modern skin into an html-engine package. */
 function importRaw(file: SkinFile) {
   if (isVlt(file.bytes)) return importVlt(`${file.name}.vlt`, file.bytes);
+  if (isWal(file.bytes)) return importWal(`${file.name}.wal`, file.bytes);
   return isKjofol(file.bytes) ? importKjofol(`${file.name}.kjofol`, file.bytes) : importWsz(`${file.name}.wsz`, file.bytes);
 }
 
-/** Converts a .wmz, .wsz, .vlt or K-Jöfol skin into a .skinamp package and saves it in the skin library. */
+/** Converts a .wmz, .wsz, .wal, .vlt or K-Jöfol skin into a .skinamp package and saves it in the skin library. */
 async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean> {
   try {
-    const { bytes, warnings } = isVlt(file.bytes) || isKjofol(file.bytes) || isWsz(file.bytes) ? await importRaw(file) : await importWmz(`${file.name}.wmz`, file.bytes);
+    const { bytes, warnings } = isVlt(file.bytes) || isKjofol(file.bytes) || isWal(file.bytes) || isWsz(file.bytes) ? await importRaw(file) : await importWmz(`${file.name}.wmz`, file.bytes);
     await window.api.saveToLibrary(file.name, bytes, remember);
     if (warnings.length) console.warn(`[import] ${file.name}:`, warnings);
     return true;

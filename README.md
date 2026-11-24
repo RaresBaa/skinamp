@@ -2,9 +2,10 @@
 
 A cross-platform (Windows / macOS / Linux) media player built on Electron, made for
 **skins**: non-rectangular windows, startup animations, and the ability to load
-**Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins**, **K-Jöfol skins** and **VLC `.vlt` skins**.
+**Windows Media Player `.wmz` skins**, **Winamp 2 classic `.wsz` skins**, **Winamp 3 / 5 modern `.wal` skins**,
+**K-Jöfol skins** and **VLC `.vlt` skins**.
 It also plays **YouTube Music** and your own **Navidrome** (Subsonic) server: browse and
-search each in its own window, and their songs play in whatever skin is loaded. Planned: an importer for Winamp 3/5 skins.
+search each in its own window, and their songs play in whatever skin is loaded.
 
 Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.md)). There are two kinds:
 
@@ -13,6 +14,9 @@ Skins use the player's own **`.skinamp` format** ([SKIN_FORMAT.md](SKIN_FORMAT.m
 - **Imported WMP skins.** A `.wmz` is converted into a `.skinamp` package automatically.
 - **Imported Winamp classic skins.** A `.wsz` becomes a native skin: its sprites are converted
   to PNG and run by a built-in classic runtime with the main window, equalizer and playlist.
+- **Imported Winamp modern skins** (`.wal`, Winamp 3 and 5). The skin's XML becomes a native
+  skin run by a built-in runtime with a **MAKI interpreter**, so the skin's own compiled scripts
+  run (drawers, animations, colour themes, custom menus).
 - **Imported K-Jöfol skins** (`.kjofol` or `.zip`). The `.rc` file's controls become a native skin;
   magenta areas are see-through and click-through.
 - **Imported VLC skins** (`.vlt`). The theme's windows, layouts and controls become a native skin
@@ -32,9 +36,10 @@ With Nix (Linux): `nix run` builds and starts it, `nix build` leaves it in `./re
 Ready-made Windows and Linux builds are on the [releases page](https://github.com/RaresBaa/skinamp/releases).
 
 - Drop audio/video files on the window, or right-click → **Open files…**
-- **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
-- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / `.vlt` / K-Jöfol files at once.
+- **Loading a skin:** drop a `.skinamp`, `.wmz`, `.wsz`, `.wal`, `.kjofol` or `.vlt` on the window, or right-click → **Load skin…** (which also takes K-Jöfol `.zip` files). The skin is remembered, and an imported skin is also added to your skin library.
+- **Bulk import:** right-click → **Skins → Import WMP / Winamp skins into library…** converts many `.wmz` / `.wsz` / `.wal` / `.vlt` / K-Jöfol files at once.
 - **Winamp classic skins:** the main window, equalizer, playlist and video window are separate windows, as in Winamp. Drag each by its title bar; they snap to each other and to the screen edges, and windows docked to the main window move with it. The EQ and PL buttons show or hide the equalizer and playlist; double-click the title bar (or its shade button) for the window-shade bar, on the main window and on the playlist. Ctrl+D = double size. Click the time to switch to remaining time, click the visualizer for spectrum / oscilloscope / off. Z X C V B = previous / play / pause / stop / next, R / S = repeat / shuffle, Alt+G / Alt+E = equalizer / playlist window, Alt+L = Media Library (YouTube Music). The clutter bar's O (and the playlist's MISC → Options) opens the Options menu: time elapsed / remaining, double size, repeat, shuffle, the equalizer and playlist windows, the visualizer, EQ Auto, and the player menu. Balance and the EQ preamp work; PRESETS has Winamp's built-in presets, your own (Save / Delete) and loads `.eqf` files. **EQ Auto:** PRESETS → Save… → *Save for this track* keeps the current EQ for the playing track (by file name, or the YouTube Music song), and while AUTO is lit each track loads its own preset when it starts. The playlist resizes from its corner, supports Ctrl/Shift selection, Delete and Ctrl+A, and its ADD / REM / SEL / MISC / LIST menus open from their buttons (add URL / folder / files, remove, crop, select, sort, reverse, randomize, file info, new / save / load list). Which windows are open, shaded or doubled, where they are, the playlist size, the visualizer and AUTO are remembered.
+- **Winamp modern skins:** each of the skin's windows (player, playlist, album art, video, Media Library…) is a window of its own, where the skin places it. Drag them by their frames; they snap to each other and to the screen edges, and windows docked to the player move with it. The skin's buttons switch layouts (window-shade, drawers) and show or hide its windows; its scripts run as in Winamp. The playlist window lists the player's playlist (double-click plays, Delete removes), the video window opens when a video starts, and the **Media Library** window (the skin's ML button, or Ctrl+B) shows YouTube Music in the skin's list colours. Colour themes (the skin's colour-theme list or buttons) recolour the skin and are remembered, like window places, layouts and the scripts' own settings. Winamp's own menus (File, Play, Options… in the skin's menu bar) open the player menu instead. Skins that use Winamp's built-in frames and buttons without shipping them get plain drawn ones.
 - **VLC skins:** the theme's playlist and equalizer windows open docked to the main window, where the theme places them (or below it). Drag the theme's resize edges to resize; layouts switch as the theme defines (for example a minimal mode). Playback-speed sliders (`speed.slider`) go from 0.25× to 4×, normal speed in the middle. Playtrees (unless the theme makes them `flat`) show the playlist as a tree: two or more tracks in a row from the same album become an album node, drawn with the theme's open / closed images. Click a node to open or close it, double-click it to play the album from its first track. Not supported yet: always-on-top from the skin (use the player menu). VLC skins imported before this keep their old runtime: import them again for the tree.
 - **Switching:** right-click → **Skins → Browse library…** opens the skin library: previews, search (Ctrl+F), a filter by type (native / WMP / Winamp / K-Jöfol / VLC), and one click to switch. Hover a skin for its ✕ (or press Delete) to move it to the Recycle Bin. The skins are also listed directly under right-click → **Skins**.
 - **The library** is `<user data>/Skinamp/skins`; **Skins → Open library folder** opens it.
@@ -127,6 +132,10 @@ src/skin-sdk/    window.skinamp, injected into native skins; libraryPanel.ts (Yo
 src/skin-runtimes/winampClassic.ts  Runtime embedded in imported .wsz skins (main window, EQ, playlist)
 src/skin-runtimes/kjofol.ts         Runtime embedded in imported K-Jöfol skins
 src/skin-runtimes/vlc.ts            Runtime embedded in imported VLC skins (vlcCore.ts: placement, expressions, Bézier, text)
+src/skin-runtimes/winampModern.ts   Runtime embedded in imported .wal skins: builds the XML's windows and objects (wal/gui.ts,
+                                    wal/components.ts), runs the MAKI scripts (wal/makiParser.ts, wal/makiVm.ts; the
+                                    System object and the other classes in wal/system.ts); windows in wal/windows.ts,
+                                    colour themes in wal/gamma.ts
 src/renderer/
   core/player.ts        Playback core: playlist, <video> engine, 10-band EQ, analyser. Skins only talk to this.
   core/videoFullscreen.ts  Fullscreen video overlay, shared by every skin engine
@@ -137,6 +146,7 @@ src/renderer/
   skins/import/wsz.ts   .wsz → .skinamp importer (html engine + the classic runtime)
   skins/import/kjofol.ts  K-Jöfol → .skinamp importer (kjofolRc.ts parses the .rc file)
   skins/import/vlt.ts   VLC .vlt → .skinamp importer (tar.gz / tar / zip; src/shared/tar.ts)
+  skins/import/wal.ts   Winamp modern .wal → .skinamp importer (includes expanded, images, fonts, .maki files)
   skins/defaultSkin.ts  The built-in round skin.
   skins/wmp/            Windows Media Player skin importer and runtime:
     wmsParser.ts    Tolerant .wms parser (UTF-16, case-insensitive, sloppy XML)
@@ -224,7 +234,7 @@ When a skin uses something unsupported, the app shows a toast and logs the detai
      ✅ **Separate windows, as in Winamp**: the main window, EQ, playlist and video window are windows of their own, each dragged by its title bar. They snap to each other and to the screen edges (10 px). Windows docked to the main window move with it, and a window that shades or resizes pushes the ones docked below or beside it. Double size scales the whole arrangement. Positions are remembered. Built on `skinamp.window.open`, which native skins can use too (SKIN_FORMAT.md, "More windows").
    - ✅ **VLC skins2 `.vlt`** (tar.gz, tar or zip): bitmaps and sub-bitmaps with their alphacolor, fonts, `<Include>`, windows with several layouts (`setLayout`), panels and controls placed with VLC's anchor and keep-ratio rules so resizable layouts reflow, images (mosaic / scale, animated, album art), buttons, checkboxes, Bézier sliders with frame-strip backgrounds, radial sliders, `$`-variable text, playlists / playtrees with scroll sliders, video, popup menus, and boolean expressions over `vlc.*`, `playlist.*`, `equalizer.*` and window variables. Windows are composed into one host window, docked where the theme places them. Built from VLC's `skin.dtd` and checked against VLC's default theme and the 16 most-downloaded themes on videolan.org. Also bitmap fonts, IniFile colours, maximize, playback speed, repeat-one, loading / saving playlists, windows docked on any side, and playtrees shown as a tree of album nodes.
    - ✅ **K-Jöfol `.kjofol` / zip**: the main `.rc` window, following Noatun's K-Jöfol loader (GPL, read for reference only). Pressed backgrounds, grey value-map seek bar and volume knob, equalizer sliders, bitmap fonts (title, time, volume), analyzer; magenta is transparent. Tested with the four skins Noatun ships (kjofol, HexoBronx, phong, vibrocentric). Also dock and window-shade modes, the playlist window, pitch, kbps/kHz and the oscilloscope. Dock mode is the compact layout only: Noatun's dock mode also follows other applications' windows, which is dropped on purpose (it needs a native module per OS and can't work on Wayland).
-   - **Winamp 3/5 modern `.wal`**: XML groups and layouts plus a **MAKI bytecode interpreter** and its object API. This is the largest piece; do it after the others.
+   - ✅ **Winamp 3/5 modern `.wal`**: the XML (includes, `<elements>`, groupdefs with inheritance, XUI tags, containers and layouts, `sendparams` / `hideobject`), Wasabi's geometry (`relatx` / `relatw`…), layers, animated layers, buttons and toggle buttons, texts with bitmap and TrueType fonts, sliders (seek, volume, balance, EQ, `cfgattrib`), status, visualizer, EQ curve, album art, menus, the playlist / video / Media Library components, colour themes (gamma sets), and a **MAKI bytecode interpreter** (the format as documented by Webamp) with the System object and the GUI, Timer, List, Map, PopupMenu and config classes. Pictures are hit-tested by their pixels, as in Winamp. Checked against Winamp Modern (5.66), Winamp 3's default skin, MMD3, CornerAmp Redux and the Winamp 3 skinning tutorial's skin.
    - ✅ A library browser with previews, search and type filters. Winamp skins in the library run the current runtime: loading one swaps in this version's `classic.js`, so they don't need importing again (VLC and K-Jöfol skins keep theirs, their config format changed).
    - ✅ Multi-window native skins (`skinamp.window.open`).
 9. ✅ **YouTube Music inside the player**

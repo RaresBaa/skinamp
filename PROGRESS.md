@@ -3,6 +3,75 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-24 (Winamp 3 / 5 modern skins: `.wal` importer, runtime and MAKI interpreter)
+
+### Done
+
+- **Importer** (`renderer/skins/import/wal.ts`): finds `skin.xml` (also one folder down), expands
+  `<include>`s (relative to the including file; `@DEFAULTSKINPATH@` ones are Winamp's and skipped),
+  packages each image once (BMP magenta keyed out), TrueType fonts, and the `.maki` files as they are.
+  Bitmap fonts whose image only has the digits row (`numfont.png`) are detected. The preview is the
+  skin's own screenshot. `.wal` is accepted by drop, Load skin, bulk import and the library (filter:
+  Winamp); imported `.wal` packages get the current runtime on load, like `.wsz`.
+- **MAKI** (`skin-runtimes/wal/makiParser.ts`, `makiVm.ts`): the bytecode as documented by Webamp
+  (MIT); class GUIDs and method signatures from Webamp's std.mi data (`makiClasses.json`). A stack
+  VM with event bindings (also on script-declared classes), user functions, stack protection and
+  opcode 0x70, float division, string comparison ignoring case, a step limit, and calls that wait
+  (a `PopupMenu.popAtMouse` pauses the script until a choice is made; the menu opens in windows
+  of its own at the mouse, so a small skin window doesn't cut it off). Predeclared objects
+  (System, Config, WinampConfig, PlDir) are filled in.
+- **Runtime** (`skin-runtimes/winampModern.ts` + `wal/*`):
+  - Containers → windows (`skinamp.window.open`), layouts (switch, shade), snapping and docking as in
+    the classic runtime, remembered places / layouts / visibility; resize handles (`resize=…`).
+  - Groupdefs (defaults + `inherit_group`), XUI tags with `onSetXuiParam` and `embed_xui`,
+    `sendparams` (with `group=`), `hideobject`, `<scripts>`; a group's scripts start once it is in its
+    layout; `onResize` when a layout appears.
+  - Objects: layer, animated layer, button / toggle / n-states, text (bitmap fonts, TrueType, ticker,
+    `display=` sources, `:componentname`), slider (seek / volume / pan / EQ / preamp / cfgattrib),
+    status, grid / progress grid, rect, edit, vis, EQ curve, album art, menu-bar titles, layout status,
+    components (playlist list, video region, YouTube Music Media Library, a spectrum for AVS).
+  - System API (strings, maths, dates, private ints / strings, player state and control, EQ, VU,
+    viewport, keys), Timer, List, BitList, Map (bitmap values), Region (no-op), PopupMenu, Config /
+    ConfigItem / ConfigAttribute (shuffle / repeat mapped to the player), WinampConfig, Application,
+    PlEdit, PlDir.
+  - Colour themes (gamma sets), with the skin's theme list and COLORTHEMES_* actions.
+  - Clicks are hit-tested by pixels (transparent parts of a picture, and empty parts of groups, let
+    clicks through), and objects a script handles clicks on don't drag the window.
+  - Stand-ins for Winamp's own Wasabi frames, buttons and title bars when a skin uses them without
+    shipping them.
+
+### Verified
+
+- `tsc`, `npm test` (new: a hand-assembled `.maki`: header / tables, the System GUID, float division
+  into an Int, call arguments with stack protection, event arguments, 0x70, string `+`, return value).
+- Headless harness (`tests/harness/skinpage.mjs`, new `eval:` action) and the built app over CDP
+  (scratch profiles, no real input), with the five skins in `test-skins/wal/`:
+  - Winamp Modern 5.66: player (menu bar, time, song ticker, live spectrum, seek / volume), playlist,
+    album art; Play clicked → playing; ML button → Media Library window with YouTube Music; window-shade
+    layout; a video opened the video window with the picture; dragging the player moved the docked
+    playlist and album-art windows with it.
+  - MMD3: the colour-theme drawer slides out (script animation) and picking "clean | grey" recolours
+    the skin.
+  - CornerAmp Redux: its script picks the corner layout; right-clicking the title opens the script's
+    corner menu in its own window, and "Right Down Corner" moved the player to that screen corner with
+    the matching layout. Playlist / video windows in stand-in frames.
+  - Winamp 3's default skin (stand-in frames around its content, thinger and playlist) and the
+    skinning tutorial's skin.
+
+### Not verified
+
+- Anything with a real mouse (drags were CDP input, whose screen coordinates are off, so only that
+  docked windows follow was checked), Linux / macOS, skins beyond the five.
+
+### Known gaps
+
+- Winamp's own menus (the skin's File / Play… titles, SYSMENU) open the player menu.
+- Not done: accelerators (keyboard shortcuts in skin.xml), regions (`setRegion`, `region=`), layout
+  transparency / `desktopalpha`, double size (`scale=`), the thinger / component bucket contents,
+  drag and drop in the playlist, `File` / `XmlDoc` (they find nothing), and AVS presets (the AVS window
+  shows the spectrum).
+- TrueType text sizes are approximate (Wasabi's font sizes are taken as 0.82 × CSS px).
+
 ## 2026-11-24 (YouTube Music in skins, Ctrl+K, lyrics, playlists, gapless; Navidrome playlists and podcasts; hardware encoding)
 
 ### Done: YouTube Music
