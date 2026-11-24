@@ -360,6 +360,11 @@ export class ComponentHolder extends Group {
     // Winamp's components are child windows, above the skin's own drawing whatever the XML order.
     this.el.style.zIndex = '10';
     const kind = componentKind(this.a);
+    if (kind) {
+      // A component window takes clicks and doesn't move the window.
+      this.interactive = true;
+      if (!this.ghost) this.el.style.pointerEvents = '';
+    }
     if (kind === 'pl') {
       this.pl = new PlaylistView();
       this.pl.setXml('x', '0');
@@ -381,6 +386,12 @@ export class ComponentHolder extends Group {
       const c = listColors();
       sk.library?.mount?.(this.el, { bg: c.bg, fg: c.fg, selBg: c.selBg, selFg: c.selFg, font: '11px Arial, sans-serif' });
     }
+  }
+  override draw(): void {
+    super.draw();
+    // A group without a background lets clicks through; a component is a window that takes them
+    // (MilkDrop's click for the next preset, the video's double-click for fullscreen).
+    if (this.filled && !this.ghost && componentKind(this.a)) this.el.style.pointerEvents = '';
   }
   update(): void {
     this.pl?.update();

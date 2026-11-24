@@ -237,6 +237,10 @@ export abstract class GuiObj {
 
   /** Interactive controls never move the window. */
   protected interactive = false;
+  /** Takes clicks itself (a control, or a component window), even where it has no picture. */
+  get takesClicks(): boolean {
+    return this.interactive;
+  }
   private downAt: [number, number] | null = null;
 
   private listen(): void {
@@ -1604,7 +1608,7 @@ function pick(d: Document, x: number, y: number): HTMLElement | null {
     const solid = opaqueAt(el as HTMLElement, x, y);
     if (solid === true) return el as HTMLElement;
     if (solid === false) continue;
-    if (o instanceof Group || o instanceof Layer) continue;
+    if ((o instanceof Group || o instanceof Layer) && !o.takesClicks) continue;
     return el as HTMLElement;
   }
   return null;

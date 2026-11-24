@@ -8,6 +8,7 @@ import { containers } from './windows';
 import { currentTheme, selectTheme, themeNames } from './gamma';
 import { PopupMenu, showMenu } from './system';
 import { playlistViews } from './components';
+import { fallbackVisOpen, toggleFallbackVis } from './milkdropWindow';
 
 type Item =
   | { text: string; key?: string; run: () => void; checked?: boolean; disabled?: boolean }
@@ -74,8 +75,9 @@ function windowsMenu(): Item[] {
     .filter((c) => c.layouts.length && !c.dynamic && c.name)
     .map((c) => {
       const kind = /^(pl|playlist|pledit)$/i.test(c.id) ? 'pl' : /^(eq|equalizer)$/i.test(c.id) ? 'eq' : /^(ml|library)$/i.test(c.id) ? 'ml' : c === vis ? 'vis' : '';
-      return { text: c.name, key: KEYS[kind], checked: c.visible, disabled: c.isMain, run: () => c.toggle() };
-    });
+      return { text: c.name, key: KEYS[kind], checked: c.visible, disabled: c.isMain, run: () => c.toggle() } as Item;
+    })
+    .concat(vis ? [] : [{ text: 'MilkDrop', key: KEYS.vis, checked: fallbackVisOpen(), run: () => toggleFallbackVis() }]);
 }
 
 function helpMenu(): Item[] {

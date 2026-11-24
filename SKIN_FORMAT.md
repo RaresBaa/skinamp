@@ -418,7 +418,9 @@ At run time:
   Media Library one shows YouTube Music (`skinamp.library`), which Ctrl+B also opens. The
   visualization (AVS) one shows **MilkDrop** (a `data-milkdrop` region; AVS presets aren't
   supported): `VIS_NEXT` / `VIS_PREV` switch presets, the AVS `Random` setting turns the automatic
-  changes on or off, and Ctrl+Shift+K opens the window.
+  changes on or off, and Ctrl+Shift+K opens the window. Components take clicks (a click on
+  MilkDrop: next preset, Shift+click: previous). A skin without a visualization window gets a plain
+  MilkDrop window of the player's (Ctrl+Shift+K, Windows menu), as Winamp supplied its own.
 - **Colour themes**: a `<gammaset>` scales the colours of each gamma group's bitmaps and `<color>`s
   (`value` r,g,b in 1/4096 steps, `boost`, `gray`).
 - **Clicks** go to the topmost object whose picture isn't transparent at that point.

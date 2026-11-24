@@ -28,11 +28,31 @@ Roadmap is the plan; this file is the record.
 - WMP, the browser harness with OrbitTest and a tone playing, `?effect=MilkDrop` (new harness option):
   MilkDrop draws in the skin's round effects area; no page errors.
 
+### Verified in the real app (on the desktop, with the user's OK)
+
+- New `tests/harness/app-drive.mjs`: launches the built app with a scratch profile, a generated
+  beat and a skin, and runs steps (`tests/harness/drive/*.mjs`) over the DevTools protocol (CDP
+  keys and clicks, screenshots of each window).
+- MilkDrop window (`drive/milkdrop-window.mjs`), all passing: Winamp Modern, Winamp 3's default skin,
+  MMD3, ClassicTest.wsz. Frames reach the window and move, click → next preset, Shift+click → back,
+  Ctrl+Shift+K closes it; the player page stays at 60 fps.
+- WMP (`drive/wmp-effects.mjs`, OrbitTest): MilkDrop draws in EFFECTS, `nextPreset` steps, `next()`
+  after the last preset moves on to Bars, the effect is remembered over a reload.
+- `local-gapless.mjs` re-run: 0 ms of silence between the files (10 ms without the standby).
+
+### Fixed after testing in the app
+
+- `.wal` components didn't take clicks: a group without a picture lets clicks through (CSS and the
+  pixel hit test both skipped it) and started a window drag. Components are interactive now, so
+  MilkDrop's click works (and the video component's double-click).
+- Skins without a visualization window (Winamp 3's default, MMD3) did nothing on Ctrl+Shift+K;
+  they get a plain MilkDrop window of the player's (`wal/milkdropWindow.ts`), also in the Windows
+  menu.
+
 ### Not verified
 
-- In the real app: the classic MilkDrop window as a separate window (the frames reach it through the
-  SDK's region tracking over skin windows), and a skin with a gen.bmp (ClassicTest has none, so the
-  plain frame was what rendered). WMP preset buttons weren't clicked (OrbitTest has none).
+- A classic skin with a gen.bmp around the MilkDrop window (ClassicTest has none). The song-title
+  animation wasn't looked at. WMP preset buttons in a real skin (OrbitTest has none).
 
 ## 2026-11-24 (MilkDrop instead of AVS; GPL v3)
 

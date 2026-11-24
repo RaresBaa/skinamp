@@ -3,6 +3,7 @@
 import { sk, state, uiHooks, uiScale, warnOnce } from './ctx';
 import type { GuiObj } from './gui';
 import { containers } from './windows';
+import { toggleFallbackVis } from './milkdropWindow';
 
 const PL = '{45f3f7c1-a6f3-4ee6-a15e-125e92fc3f8d}';
 const ML = '{6b0edf80-c9a5-11d3-9f26-00c04f39ffc6}';
@@ -89,7 +90,13 @@ export function runAction(action: string, param: string, target: string, from: G
     case 'TOGGLE_ML': findContainer('ml')?.toggle(); break;
     case 'TOGGLE_VIDEO': findContainer('video')?.toggle(); break;
     case 'TOGGLE_EQWND': findContainer('eq')?.toggle(); break;
-    case 'TOGGLE_VIS': case 'TOGGLE_AVS': findContainer('avs')?.toggle(); break;
+    case 'TOGGLE_VIS': case 'TOGGLE_AVS': {
+      // Skins without a visualization window get the player's own MilkDrop window.
+      const c = findContainer('avs');
+      if (c) c.toggle();
+      else toggleFallbackVis();
+      break;
+    }
     // The visualization window shows MilkDrop: its previous / next buttons switch presets.
     case 'VIS_NEXT': sk.milkdrop?.next(); break;
     case 'VIS_PREV': sk.milkdrop?.previous(); break;
