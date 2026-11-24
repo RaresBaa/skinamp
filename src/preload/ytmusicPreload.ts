@@ -31,6 +31,19 @@ const api: YtMusicWindowApi = {
   onFocusSearch: (cb) => {
     ipcRenderer.on('ytmwin:focus-search', () => cb());
   },
+  lyrics: (videoId) => ipcRenderer.invoke('ytmwin:lyrics', videoId),
+  watchPosition: (on) => ipcRenderer.send('ytmwin:watch-position', on),
+  onPosition: (cb) => {
+    ipcRenderer.on('ytmwin:position', (_e, videoId: string, seconds: number) => cb(videoId, seconds));
+  },
+  onShowLyrics: (cb) => {
+    ipcRenderer.on('ytmwin:show-lyrics', () => cb());
+  },
+  playlistTargets: (videoIds) => ipcRenderer.invoke('ytmwin:playlist-targets', videoIds),
+  createPlaylist: (title, videoIds, sourceId) => ipcRenderer.invoke('ytmwin:playlist-create', title, videoIds, sourceId),
+  deletePlaylist: (id) => ipcRenderer.invoke('ytmwin:playlist-delete', id),
+  editPlaylist: (id, edit) => ipcRenderer.invoke('ytmwin:playlist-edit', id, edit),
+  playerSongs: () => ipcRenderer.invoke('ytmwin:player-songs'),
 };
 
 contextBridge.exposeInMainWorld('ytm', api);

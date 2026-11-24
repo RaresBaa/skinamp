@@ -3,20 +3,81 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import type { Track, YtEnqueueRequest } from '../../shared/api';
-import { itemToTrack, ytmUrl, type YtItem, type YtPlayerCommand, type YtQueueMode, type YtSearchFilter, type YtVideoSignal } from '../../shared/ytmusic';
+import { itemToTrack, ytmUrl, ytmVideoId, type YtItem, type YtPlayerCommand, type YtPlaylistEdit, type YtQueueMode, type YtSearchFilter, type YtVideoSignal } from '../../shared/ytmusic';
 import { LIBRARY_PAGES, YTM_ORIGIN, type LibraryPage } from './innertube';
 import { YtPlayerHost } from './player';
-import { coverDataUrl, hasSignInCookie, innerTube, signOut, YTM_PARTITION, ytSession } from './session';
-import { onSettingsChanged, services } from '../settings';
+import { consentAnswered, coverDataUrl, hasSignInCookie, innerTube, signOut, YTM_PARTITION, ytSession } from './session';
+import { loadSettings, onSettingsChanged, services } from '../settings';
 
 export interface YtMusicHost {
   mainWindow(): BrowserWindow | null;
+  /** The player's playlist (asked of its renderer). */
+  playerPlaylist(): Promise<Track[]>;
+}
+
+const signedIn = async () => {
+  if (!(await hasSignInCookie())) throw new Error('Sign in to YouTube Music to edit playlists');
+};
+const titleOk = (t: unknown): t is string => typeof t === 'string' && t.trim().length > 0 && t.length <= 150;
+const songIds = (v: unknown, max = 500): string[] | null =>
+  Array.isArray(v) && v.length > 0 && v.length <= max && v.every((x) => isId(x, 20)) ? (v as string[]) : null;
+
+/** A playlist change from a window, checked field by field. */
+function checkEdit(edit: unknown): YtPlaylistEdit {
+  const e = edit as YtPlaylistEdit;
+  if (!e || typeof e !== 'object') throw new Error('bad change');
+  switch (e.type) {
+    case 'add': {
+      const ids = songIds(e.videoIds);
+      if (ids) return { type: 'add', videoIds: ids };
+      break;
+    }
+    case 'addPlaylist':
+      if (isId(e.sourceId)) return { type: 'addPlaylist', sourceId: e.sourceId };
+      break;
+    case 'remove':
+      if (Array.isArray(e.items) && e.items.length && e.items.length <= 500 && e.items.every((i) => i && isId(i.videoId, 20) && isId(i.setVideoId, 100)))
+        return { type: 'remove', items: e.items.map((i) => ({ videoId: i.videoId, setVideoId: i.setVideoId })) };
+      break;
+    case 'move':
+      if (isId(e.setVideoId, 100) && (e.before === undefined || isId(e.before, 100))) return { type: 'move', setVideoId: e.setVideoId, before: e.before };
+      break;
+    case 'rename':
+      if (titleOk(e.title)) return { type: 'rename', title: e.title.trim() };
+      break;
+  }
+  throw new Error('bad change');
+}
+
+/** Creating, changing and deleting the account's playlists (signed in). */
+function registerPlaylistEditing(handle: (channel: string, fn: (...args: any[]) => Promise<unknown>) => void): void {
+  handle('ytmwin:playlist-targets', async (videoIds: unknown) => {
+    await signedIn();
+    return innerTube().playlistTargets(songIds(videoIds) ?? []);
+  });
+  handle('ytmwin:playlist-create', async (title: unknown, videoIds: unknown, sourceId: unknown) => {
+    await signedIn();
+    if (!titleOk(title)) throw new Error('Give the playlist a name');
+    return innerTube().createPlaylist(title.trim(), { videoIds: songIds(videoIds) ?? undefined, sourceId: isId(sourceId) ? sourceId : undefined });
+  });
+  handle('ytmwin:playlist-delete', async (id: unknown) => {
+    await signedIn();
+    if (!isId(id)) throw new Error('bad playlist');
+    await innerTube().deletePlaylist(id);
+  });
+  handle('ytmwin:playlist-edit', async (id: unknown, edit: unknown) => {
+    await signedIn();
+    if (!isId(id)) throw new Error('bad playlist');
+    await innerTube().editPlaylist(id, checkEdit(edit));
+  });
 }
 
 let browser: BrowserWindow | null = null;
 let signInWin: BrowserWindow | null = null;
 let player: YtPlayerHost | null = null;
 let nowPlaying = '';
+/** The window's lyrics page is open: send it the playing position. */
+let watchingPosition = false;
 /** Like status of songs as last seen or set here (the playing song's is looked up when it starts). */
 const likes = new Map<string, boolean>();
 
@@ -28,12 +89,14 @@ export const YTM_OFF = 'YouTube Music is turned off (right-click → Settings)';
 
 const isId = (s: unknown, max = 2000): s is string => typeof s === 'string' && s.length > 0 && s.length <= max && /^[\w.%=+/-]+$/.test(s);
 
-export function openYtMusicWindow(focusSearch = false): void {
+/** Opens (or raises) the YouTube Music window; `show` puts the cursor in the search box or opens the lyrics page. */
+export function openYtMusicWindow(show?: 'search' | 'lyrics'): void {
   if (!enabled()) return;
+  const channel = show === 'search' ? 'ytmwin:focus-search' : show === 'lyrics' ? 'ytmwin:show-lyrics' : '';
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
-    if (focusSearch) browser.webContents.send('ytmwin:focus-search');
+    if (channel) browser.webContents.send(channel);
     return;
   }
   browser = new BrowserWindow({
@@ -56,8 +119,11 @@ export function openYtMusicWindow(focusSearch = false): void {
   browser.webContents.on('will-navigate', (e) => e.preventDefault());
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.once('ready-to-show', () => browser?.show());
-  if (focusSearch) browser.webContents.once('did-finish-load', () => browser?.webContents.send('ytmwin:focus-search'));
-  browser.on('closed', () => (browser = null));
+  if (channel) browser.webContents.once('did-finish-load', () => browser?.webContents.send(channel));
+  browser.on('closed', () => {
+    browser = null;
+    watchingPosition = false;
+  });
   void browser.loadFile(join(__dirname, '../ytmusic/index.html'));
 }
 
@@ -102,7 +168,7 @@ function openSignIn(): void {
     notifyAccount();
   });
   signInWin = win;
-  void win.loadURL(`${YTM_ORIGIN}/`);
+  void consentAnswered().then(() => (win.isDestroyed() ? undefined : win.loadURL(`${YTM_ORIGIN}/`)));
 }
 
 function rememberLike(videoId: string, liked: boolean): void {
@@ -179,8 +245,12 @@ export function registerYtMusic(host: YtMusicHost): void {
   player = new YtPlayerHost({
     target: () => host.mainWindow()?.webContents ?? null,
     onConsent: () => openSignIn(),
+    gapless: () => loadSettings().ytGapless !== false,
     onAd: (ad, skippable) => {
       if (browser && !browser.isDestroyed()) browser.webContents.send('ytmwin:ad', ad, skippable);
+    },
+    onStatus: (s) => {
+      if (watchingPosition && browser && !browser.isDestroyed() && s.videoId && !s.ad) browser.webContents.send('ytmwin:position', s.videoId, s.position);
     },
     onNowPlaying: (id) => {
       if (id && id !== nowPlaying) void fetchLike(id);
@@ -208,42 +278,55 @@ export function registerYtMusic(host: YtMusicHost): void {
       return fn(...args);
     });
 
-  handle('ytmwin:account', () => innerTube().account());
   ipcMain.on('ytmwin:sign-in', (e) => fromBrowser(e) && openSignIn());
   handle('ytmwin:sign-out', async () => {
     await signOut();
     notifyAccount();
   });
-  handle('ytmwin:home', () => innerTube().home());
-  handle('ytmwin:search', async (q: unknown, filter: unknown) => {
-    if (typeof q !== 'string' || !q.trim() || q.length > 300) throw new Error('bad query');
-    return innerTube().search(q.trim(), FILTERS.includes(filter as YtSearchFilter) ? (filter as YtSearchFilter) : 'all');
-  });
-  handle('ytmwin:suggestions', async (q: unknown) => (typeof q === 'string' && q.trim() && q.length <= 300 ? innerTube().suggestions(q) : []));
-  handle('ytmwin:browse', async (id: unknown, params: unknown) => {
-    if (!isId(id)) throw new Error('bad page');
-    return innerTube().browse(id, isId(params) ? params : undefined);
-  });
-  handle('ytmwin:library', async (which: unknown) => {
-    if (typeof which !== 'string' || !(which in LIBRARY_PAGES)) throw new Error('bad page');
-    return innerTube().library(which as LibraryPage);
-  });
-  handle('ytmwin:more', async (token: unknown) => {
-    if (typeof token !== 'string' || token.length > 4000) throw new Error('bad token');
-    return innerTube().more(token);
-  });
-  handle('ytmwin:enqueue', async (req: unknown) => {
-    const r = req as YtEnqueueRequest;
-    const main = host.mainWindow();
-    if (!r || typeof r !== 'object' || !MODES.includes(r.mode) || !main) return 0;
-    const { tracks, start, continuation } = await resolveTracks(r);
-    if (tracks.length) main.webContents.send('ytm:queue', tracks, r.mode, start, continuation);
-    return tracks.length;
-  });
+  // Browsing: the same calls for the YouTube Music window and for the panel inside skins.
+  const calls: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+    account: () => innerTube().account(),
+    home: () => innerTube().home(),
+    search: async (q, filter) => {
+      if (typeof q !== 'string' || !q.trim() || q.length > 300) throw new Error('bad query');
+      return innerTube().search(q.trim(), FILTERS.includes(filter as YtSearchFilter) ? (filter as YtSearchFilter) : 'all');
+    },
+    suggestions: async (q) => (typeof q === 'string' && q.trim() && q.length <= 300 ? innerTube().suggestions(q) : []),
+    browse: async (id, params) => {
+      if (!isId(id)) throw new Error('bad page');
+      return innerTube().browse(id, isId(params) ? params : undefined);
+    },
+    library: async (which) => {
+      if (typeof which !== 'string' || !(which in LIBRARY_PAGES)) throw new Error('bad page');
+      return innerTube().library(which as LibraryPage);
+    },
+    more: async (token) => {
+      if (typeof token !== 'string' || token.length > 4000) throw new Error('bad token');
+      return innerTube().more(token);
+    },
+    lyrics: async (videoId) => {
+      if (!isId(videoId, 20)) throw new Error('bad song');
+      return innerTube().lyrics(videoId);
+    },
+    enqueue: async (req) => {
+      const r = req as YtEnqueueRequest;
+      const main = host.mainWindow();
+      if (!r || typeof r !== 'object' || !MODES.includes(r.mode) || !main) return 0;
+      const { tracks, start, continuation } = await resolveTracks(r);
+      if (tracks.length) main.webContents.send('ytm:queue', tracks, r.mode, start, continuation);
+      return tracks.length;
+    },
+  };
+  for (const [name, fn] of Object.entries(calls)) handle(`ytmwin:${name}`, fn);
   handle('ytmwin:like', async (videoId: unknown, liked: unknown) => {
     if (!isId(videoId, 20) || typeof liked !== 'boolean') throw new Error('bad song');
     return setYtLike(videoId, liked);
   });
+  ipcMain.on('ytmwin:watch-position', (e, on: unknown) => {
+    if (fromBrowser(e)) watchingPosition = on === true;
+  });
+  registerPlaylistEditing(handle);
+  handle('ytmwin:player-songs', async () => (await host.playerPlaylist()).map((t) => ytmVideoId(t.url)).filter((id): id is string => !!id));
   ipcMain.on('ytmwin:skip-ad', (e) => fromBrowser(e) && player?.command({ type: 'skipAd' }));
   ipcMain.on('ytmwin:now-playing', (e) => {
     if (fromBrowser(e)) e.sender.send('ytmwin:now-playing', nowPlaying);
@@ -257,6 +340,9 @@ export function registerYtMusic(host: YtMusicHost): void {
     if (!fromMain(e) || !isId(videoId, 20)) return;
     if (enabled()) return player?.load(videoId, autoplay === true);
     e.sender.send('ytm:status', { videoId, state: 'error', error: YTM_OFF, position: 0, duration: 0, ad: false });
+  });
+  ipcMain.on('ytm:preload', (e, videoId: unknown) => {
+    if (fromMainOn(e) && isId(videoId, 20)) player?.preload(videoId);
   });
   ipcMain.on('ytm:command', (e, cmd: unknown) => {
     if (!fromMainOn(e) || !cmd || typeof cmd !== 'object') return;
@@ -299,6 +385,14 @@ export function registerYtMusic(host: YtMusicHost): void {
     return { tracks: more.items.map(itemToTrack).filter((t): t is Track => !!t), continuation: more.continuation };
   });
   ipcMain.on('ytm:open-window', (e) => fromMain(e) && openYtMusicWindow());
+  // The YouTube Music panel inside skins (src/skin-sdk/libraryPanel.ts), through the player.
+  ipcMain.handle('ytm:lib', (e, method: unknown, ...args: unknown[]) => {
+    if (!fromMain(e)) throw new Error('not allowed');
+    if (!enabled()) throw new Error(YTM_OFF);
+    const fn = typeof method === 'string' && Object.hasOwn(calls, method) ? calls[method] : undefined;
+    if (!fn) throw new Error('bad call');
+    return fn(...args.slice(0, 3));
+  });
   ipcMain.handle('ytm:toggle-like', async (e, videoId: unknown) => {
     if (!fromMain(e) || !isId(videoId, 20)) throw new Error('bad song');
     return setYtLike(videoId);

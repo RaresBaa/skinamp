@@ -3,6 +3,108 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-24 (YouTube Music in skins, Ctrl+K, lyrics, playlists, gapless; Navidrome playlists and podcasts; hardware encoding)
+
+### Done: YouTube Music
+
+- **Browsing inside skins** (Ctrl+B, right-click → YouTube Music → **Browse in the skin**). One panel
+  (`skin-sdk/libraryPanel.ts`: search, Home, the library tabs, album / artist / playlist pages, lyrics;
+  text only, built with DOM calls) themed per skin:
+  - **Winamp classic:** a **Media Library** window, as in Winamp 5 (Alt+L, the Options menu), framed with
+    `gen.bmp` (the video window's frame code is now shared: `paintGenFrame`) in `pledit.txt`'s colours and
+    font. It docks and snaps like the other windows and its open state is remembered.
+  - **WMP:** a view window in the colours, selection colours and font of the skin's PLAYLIST element
+    (`livePlaylists`), else in a palette taken from the skin's images (`skin-sdk/palette.ts`: the commonest
+    colour as the background, readable text tinted from it, the most vivid common colour for the selection).
+  - **VLC, K-Jöfol, native skins without a region:** the SDK opens a window of the skin's own in its palette.
+  - **Native skins:** a `data-library` region, styled by `--library-*` CSS variables; `skinamp.library`
+    (`call`, `mount`, `onToggle`, `openWindow`) for the rest. Calls go over the skin protocol (`lib` /
+    `lib-result`; the host allows only the browsing methods) to `ytm:lib`, which runs the same validated
+    functions as the YouTube Music window (one table in `main/ytmusic/index.ts`).
+  - The panel's stylesheet sits inside it with `!important` positioning, because skins' runtimes style
+    every `div` (`#app div { position: absolute }` in Winamp skins) and move elements between documents.
+- **Ctrl+K quick search** (`main/quickSearch.ts`, `src/quicksearch/`): a frameless box over the player's
+  display; the playlist (every word in title / artist / album / file name, accents ignored) and YouTube Music
+  songs as you type. Enter plays (a YouTube song goes in after the current track), Shift+Enter queues (a
+  playlist entry moves up to play next). The main process asks the renderer for its playlist
+  (`main/playerQuery.ts`).
+- **Lyrics:** the `next` endpoint's lyrics tab; timed lyrics from the Android Music client's answer (as
+  ytmusicapi does, sent without the account), else the web page's plain ones, with their source. A Lyrics
+  page in the window (Ctrl+8, right-click → YouTube Music → **Lyrics…**) follows the player, highlighting the
+  current line from the hidden page's status; the in-skin panel has a Lyrics tab too.
+- **Your playlists** (signed in): Add to a playlist (`playlist/get_add_to_playlist`, songs or a whole
+  album / playlist), New playlist, New playlist from the player's playlist, Rename, Delete, Remove / Move up /
+  Move down on your own playlist's page (`browse/edit_playlist` with the rows' `setVideoId`; own pages are
+  the ones with the editable header). Names are asked in an in-page dialog (`prompt()` doesn't exist in Electron).
+- **Gapless:** `main/ytmusic/player.ts` keeps two hidden pages. While a track plays, the core
+  (`maybePreload`, 10 s in or halfway) hands the engine the next entry (shuffle now picks it ahead,
+  `shufflePick`); a muted standby page loads it and holds it paused at its start. Moving on swaps the pages.
+  An ad in the standby page is paused and plays when that page becomes the playing one (ads are never run
+  in the background). Right-click → Settings → **YouTube Music: gapless** (`ytGapless`).
+- **YouTube's cookie notice is refused automatically:** the session gets `SOCS=CAI` (the "Reject all"
+  answer) before any page loads, unless it already holds an answer; if the notice shows anyway, the hidden
+  page presses its "Reject all" (the `set_eom=true` form) with a real click, and only after 10 s of that does
+  the user see it.
+
+### Done: Navidrome (playlists, podcasts)
+
+- **Editing the server's playlists** (the user's own; another user's and smart playlists stay read-only):
+  - Playlists page: **New playlist…**. Playlist page: **Edit…** (name, comment, public) and **Delete**.
+  - **Add to a Navidrome playlist…** in the right-click menu of songs, albums, artists and playlists, and on album and playlist pages: the user's playlists, or a new one made with those songs.
+  - On the playlist page: ↑ / ↓ / ✕ on each row (Alt+↑ / Alt+↓ / Delete from the keyboard). Before a remove or reorder, the main process checks the entries against the server's current list; if it changed, nothing is changed and the page reloads.
+  - Requests longer than 6000 characters (big song lists) go as a form POST.
+- **Podcasts** (Ctrl+9 in the window): newest episodes and the podcasts; a page per podcast with its episodes, newest first. **Add podcast…** (feed address, http/https only), **Check for new episodes**, **Remove podcast**. Episodes the server hasn't downloaded are greyed out with their status and a **Download on the server** button. Downloaded ones play, play next and add like songs, through `media://nd/<streamId>`. Servers without the podcast calls (501 / 404 / "not implemented") get an explanation instead.
+
+### Done: hardware video encoding
+
+- **Hardware H.264 encoding for the ffmpeg fallback** (`main/ffmpeg.ts`): when a stream re-encodes video (formats Chromium can't decode, and the exact-seek `x=1` path), the first hardware encoder that ffmpeg lists *and* that passes a 30-frame test encode is used: Windows NVENC → QSV → AMF, Linux VAAPI (`/dev/dri/renderD128`) → NVENC → QSV, macOS VideoToolbox. Probed once, on the first re-encode (startup isn't slowed); otherwise libx264 as before. Output stays High-profile 4:2:0 H.264, keyframe every 250 frames, same fragmented MP4.
+  - A hardware encode that fails before sending anything (e.g. a resolution the GPU can't do) is retried with libx264 in the same request, and that encoder isn't used again this run.
+  - Right-click → Settings → **Hardware video encoding** (`hwEncode`, on by default).
+  - The chosen encoder is logged once. `SKINAMP_HW_ENCODERS` (comma list) overrides the candidates, for testing.
+
+### Dropped
+
+- **K-Jöfol dock mode following other applications' windows** (Noatun's does): it would need a native
+  module per OS and can't work on Wayland. Dock mode stays the compact layout (README, `kjofol.ts`).
+
+### Verified
+
+- `tsc`, `npm test` (new: lyrics parsing timed / untimed / plain, add-to-playlist targets, editable pages and
+  `setVideoId`, create / remove / move / rename / delete requests, a refused edit, mobile requests without the
+  account, Ctrl+K matching, the palette), `npm run ytm-smoke` (live, signed out: lyrics plain and synced).
+- `tests/harness/ytm-gapless.mjs` (built app, fresh profiles, live): with the standby page the second song
+  plays 20 ms after the switch, without it 198 ms (plus the 0.4 s the first song is ended early, in both).
+  Two hidden pages with gapless on, one with it off. Both fresh profiles played without the cookie notice.
+- Built app over CDP (scratch profiles), in-skin panel opened, home loaded, a search run, a double-click
+  played through the player (a 50-track radio), screenshots checked:
+  - Winamp `base-2.91.wsz` and `ClassicTest.wsz`: Media Library window with the `gen.bmp` frame and title,
+    `pledit.txt` colours; opened by a real Ctrl+B (guictl) and by Alt+L.
+  - WMP `9SeriesDefault.wmz` (PLAYLIST colours and font) and `ALXVortex.wmz` (no PLAYLIST: the palette,
+    sampled from the skin's view windows).
+  - `VltTest.vlt` and `KjofolTest.kjofol`: the SDK's own window in the skin's palette.
+  - A native test skin with a `data-library` region and `--library-*` variables.
+- Ctrl+K with a real key: the playlist entry and YouTube Music songs listed together (thumbnails load),
+  Shift+Enter queued the song at the end, the box closed.
+- The YouTube Music window's Lyrics page: 82 lines, the current line follows the song.
+- Navidrome, built app against a fake Subsonic server that keeps state (22 checks, all pass): create from the Playlists page and from the picker; another user's playlist shows no edit controls; ↓, Alt+↑ and ✕ change the server's list and the page; Edit… saves the name, comment and public; a stale page is refused and reloads; album → playlist adds all its songs; delete goes back to the list; add podcast, a refused file:// feed, download on the server makes an episode playable, an episode plays from its streamId, remove podcast, a server answering 501.
+- Hardware encoding on this machine (Intel UHD 770 + GeForce GT 710): the bundled ffmpeg lists nvenc / qsv / amf / mf; NVENC and AMF fail the test encode, QSV passes and is picked. Over CDP: an MPEG-2 / MP2 `.avi` plays through QSV and seeks; an H.264 / AC3 `.mkv` with 20 s keyframes seeks through the `x=1` re-encode on QSV; a 4320×2160 MPEG-4 `.avi` makes QSV fail and plays through the libx264 retry; with no usable candidate it falls back to libx264.
+
+### Not verified
+
+- Signed in to YouTube Music: playlist editing (add / new / rename / delete / move / remove), the
+  add-to-playlist list. The requests follow ytmusicapi and the web app; only synthetic responses were tested.
+- An ad landing in the standby page (none came up in the runs).
+- The cookie-notice fallback click (the cookie alone was enough).
+- A real Navidrome server (and whether its version has podcasts), cover art for podcasts.
+- VAAPI (Linux), VideoToolbox (macOS), a GPU where NVENC or AMF works; the new Settings checkboxes with real clicks.
+
+### Known gaps
+
+- Gapless covers YouTube Music → YouTube Music only; local files still switch sources on the one `<video>`.
+- Navidrome: playing a podcast episode sends its stream id for now-playing and scrobbles (servers may reject
+  those; logged only), Ctrl+H on an episode says "not found"; reordering is up / down only; the player's
+  playlist can't be saved to the server yet. The in-skin panel and Ctrl+K cover YouTube Music, not Navidrome.
+
 ## 2026-11-23 (YouTube Music video in other skins, A/V sync)
 
 ### Done

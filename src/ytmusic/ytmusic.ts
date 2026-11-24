@@ -2,7 +2,7 @@
 // playlists and radios to the player. All data comes through window.ytm (the main process
 // talks to YouTube); everything shown is set as text, never as HTML.
 import type { YtEnqueueRequest, YtMusicWindowApi } from '../shared/api';
-import type { YtAccount, YtItem, YtPage, YtQueueMode, YtSearchFilter, YtSection } from '../shared/ytmusic';
+import type { YtAccount, YtItem, YtLyrics, YtPage, YtPlaylistEdit, YtQueueMode, YtSearchFilter, YtSection } from '../shared/ytmusic';
 
 declare global {
   interface Window {
@@ -25,13 +25,16 @@ type Route =
   | { kind: 'home' }
   | { kind: 'search'; query: string; filter: YtSearchFilter }
   | { kind: 'browse'; id: string; params?: string }
-  | { kind: 'library'; which: Library };
+  | { kind: 'library'; which: Library }
+  | { kind: 'lyrics' };
 
 let account: YtAccount = { signedIn: false };
 let nowPlaying = '';
 const history: { route: Route; scroll: number }[] = [];
 let current: Route = { kind: 'home' };
 let renderToken = 0;
+/** The page on screen, when it's one of the account's own playlists (rows can be removed and moved). */
+let ownPlaylist: { id: string; title: string } | null = null;
 
 // ───────── helpers ─────────
 
@@ -59,6 +62,21 @@ function toast(msg: string, error = false): void {
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), error ? 5000 : 2500);
+}
+
+/** Asks for a line of text in the window's own dialog; null when cancelled. */
+function askText(title: string, initial = '', okLabel = 'OK'): Promise<string | null> {
+  const dlg = $<HTMLDialogElement>('ask');
+  const input = $<HTMLInputElement>('askinput');
+  $<HTMLElement>('asktitle').textContent = title;
+  $<HTMLButtonElement>('askok').textContent = okLabel;
+  input.value = initial;
+  dlg.returnValue = '';
+  dlg.showModal();
+  input.select();
+  return new Promise((resolve) => {
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' && input.value.trim() ? input.value.trim() : null), { once: true });
+  });
 }
 
 const errText = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -149,6 +167,109 @@ function paintLike(b: HTMLButtonElement, liked: boolean): void {
   b.setAttribute('aria-pressed', String(liked));
 }
 
+// ───────── your playlists ─────────
+
+/** Adds songs (or a whole album / playlist) to one of the account's playlists, picked from a menu. */
+async function addToPlaylistMenu(it: YtItem, x: number, y: number): Promise<void> {
+  const source = it.videoId ? undefined : playlistOf(it);
+  if (!it.videoId && !source) return;
+  let targets;
+  try {
+    targets = await ytm.playlistTargets(it.videoId ? [it.videoId] : []);
+  } catch (err) {
+    return toast(errText(err), true);
+  }
+  const add = async (playlistId: string, title: string) => {
+    try {
+      await ytm.editPlaylist(playlistId, it.videoId ? { type: 'add', videoIds: [it.videoId] } : { type: 'addPlaylist', sourceId: source! });
+      toast(`Added "${it.title}" to ${title}`);
+      if (ownPlaylist && ownPlaylist.id === playlistId) reload();
+    } catch (err) {
+      toast(errText(err), true);
+    }
+  };
+  const create = async () => {
+    const name = await askText(`New playlist with "${it.title}"`, '', 'Create');
+    if (!name) return;
+    try {
+      await ytm.createPlaylist(name, it.videoId ? [it.videoId] : undefined, source);
+      toast(`Created the playlist "${name}"`);
+      if (current.kind === 'library' && current.which === 'playlists') reload();
+    } catch (err) {
+      toast(errText(err), true);
+    }
+  };
+  showMenu(x, y, [
+    ['New playlist…', () => void create()],
+    ...targets.map((t): [string, () => void] => [t.contains ? `${t.title}  ✓` : t.title, () => void add(t.playlistId, t.title)]),
+  ]);
+}
+
+async function newPlaylist(fromPlayer: boolean): Promise<void> {
+  let songs: string[] | undefined;
+  if (fromPlayer) {
+    songs = await ytm.playerSongs().catch(() => []);
+    if (!songs.length) return toast('The player\'s playlist has no YouTube Music songs', true);
+  }
+  const name = await askText(fromPlayer ? `New playlist with the player's ${songs!.length} YouTube Music song(s)` : 'New playlist', '', 'Create');
+  if (!name) return;
+  try {
+    const id = await ytm.createPlaylist(name, songs);
+    toast(`Created the playlist "${name}"`);
+    navigate({ kind: 'browse', id: id.startsWith('VL') ? id : `VL${id}` });
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+async function editOwn(edit: YtPlaylistEdit, done: string): Promise<void> {
+  const pl = ownPlaylist;
+  if (!pl) return;
+  try {
+    await ytm.editPlaylist(pl.id, edit);
+    if (done) toast(done);
+    reload();
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+async function renameOwn(): Promise<void> {
+  const pl = ownPlaylist;
+  if (!pl) return;
+  const name = await askText('Rename the playlist', pl.title, 'Rename');
+  if (name && name !== pl.title) await editOwn({ type: 'rename', title: name }, `Renamed to "${name}"`);
+}
+
+async function deleteOwn(): Promise<void> {
+  const pl = ownPlaylist;
+  if (!pl || !confirm(`Delete the playlist "${pl.title}" from your YouTube Music account?`)) return;
+  try {
+    await ytm.deletePlaylist(pl.id);
+    toast(`Deleted "${pl.title}"`);
+    navigate({ kind: 'library', which: 'playlists' }, false);
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+/** Row entries on one of the account's playlists: remove, move up / down. */
+function ownRowEntries(it: YtItem, list: YtItem[] | null): [string, () => void][] {
+  if (!ownPlaylist || !it.videoId || !it.setVideoId || !list) return [];
+  const rows = list.filter((x) => x.setVideoId);
+  const i = rows.indexOf(it);
+  const out: [string, () => void][] = [['Remove from this playlist', () => void editOwn({ type: 'remove', items: [{ videoId: it.videoId!, setVideoId: it.setVideoId! }] }, `Removed "${it.title}"`)]];
+  if (i > 0) out.push(['Move up', () => void editOwn({ type: 'move', setVideoId: it.setVideoId!, before: rows[i - 1].setVideoId }, '')]);
+  if (i >= 0 && i < rows.length - 1) out.push(['Move down', () => void editOwn({ type: 'move', setVideoId: rows[i + 1].setVideoId!, before: it.setVideoId }, '')]);
+  return out;
+}
+
+/** Shows the current page again, where it was scrolled to. */
+function reload(): void {
+  const at = pageEl.scrollTop;
+  void render(current).then(() => (pageEl.scrollTop = at));
+}
+
 // ───────── context menu ─────────
 
 function showMenu(x: number, y: number, entries: [string, () => void][]): void {
@@ -188,6 +309,8 @@ function itemMenu(it: YtItem, list: YtItem[] | null, x: number, y: number): void
     const liked = isLiked(it);
     entries.push([liked ? 'Remove from liked songs' : 'Like', () => void setLike(it, !liked)]);
   }
+  if (account.signedIn && (it.videoId || playlistOf(it))) entries.push(['Add to a playlist…', () => void addToPlaylistMenu(it, x, y)]);
+  entries.push(...ownRowEntries(it, list));
   for (const a of it.artists) if (a.id) entries.push([`Go to ${a.name}`, () => navigate({ kind: 'browse', id: a.id! })]);
   if (it.album?.id) entries.push([`Go to album`, () => navigate({ kind: 'browse', id: it.album!.id! })]);
   if (!it.videoId && it.browseId) entries.unshift(['Open', () => open(it, list)]);
@@ -340,6 +463,13 @@ function header(p: YtPage, route: Route): HTMLElement | null {
     radio.onclick = () => void enqueue({ mode: 'play', queue: p.radio }, `${label} ${isArtist ? 'mix' : 'radio'}`);
     actions.append(radio);
   }
+  if (p.editable && route.kind === 'browse') {
+    const rename = el('button', 'btn', 'Rename');
+    rename.onclick = () => void renameOwn();
+    const del = el('button', 'btn', 'Delete playlist');
+    del.onclick = () => void deleteOwn();
+    actions.append(rename, del);
+  }
   if (actions.childElementCount) info.append(actions);
   h.append(info);
   return h;
@@ -360,12 +490,15 @@ const isCollection = (r: Route) =>
 async function render(route: Route): Promise<void> {
   const token = ++renderToken;
   hideMenu();
+  ownPlaylist = null;
+  stopLyrics();
   chips.hidden = route.kind !== 'search';
   for (const b of chips.querySelectorAll<HTMLButtonElement>('button')) b.classList.toggle('on', route.kind === 'search' && b.dataset.filter === route.filter);
   for (const b of document.querySelectorAll<HTMLButtonElement>('.nav')) {
     const n = b.dataset.nav;
     b.classList.toggle('on', n === route.kind || (route.kind === 'library' && n === route.which));
   }
+  if (route.kind === 'lyrics') return renderLyrics(token);
   pageEl.replaceChildren(el('div', 'loading', 'Loading…'));
   let p: YtPage;
   try {
@@ -383,8 +516,18 @@ async function render(route: Route): Promise<void> {
     return;
   }
   if (token !== renderToken) return;
+  if (p.editable && route.kind === 'browse') ownPlaylist = { id: route.id, title: p.title };
   const out: HTMLElement[] = [];
   if (!account.signedIn && (route.kind === 'home' || route.kind === 'library')) out.push(signInBanner());
+  if (account.signedIn && route.kind === 'library' && route.which === 'playlists') {
+    const bar = el('div', 'actions toolbar');
+    const make = el('button', 'btn primary', 'New playlist');
+    make.onclick = () => void newPlaylist(false);
+    const fromPlayer = el('button', 'btn', "New playlist from the player's playlist");
+    fromPlayer.onclick = () => void newPlaylist(true);
+    bar.append(make, fromPlayer);
+    out.push(bar);
+  }
   const h = header(p, route);
   if (h) out.push(h);
   const collection = isCollection(route);
@@ -392,6 +535,68 @@ async function render(route: Route): Promise<void> {
   p.sections.forEach((s, i) => out.push(section(s, collection && i === 0, grid)));
   if (!p.sections.length) out.push(el('div', 'empty', route.kind === 'search' ? 'No results' : 'Nothing here'));
   pageEl.replaceChildren(...out);
+}
+
+// ───────── lyrics ─────────
+
+/** The synced lines on screen, with their start times. */
+let lyricLines: { start: number; node: HTMLElement }[] = [];
+let lyricNow = -1;
+let lyricsFor = '';
+
+function stopLyrics(): void {
+  if (lyricLines.length) ytm.watchPosition(false);
+  lyricLines = [];
+  lyricNow = -1;
+  lyricsFor = '';
+}
+
+async function renderLyrics(token: number): Promise<void> {
+  const out: HTMLElement[] = [el('h1', 'title', 'Lyrics')];
+  const videoId = nowPlaying;
+  if (!videoId) {
+    pageEl.replaceChildren(...out, el('div', 'empty', 'Play a song from YouTube Music to see its lyrics here.'));
+    return;
+  }
+  pageEl.replaceChildren(...out, el('div', 'loading', 'Loading…'));
+  let ly: YtLyrics | null;
+  try {
+    ly = await ytm.lyrics(videoId);
+  } catch (err) {
+    if (token !== renderToken) return;
+    pageEl.replaceChildren(...out, el('div', 'error', `Could not load the lyrics: ${errText(err)}`));
+    return;
+  }
+  if (token !== renderToken) return;
+  if (!ly || !ly.lines.some((l) => l.text.trim())) {
+    pageEl.replaceChildren(...out, el('div', 'empty', 'YouTube Music has no lyrics for this song.'));
+    return;
+  }
+  const box = el('div', `lyrics${ly.synced ? ' synced' : ''}`);
+  lyricsFor = videoId;
+  for (const l of ly.lines) {
+    const p = el('p', '', l.text || '\u00a0');
+    box.append(p);
+    if (ly.synced && l.start !== undefined) lyricLines.push({ start: l.start, node: p });
+  }
+  out.push(box);
+  if (ly.source) out.push(el('div', 'lyrics-source', ly.source));
+  pageEl.replaceChildren(...out);
+  if (lyricLines.length) ytm.watchPosition(true);
+}
+
+function followLyrics(videoId: string, pos: number): void {
+  if (videoId !== lyricsFor || !lyricLines.length) return;
+  let i = -1;
+  // A little early, so the line lights up as it's sung rather than just after.
+  while (i + 1 < lyricLines.length && lyricLines[i + 1].start <= pos + 0.2) i++;
+  if (i === lyricNow) return;
+  lyricLines[lyricNow]?.node.classList.remove('now');
+  lyricNow = i;
+  const cur = lyricLines[i]?.node;
+  if (!cur) return;
+  cur.classList.add('now');
+  cur.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 function navigate(route: Route, push = true): void {
@@ -480,6 +685,7 @@ document.querySelectorAll<HTMLButtonElement>('.nav').forEach((b) => {
   b.onclick = () => {
     const n = b.dataset.nav!;
     if (n === 'home') navigate({ kind: 'home' });
+    else if (n === 'lyrics') navigate({ kind: 'lyrics' });
     else if (n === 'search') {
       q.focus();
       q.select();
@@ -498,12 +704,15 @@ addEventListener('keydown', (e) => {
   } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
     e.preventDefault();
     close();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
-    // Ctrl+1 home, Ctrl+2… the library pages (signed in).
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) {
+    // Ctrl+1 home, Ctrl+2… the library pages (signed in), Ctrl+8 lyrics.
     e.preventDefault();
     const n = Number(e.key);
     if (n === 1) navigate({ kind: 'home' });
+    else if (n === 8) navigate({ kind: 'lyrics' });
     else if (account.signedIn) navigate({ kind: 'library', which: LIBRARY_KEYS[n - 2] });
+  } else if (e.key === 'Escape' && $<HTMLDialogElement>('ask').open) {
+    // The dialog closes itself.
   } else if (e.key === 'Escape') {
     // Esc closes a menu or the suggestions first, then leaves the search box, then closes the window.
     if (!menuEl.hidden) hideMenu();
@@ -549,8 +758,15 @@ ytm.onAd((ad, skippable) => {
   skipAd.hidden = !skippable;
 });
 ytm.onLiked(showLike);
+ytm.onPosition(followLyrics);
+ytm.onShowLyrics(() => {
+  if (current.kind !== 'lyrics') navigate({ kind: 'lyrics' });
+});
 ytm.onNowPlaying((id) => {
+  const changed = id !== nowPlaying;
   nowPlaying = id;
+  // The lyrics page follows the player to its next song.
+  if (changed && current.kind === 'lyrics') void render(current);
   for (const r of pageEl.querySelectorAll<HTMLElement>('.row')) r.classList.toggle('playing', !!id && r.dataset.video === id);
 });
 

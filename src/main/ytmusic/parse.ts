@@ -2,7 +2,7 @@
 // The responses are deep, undocumented and change shape over time, so the parser walks the
 // tree looking for the renderers it knows (shelves, rows, cards, headers) wherever they sit,
 // instead of following fixed paths.
-import type { YtAccount, YtItem, YtItemKind, YtMore, YtPage, YtRef, YtSection } from '../../shared/ytmusic';
+import type { YtAccount, YtItem, YtItemKind, YtLyrics, YtMore, YtPage, YtPlaylistTarget, YtRef, YtSection } from '../../shared/ytmusic';
 
 type J = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -147,6 +147,7 @@ export function parseListItem(r: J): YtItem | null {
     album,
     duration,
     liked: videoId ? likeStatus(r.menu) : undefined,
+    setVideoId: typeof r.playlistItemData?.playlistSetVideoId === 'string' ? r.playlistItemData.playlistSetVideoId : undefined,
   };
 }
 
@@ -364,6 +365,8 @@ export function parsePage(j: J): YtPage {
     description: text(findFirst(h.description ?? j.contents, 'musicDescriptionShelfRenderer')?.description) || text(h.description) || undefined,
     sections,
   };
+  // Only the owner's playlist pages have the editable header.
+  if (findFirst(j, 'musicEditablePlaylistDetailHeaderRenderer')) page.editable = true;
   if (playEp) page.play = { videoId: playEp.videoId, playlistId: playEp.playlistId, params: playEp.params };
   if (radioEp) page.radio = { videoId: radioEp.videoId, playlistId: radioEp.playlistId, params: radioEp.params };
   // Album rows carry no artwork or artists of their own: give them the album's.
@@ -402,4 +405,52 @@ export function parseAccount(j: J): YtAccount {
   const h = findFirst(j, 'activeAccountHeaderRenderer');
   if (!h) return { signedIn: false };
   return { signedIn: true, name: text(h.accountName) || undefined, photo: thumbnail(h.accountPhoto, 48) };
+}
+
+/** The lyrics tab's page ("MPLY…") of a song, from the `next` endpoint; undefined when it has none. */
+export function lyricsBrowseId(j: J): string | undefined {
+  const tabs = findFirst(j, 'tabs');
+  if (!Array.isArray(tabs)) return undefined;
+  for (const t of tabs) {
+    const id = t?.tabRenderer?.endpoint?.browseEndpoint?.browseId;
+    if (typeof id === 'string' && id.startsWith('MPLY')) return id;
+  }
+  return undefined;
+}
+
+/** Timed lyrics (the Android client's lyrics page). Lines without times make them unsynced. */
+export function parseTimedLyrics(j: J, videoId: string): YtLyrics | null {
+  const data = findFirst(j, 'timedLyricsModel')?.lyricsData;
+  const raw: J[] = Array.isArray(data?.timedLyricsData) ? data.timedLyricsData : [];
+  if (!raw.length) return null;
+  const synced = raw.every((l) => l?.cueRange?.startTimeMilliseconds !== undefined);
+  const lines = raw
+    .map((l) => ({ start: synced ? Number(l.cueRange.startTimeMilliseconds) / 1000 : undefined, text: String(l?.lyricLine ?? '') }))
+    .filter((l) => !synced || Number.isFinite(l.start));
+  const source = text(data.sourceMessage) || undefined;
+  return lines.length ? { videoId, synced, lines, source } : null;
+}
+
+/** Plain lyrics (the web client's lyrics page). */
+export function parsePlainLyrics(j: J, videoId: string): YtLyrics | null {
+  const shelf = findFirst(j, 'musicDescriptionShelfRenderer');
+  const body = text(shelf?.description);
+  if (!body.trim()) return null;
+  return { videoId, synced: false, lines: body.split(/\r?\n/).map((t) => ({ text: t })), source: text(shelf.footer) || undefined };
+}
+
+/** playlist/get_add_to_playlist → the account's playlists songs can be added to. */
+export function parseAddToPlaylist(j: J): YtPlaylistTarget[] {
+  const out: YtPlaylistTarget[] = [];
+  (function walk(o: J) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    const r = o.playlistAddToOptionRenderer;
+    if (r) {
+      if (typeof r.playlistId === 'string') out.push({ playlistId: r.playlistId, title: text(r.title), contains: r.containsSelectedVideos === 'ALL' });
+      return;
+    }
+    for (const k of Object.keys(o)) walk(o[k]);
+  })(j);
+  return out;
 }

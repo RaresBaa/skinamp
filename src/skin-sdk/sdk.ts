@@ -2,6 +2,8 @@
 // Skins run in a sandboxed iframe on their own origin; this is their only link to the
 // player, via postMessage. See SKIN_FORMAT.md for the documented API.
 import type { PlayerSnapshot, VideoFit } from '../shared/skinProtocolTypes';
+import { mountLibraryPanel, type LibraryPanel, type LibrarySource, type LibraryTheme } from './libraryPanel';
+import { paletteOfDocument } from './palette';
 
 type Listener = (state: PlayerSnapshot) => void;
 type SpectrumListener = (bands: number[]) => void;
@@ -13,6 +15,11 @@ let state: PlayerSnapshot | null = null;
 let solid = true;
 /** skinamp.storage: the player sends it before the first state; set/remove update it here at once. */
 let stored: Record<string, string> = Object.create(null);
+/** YouTube Music is turned on (the player says so after 'ready', and when it changes). */
+let ytMusicOn = false;
+/** skinamp.library calls waiting for the player's answer. */
+const libPending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+let libSeq = 0;
 
 const post = (msg: Record<string, unknown>) => parent.postMessage({ __skinamp: 1, ...msg }, '*');
 const cmd = (name: string, ...args: unknown[]) => post({ type: 'cmd', name, args });
@@ -60,6 +67,21 @@ window.addEventListener('message', (e) => {
     if (data && typeof data === 'object') {
       for (const [k, v] of Object.entries(data)) if (typeof v === 'string') stored[k] = v;
     }
+  } else if (m.type === 'services') {
+    const on = (m as { ytMusic?: unknown }).ytMusic === true;
+    if (on !== ytMusicOn) {
+      ytMusicOn = on;
+      panels.forEach((p) => p.refresh());
+    }
+  } else if (m.type === 'lib-result') {
+    const r = m as { id?: unknown; ok?: unknown; value?: unknown; error?: unknown };
+    const p = libPending.get(Number(r.id));
+    if (!p) return;
+    libPending.delete(Number(r.id));
+    if (r.ok === true) p.resolve(r.value);
+    else p.reject(new Error(typeof r.error === 'string' ? r.error : 'YouTube Music did not answer'));
+  } else if (m.type === 'library-toggle') {
+    toggleLibrary();
   } else if (m.type === 'probe') {
     // The window is click-through and polling the pointer: is it over something painted?
     const p = m as unknown as { x: number; y: number };
@@ -318,6 +340,136 @@ function trackVideoRegion(): void {
 }
 requestAnimationFrame(trackVideoRegion);
 
+// ── YouTube Music inside the skin (skinamp.library) ──
+// The panel (libraryPanel.ts) mounts into every [data-library] element, coloured by the
+// element's --library-* CSS variables (else its own colour, background and font). Ctrl+B /
+// right-click → YouTube Music → Browse in the skin calls the skin's onToggle handler, or
+// focuses the region's search box, or opens a window of the skin's own in the skin's colours.
+
+function libCall(method: string, ...args: unknown[]): Promise<any> {
+  const id = ++libSeq;
+  return new Promise((resolve, reject) => {
+    libPending.set(id, { resolve, reject });
+    post({ type: 'lib', id, method, args });
+    setTimeout(() => {
+      if (libPending.delete(id)) reject(new Error('YouTube Music did not answer in time'));
+    }, 60_000);
+  });
+}
+
+const librarySource: LibrarySource = {
+  call: libCall as LibrarySource['call'],
+  nowPlaying: () => {
+    const m = /^ytm:([\w-]{6,20})$/.exec(state?.track?.url ?? '');
+    return m ? { videoId: m[1], position: state!.position } : null;
+  },
+  enabled: () => ytMusicOn,
+};
+
+const panels = new Set<LibraryPanel>();
+const regionPanels = new WeakMap<Element, LibraryPanel>();
+
+/** The theme a [data-library] element asks for: --library-* variables, else its own look. */
+function regionTheme(el: HTMLElement): LibraryTheme {
+  const cs = (el.ownerDocument.defaultView ?? window).getComputedStyle(el);
+  const v = (name: string) => cs.getPropertyValue(`--library-${name}`).trim() || undefined;
+  const bgOwn = cs.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) ? cs.backgroundColor : undefined;
+  return {
+    bg: v('bg') ?? bgOwn,
+    fg: v('fg') ?? cs.color,
+    muted: v('muted'),
+    selBg: v('select-bg'),
+    selFg: v('select-fg'),
+    line: v('line'),
+    font: v('font') ?? `${cs.fontSize} ${cs.fontFamily}`,
+  };
+}
+
+function mountRegions(d: Document = document): void {
+  for (const el of d.querySelectorAll<HTMLElement>('[data-library]')) {
+    if (regionPanels.has(el)) continue;
+    const p = mountLibraryPanel(el, librarySource, regionTheme(el));
+    regionPanels.set(el, p);
+    panels.add(p);
+  }
+}
+
+let toggleHandler: (() => void) | null = null;
+let libraryWindow: { panel: LibraryPanel } | null = null;
+
+/** A window of the skin's own with the panel, in colours taken from the skin's images. */
+function openLibraryWindow(): boolean {
+  if (libraryWindow) {
+    const w = livePopups().find(([n]) => n === 'library')?.[1];
+    if (w) {
+      w.focus();
+      libraryWindow.panel.focusSearch();
+      return true;
+    }
+    panels.delete(libraryWindow.panel);
+    libraryWindow = null;
+  }
+  const width = 380;
+  const height = 440;
+  const x = window.screenX + window.innerWidth + 8;
+  const y = window.screenY;
+  const w = api.window.open('library', { x, y, width, height }, 'YouTube Music');
+  if (!w) return false;
+  // The skin's main window and its other windows (VLC's playlist and equalizer, K-Jöfol's playlist).
+  const theme = paletteOfDocument(document, ...livePopups().filter(([n]) => n !== 'library').map(([, p]) => p.document));
+  const d = w.document;
+  d.body.style.cssText = 'margin:0;overflow:hidden;background:transparent';
+  const frame = d.createElement('div');
+  frame.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;border:1px solid ${theme.line};background:${theme.bg};color:${theme.fg};font:12px system-ui,sans-serif`;
+  const bar = d.createElement('div');
+  bar.dataset.drag = '';
+  bar.style.cssText = `flex:none;display:flex;align-items:center;gap:6px;padding:3px 6px;background:${theme.selBg};color:${theme.selFg};cursor:default;user-select:none`;
+  const title = d.createElement('span');
+  title.textContent = 'YouTube Music';
+  title.style.flex = '1';
+  const close = d.createElement('button');
+  close.textContent = '×';
+  close.title = 'Close';
+  close.style.cssText = 'font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0 4px';
+  close.onclick = () => closeLibraryWindow();
+  bar.append(title, close);
+  const holder = d.createElement('div');
+  holder.style.cssText = 'flex:1;min-height:0';
+  frame.append(bar, holder);
+  d.body.appendChild(frame);
+  d.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLibraryWindow();
+  });
+  const panel = mountLibraryPanel(holder, librarySource, { ...theme, font: '12px system-ui, sans-serif' });
+  panels.add(panel);
+  libraryWindow = { panel };
+  w.addEventListener('pagehide', () => {
+    if (libraryWindow?.panel === panel) {
+      panels.delete(panel);
+      libraryWindow = null;
+    }
+  });
+  setTimeout(() => panel.focusSearch(), 50);
+  return true;
+}
+
+function closeLibraryWindow(): void {
+  if (!libraryWindow) return;
+  panels.delete(libraryWindow.panel);
+  libraryWindow.panel.destroy();
+  libraryWindow = null;
+  api.window.closeWindow('library');
+}
+
+function toggleLibrary(): void {
+  if (toggleHandler) return toggleHandler();
+  const region = document.querySelector<HTMLElement>('[data-library]');
+  const p = region && regionPanels.get(region);
+  if (p && region.getClientRects().length) return p.focusSearch();
+  if (libraryWindow) return closeLibraryWindow();
+  openLibraryWindow();
+}
+
 const formatTime = (sec: number): string => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
   const s = Math.floor(sec % 60);
@@ -471,6 +623,32 @@ const api = {
     },
     keys: (): string[] => Object.keys(stored),
   },
+  /**
+   * YouTube Music inside the skin. Put `data-library` on an element and the player's panel
+   * (search, home, library, album / artist / playlist pages, lyrics) fills it, styled by its
+   * --library-bg / -fg / -muted / -select-bg / -select-fg / -line / -font CSS variables.
+   */
+  library: {
+    /** YouTube Music is turned on in the player. */
+    get available(): boolean {
+      return ytMusicOn;
+    },
+    /** Raw calls: 'account', 'home', 'search' (query, filter), 'browse' (id, params), 'library' (which), 'more' (token), 'lyrics' (videoId), 'enqueue' (request). */
+    call: (method: string, ...args: unknown[]): Promise<any> => libCall(method, ...args),
+    /** Mounts the panel into an element (of this document or a window from window.open) with a theme. */
+    mount(el: HTMLElement, theme?: LibraryTheme): LibraryPanel {
+      const p = mountLibraryPanel(el, librarySource, theme ?? regionTheme(el));
+      panels.add(p);
+      return p;
+    },
+    /** Ctrl+B ("browse in the skin") calls this instead of the default (the region, or a window). */
+    onToggle(fn: (() => void) | null): void {
+      toggleHandler = typeof fn === 'function' ? fn : null;
+    },
+    /** The default: a window of the skin's own with the panel, in the skin's colours. */
+    openWindow: (): boolean => openLibraryWindow(),
+    closeWindow: (): void => closeLibraryWindow(),
+  },
   /** Frequency bands 0…1 (log-spaced, bass first) every animation frame. Returns unsubscribe. */
   spectrum(bands: number, cb: SpectrumListener): () => void {
     const entry = { bands: Math.max(1, Math.min(256, Math.round(bands))), cb };
@@ -502,6 +680,9 @@ declare global {
 Object.defineProperty(window, 'skinamp', { value: Object.freeze(api), enumerable: true });
 
 // The window is shown once the skin's first frame is ready, so startup animations play in full.
-const ready = () => post({ type: 'ready' });
+const ready = () => {
+  mountRegions();
+  post({ type: 'ready' });
+};
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(ready));
 else requestAnimationFrame(ready);

@@ -4,6 +4,7 @@ import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
 import { YtRemote } from './core/ytRemote';
+import { currentServices } from './core/services';
 import { ytmVideoId } from '../shared/ytmusic';
 import { ndSongId } from '../shared/navidrome';
 import { installNdScrobbler } from './core/ndScrobble';
@@ -214,6 +215,35 @@ function installNavidromeQueue(): void {
   });
 }
 
+/**
+ * Ctrl+K picks. Enter: a playlist entry plays; a YouTube Music song goes in after the current
+ * track and plays. Shift+Enter: the entry moves up to play next; the song goes to the end.
+ */
+function installQuickPicks(): void {
+  window.api.onQuickPick(
+    (index, queue) => {
+      const t = player.playlist[index];
+      if (!t) return;
+      if (!queue) return player.load(index, true);
+      if (index === player.index) return;
+      const order = player.playlist.map((_, i) => i).filter((i) => i !== index);
+      order.splice(order.indexOf(player.index) + 1, 0, index);
+      player.reorder(order);
+      toast(`"${t.title || t.fileName}" plays next`);
+    },
+    (tracks, queue) => {
+      if (offReason(tracks[0]?.url ?? '')) return toast(offReason(tracks[0].url)!, 5000);
+      if (queue) {
+        player.add(tracks, false);
+        return toast(`"${tracks[0].title}" added to the playlist`);
+      }
+      const at = player.index >= 0 ? player.index + 1 : player.playlist.length;
+      player.insert(at, tracks);
+      player.load(at, true);
+    },
+  );
+}
+
 /** Which online services are on (right-click → Settings); kept current by the main process. */
 let services: ServiceSettings = { ytMusic: true, navidrome: true };
 const YTM_OFF = 'YouTube Music is turned off (right-click → Settings)';
@@ -273,9 +303,13 @@ async function boot(): Promise<void> {
   initWindowShell();
   setInputDebug(!!dev.logInput);
   // Debug runs (SKINAMP_LOG=1): reach the core from devtools.
-  if (dev.logInput) (window as unknown as { skinampPlayer: PlayerCore }).skinampPlayer = player;
+  if (dev.logInput) {
+    (window as unknown as { skinampPlayer: PlayerCore }).skinampPlayer = player;
+    Object.defineProperty(window, 'skinampSkin', { get: () => skin });
+  }
 
   services = await window.api.services.get();
+  currentServices(); // starts the shared copy skins read (core/services.ts)
   window.api.services.onChanged((s) => {
     services = s;
     // A song of the service just turned off can't go on playing.
@@ -291,6 +325,9 @@ async function boot(): Promise<void> {
   if (!last || !(await useSkin(last, !dev.screenshot || !!dev.importSkin))) useDefaultSkin();
 
   window.api.onTracksAdded((tracks) => player.add(tracks));
+  // (Without cover art: it can be megabytes per track.)
+  window.api.onPlaylistRequest(() => player.playlist.map(({ cover: _cover, ...t }) => t));
+  installQuickPicks();
   installYtMusicQueue();
   installNavidromeQueue();
   window.api.media.onSubtitlesDropped((files) => {
@@ -351,6 +388,10 @@ async function boot(): Promise<void> {
         return void startRadio();
       case 'ytm-like':
         return void toggleLike();
+      case 'ytm-browse':
+        if (!services.ytMusic) return toast(YTM_OFF, 5000);
+        // The built-in skin has no look of its own to browse in: the YouTube Music window.
+        return skin?.toggleLibrary ? skin.toggleLibrary() : window.api.ytm.openWindow();
     }
     if (action === 'open-files') player.add(await window.api.openFiles());
     if (action === 'open-folder') {

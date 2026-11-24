@@ -12,14 +12,16 @@ import { parseRc, rcPressed, rcRect } from '../src/renderer/skins/import/kjofolR
 import { Bezier, bitmapFontMetrics, bitmapTextWidth, evalBool, formatText, readIniConstants, layoutLimits, parseActions, parsePoints, Placement, vlcTime } from '../src/skin-runtimes/vlcCore';
 import { isTar, untar } from '../src/shared/tar';
 import { createHash } from 'node:crypto';
-import { parseDuration, parsePage, parseQueue } from '../src/main/ytmusic/parse';
+import { lyricsBrowseId, parseAddToPlaylist, parseDuration, parsePage, parsePlainLyrics, parseQueue, parseTimedLyrics } from '../src/main/ytmusic/parse';
 import { InnerTube, sapisidHash } from '../src/main/ytmusic/innertube';
 import { itemToTrack, ytmVideoId } from '../src/shared/ytmusic';
 import { decodePlaylist, isPlaylistName, parsePlaylist, writeM3u, writePls, youTubeVideoId } from '../src/shared/playlistFile';
 import { decodeCursor } from '../src/renderer/skins/import/cursor';
+import { matchPlaylist } from '../src/shared/quickSearch';
+import { contrast, paletteFrom } from '../src/skin-sdk/palette';
 import { BUILTIN_PRESETS, dbToEqValue, eqValueToDb, parseEqf, writeEqf } from '../src/skin-runtimes/winampEq';
-import { makeToken, normalizeServer, Subsonic } from '../src/main/navidrome/subsonic';
-import { ndArtUrl, ndSongId, ndUrl } from '../src/shared/navidrome';
+import { makeToken, NO_PODCASTS, normalizeServer, playlistItem, Subsonic } from '../src/main/navidrome/subsonic';
+import { ndArtUrl, ndPlayable, ndSongId, ndUrl } from '../src/shared/navidrome';
 
 let failures = 0;
 const check = (name: string, ok: unknown) => {
@@ -326,6 +328,81 @@ await likeYt.setLike('fffffffffff', true);
 await likeYt.setLike('fffffffffff', false);
 check('ytm: like / removelike requests', likeCalls[1].url.includes('/youtubei/v1/like/like?') && likeCalls[2].url.includes('/youtubei/v1/like/removelike?') && likeCalls[2].body.target.videoId === 'fffffffffff');
 
+// Lyrics: the `next` endpoint's lyrics tab, the Android client's timed lyrics, the web page's plain ones.
+check('ytm: lyrics tab', lyricsBrowseId({ contents: { tabs: [{ tabRenderer: { title: 'Up next' } }, { tabRenderer: { endpoint: { browseEndpoint: { browseId: 'MPLYt_abc' } } } }] } }) === 'MPLYt_abc');
+const timed = parseTimedLyrics({ contents: { elementRenderer: { newElement: { type: { componentType: { model: { timedLyricsModel: { lyricsData: {
+  timedLyricsData: [{ lyricLine: '♪', cueRange: { startTimeMilliseconds: '0' } }, { lyricLine: 'One more time', cueRange: { startTimeMilliseconds: '26520' } }],
+  sourceMessage: runs('Source: LyricFind'),
+} } } } } } } } }, 'aaaaaaaaaaa');
+check('ytm: timed lyrics', timed?.synced === true && timed.lines[1].start === 26.52 && timed.lines[1].text === 'One more time' && timed.source === 'Source: LyricFind');
+const untimed = parseTimedLyrics({ timedLyricsModel: { lyricsData: { timedLyricsData: [{ lyricLine: 'a' }, { lyricLine: 'b', cueRange: { startTimeMilliseconds: '5' } }] } } }, 'x');
+check('ytm: lyrics without times on every line are unsynced', untimed?.synced === false && untimed.lines.every((l) => l.start === undefined));
+const plain = parsePlainLyrics({ contents: { musicDescriptionShelfRenderer: { description: runs('Line one\nLine two'), footer: runs('Source: Musixmatch') } } }, 'x');
+check('ytm: plain lyrics', plain?.synced === false && plain.lines.length === 2 && plain.source === 'Source: Musixmatch' && parsePlainLyrics({}, 'x') === null);
+
+// Your playlists: rows carry their setVideoId, own pages are editable, the add-to list.
+const ownPage = parsePage({ contents: { twoColumnBrowseResultsRenderer: {
+  tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents: [{ musicEditablePlaylistDetailHeaderRenderer: { header: { musicResponsiveHeaderRenderer: { title: runs('Mine') } } } }] } } } }],
+  secondaryContents: { sectionListRenderer: { contents: [{ musicPlaylistShelfRenderer: { contents: [{ musicResponsiveListItemRenderer: { ...songRow('aaaaaaaaaaa', 'One').musicResponsiveListItemRenderer, playlistItemData: { videoId: 'aaaaaaaaaaa', playlistSetVideoId: 'SET1' } } }] } }] } },
+} } });
+check('ytm: own playlist page is editable, rows have setVideoId', ownPage.editable === true && ownPage.title === 'Mine' && ownPage.sections[0]?.items[0]?.setVideoId === 'SET1');
+check('ytm: other pages are not editable', ap.editable === undefined);
+const targets = parseAddToPlaylist({ contents: [{ addToPlaylistRenderer: { playlists: [
+  { playlistAddToOptionRenderer: { playlistId: 'PL1', title: runs('Road trip'), containsSelectedVideos: 'ALL' } },
+  { playlistAddToOptionRenderer: { playlistId: 'PL2', title: runs('Gym'), containsSelectedVideos: 'NONE' } },
+] } }] });
+check('ytm: add-to-playlist targets', targets.length === 2 && targets[0].contains && !targets[1].contains && targets[1].title === 'Gym');
+const editCalls: { url: string; body: any; headers: Record<string, string> }[] = [];
+const editYt = new InnerTube({
+  fetch: async (url, init) => {
+    editCalls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return { status: 200, json: async () => (url.includes('playlist/create') ? { playlistId: 'PLnew' } : { status: 'STATUS_SUCCEEDED' }) };
+  },
+  cookie: async (n) => (n === 'SAPISID' ? 'sid' : undefined),
+});
+check('ytm: create playlist', (await editYt.createPlaylist('Mix', { videoIds: ['aaaaaaaaaaa'] })) === 'PLnew' && editCalls[0].body.privacyStatus === 'PRIVATE' && editCalls[0].body.videoIds[0] === 'aaaaaaaaaaa');
+await editYt.editPlaylist('VLPL1', { type: 'remove', items: [{ videoId: 'aaaaaaaaaaa', setVideoId: 'SET1' }] });
+await editYt.editPlaylist('PL1', { type: 'move', setVideoId: 'SET2', before: 'SET1' });
+await editYt.editPlaylist('PL1', { type: 'rename', title: 'New name' });
+await editYt.deletePlaylist('VLPL1');
+const [, rm, mvc, rn, del] = editCalls;
+check('ytm: edit requests', rm.url.includes('/browse/edit_playlist?') && rm.body.playlistId === 'PL1' && rm.body.actions[0].action === 'ACTION_REMOVE_VIDEO' && rm.body.actions[0].setVideoId === 'SET1');
+check('ytm: move and rename', mvc.body.actions[0].setVideoId === 'SET2' && mvc.body.actions[0].movedSetVideoIdSuccessor === 'SET1' && rn.body.actions[0].playlistName === 'New name');
+check('ytm: delete strips the VL prefix', del.url.includes('/playlist/delete?') && del.body.playlistId === 'PL1');
+const failYt = new InnerTube({ fetch: async () => ({ status: 200, json: async () => ({ status: 'STATUS_FAILED' }) }), cookie: async () => 'sid' });
+check('ytm: a refused edit throws', await failYt.editPlaylist('PL1', { type: 'rename', title: 'x' }).then(() => false, () => true));
+const lyrYt = new InnerTube({
+  fetch: async (url, init) => {
+    editCalls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return { status: 200, json: async () => ({}) };
+  },
+  cookie: async (n) => (n === 'SAPISID' ? 'sid' : undefined),
+});
+await lyrYt.call('browse', { browseId: 'MPLYt_x' }, '', true);
+const mob = editCalls[editCalls.length - 1];
+check('ytm: mobile requests go without the account', mob.body.context.client.clientName === 'ANDROID_MUSIC' && !mob.headers.Authorization && mob.headers['X-Youtube-Client-Name'] === '21');
+
+// ---- Ctrl+K: playlist matching ----
+const qsList = [
+  { url: 'media://track/1', title: 'Harder, Better, Faster, Stronger', artist: 'Daft Punk', album: 'Discovery', duration: 224, fileName: 'harder.mp3' },
+  { url: 'media://track/2', title: 'Café del Mar', artist: 'Energy 52', album: '', duration: 0, fileName: 'cafe.flac' },
+  { url: 'media://track/3', title: '', artist: '', album: '', duration: 0, fileName: 'untitled-01.ogg' },
+];
+check('quick: every word, any field', matchPlaylist(qsList, 'daft discovery').map((r) => r.index).join() === '0');
+check('quick: accents and case ignored', matchPlaylist(qsList, 'CAFE mar')[0]?.index === 1);
+check('quick: file names, title fallback', matchPlaylist(qsList, 'untitled')[0]?.title === 'untitled-01.ogg' && matchPlaylist(qsList, '  ').length === 0);
+
+// ---- skin palette (the YouTube Music panel in skins without colours of their own) ----
+const darkSkin = [...Array(400).fill([20, 24, 40]), ...Array(40).fill([230, 120, 20]), ...Array(10).fill([200, 200, 200])] as [number, number, number][];
+const pal = paletteFrom(darkSkin);
+const rgbOf = (c?: string) => (c?.match(/\d+/g) ?? []).map(Number) as [number, number, number];
+check('palette: commonest colour is the background', pal.bg === 'rgb(20, 24, 40)');
+check('palette: readable text', contrast(rgbOf(pal.fg), rgbOf(pal.bg)) >= 4.5);
+check('palette: vivid colour marks the selection', pal.selBg === 'rgb(230, 120, 20)' && contrast(rgbOf(pal.selFg), rgbOf(pal.selBg)) >= 3);
+const lightPal = paletteFrom(Array(300).fill([235, 235, 228]) as [number, number, number][]);
+check('palette: light skin gets dark text', contrast(rgbOf(lightPal.fg), rgbOf(lightPal.bg)) >= 4.5 && rgbOf(lightPal.fg)[0] < 100);
+check('palette: no pixels → a dark default', paletteFrom([]).bg === '#101014');
+
 // ---- playlist files ----
 const m3u = parsePlaylist('#EXTM3U\r\n#EXTINF:215,Daft Punk - One More Time\r\nmusic\\one.mp3\r\n\r\n# comment\r\n/abs/two.flac\r\n');
 check('m3u: entries with #EXTINF', m3u.length === 2 && m3u[0].title === 'Daft Punk - One More Time' && m3u[0].duration === 215 && m3u[0].location === 'music\\one.mp3');
@@ -483,6 +560,62 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
   check('subsonic: classic getLyrics fallback', !!ly2 && !ly2.synced && ly2.lines.map((l) => l.text).join('|') === 'a|b');
   delete answers.getLyrics;
   check('subsonic: no lyrics → null', (await sub.lyrics('s1')) === null);
+
+  // Editing playlists.
+  check('subsonic: playlist owner may edit', playlistItem({ id: 'p', owner: 'Me' }, 'me').editable === true &&
+    playlistItem({ id: 'p', owner: 'other' }, 'me').editable === false && playlistItem({ id: 'p', owner: 'me', readonly: true }, 'me').editable === false &&
+    playlistItem({ id: 'p' }, 'me').editable === true && playlistItem({ id: 'p', owner: 'me' }).editable === undefined);
+  answers.createPlaylist = { status: 'ok', playlist: { id: 'pl9', name: 'Road', owner: 'me', songCount: 2 } };
+  const created = await sub.createPlaylist('Road', ['s1', 's2']);
+  const cq = new URL(seen[seen.length - 1]).searchParams;
+  check('subsonic: createPlaylist with songs', created.id === 'pl9' && created.editable === true && cq.get('name') === 'Road' && cq.getAll('songId').join() === 's1,s2');
+  answers.updatePlaylist = { status: 'ok' };
+  await sub.updatePlaylist('pl9', { name: 'Trip', add: ['s3'], remove: [0, 2] });
+  const uq = new URL(seen[seen.length - 1]).searchParams;
+  check('subsonic: updatePlaylist adds and removes', uq.get('playlistId') === 'pl9' && uq.get('name') === 'Trip' && uq.getAll('songIdToAdd').join() === 's3' &&
+    uq.getAll('songIndexToRemove').join() === '0,2' && !uq.has('comment') && !uq.has('public'));
+  await sub.setPlaylistSongs('pl9', ['s2', 's1']);
+  const rq2 = new URL(seen[seen.length - 1]);
+  check('subsonic: reorder replaces the songs', rq2.pathname.endsWith('/createPlaylist') && rq2.searchParams.get('playlistId') === 'pl9' && rq2.searchParams.getAll('songId').join() === 's2,s1' && !rq2.searchParams.has('name'));
+  // A long song list goes as a form POST.
+  const posts: { url: string; method?: string; body?: string }[] = [];
+  const postFake = async (url: string, init?: { method?: string; body?: string }) => {
+    posts.push({ url, method: init?.method, body: init?.body });
+    return new Response(JSON.stringify({ 'subsonic-response': { status: 'ok' } }), { headers: { 'content-type': 'application/json' } });
+  };
+  const sub2 = new Subsonic({ server: 'https://m.example', user: 'me', token: 't0k', salt: 's4lt' }, postFake as never);
+  const many = Array.from({ length: 400 }, (_, i) => `song-id-number-${i}`);
+  await sub2.setPlaylistSongs('pl9', many);
+  await sub2.setPlaylistSongs('pl9', ['a']);
+  check('subsonic: long requests are POSTed as a form, short ones are GETs', posts[0].method === 'POST' && posts[0].url === 'https://m.example/rest/createPlaylist' &&
+    new URLSearchParams(posts[0].body).getAll('songId').length === 400 && new URLSearchParams(posts[0].body).get('t') === 't0k' &&
+    posts[1].method === undefined && posts[1].url.includes('?'));
+  answers.getPlaylists = { status: 'ok', playlists: { playlist: [{ id: 'p1', name: 'Mine', owner: 'me' }, { id: 'p2', name: 'Theirs', owner: 'bob' }] } };
+  const pls = (await sub.playlists()).sections[0].items;
+  check('subsonic: playlists say which are editable', pls[0].editable === true && pls[1].editable === false);
+
+  // Podcasts.
+  answers.getPodcasts = { status: 'ok', podcasts: { channel: [{ id: 'c1', title: 'Talk', coverArt: 'pod-c1', url: 'https://feed.example/rss', description: 'About things',
+    episode: [
+      { id: 'e1', streamId: 'st1', channelId: 'c1', title: 'Old', publishDate: '2024-01-02T00:00:00Z', status: 'completed', duration: 60, suffix: 'mp3' },
+      { id: 'e2', channelId: 'c1', title: 'New', publishDate: '2024-03-05T10:00:00Z', status: 'new' }] }] } };
+  answers.getNewestPodcasts = { status: 'ok', newestPodcasts: { episode: [{ id: 'e1', streamId: 'st1', channelId: 'c1', title: 'Old', status: 'completed' }] } };
+  const pods = await sub.podcasts();
+  check('subsonic: podcasts page (newest episodes, channels)', pods.sections.map((x) => x.title).join() === 'Newest episodes,Podcasts' &&
+    pods.sections[0].items[0].artist === 'Talk' && pods.sections[0].items[0].kind === 'episode' && pods.sections[1].items[0].kind === 'podcast' &&
+    pods.sections[1].items[0].subtitle === '2 episodes' && pods.sections[1].items[0].homePage === 'https://feed.example/rss');
+  const pod = await sub.podcast('c1');
+  const [newEp, oldEp] = pod.sections[0].items;
+  check('subsonic: podcast episodes newest first, with status', pod.head?.title === 'Talk' && newEp.title === 'New' && newEp.status === 'new' &&
+    newEp.subtitle === 'Talk · 5 Mar 2024 · Not downloaded on the server' && newEp.coverArt === 'pod-c1' && oldEp.streamId === 'st1');
+  check('navidrome: only downloaded episodes play', ndPlayable(oldEp) && !ndPlayable(newEp) && ndPlayable({ kind: 'song', id: 'x', title: '', subtitle: '' }));
+  answers.downloadPodcastEpisode = { status: 'ok' };
+  await sub.downloadEpisode('e2');
+  check('subsonic: download an episode', new URL(seen[seen.length - 1]).searchParams.get('id') === 'e2');
+  // A server without podcasts (Navidrome answers 501 Not Implemented).
+  const noPod = async () => new Response('This endpoint is not implemented', { status: 501 });
+  const sub3 = new Subsonic({ server: 'https://m.example', user: 'me', token: 't', salt: 's' }, noPod as never);
+  check('subsonic: no podcasts on the server → notice', (await sub3.podcasts()).notice === NO_PODCASTS && (await sub3.podcast('c1')).notice === NO_PODCASTS);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

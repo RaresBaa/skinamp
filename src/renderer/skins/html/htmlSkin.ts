@@ -12,6 +12,10 @@ import { addFolder, loadPlaylistFile, savePlaylistFile } from '../../core/playli
 import { youTubeVideoId } from '../../../shared/playlistFile';
 import { ytmUrl } from '../../../shared/ytmusic';
 import { drawSubtitle } from '../wmp/elements';
+import { onServices } from '../../core/services';
+
+/** What skinamp.library may ask of the player (main/ytmusic/index.ts checks the arguments). */
+const LIB_METHODS = new Set(['account', 'home', 'search', 'browse', 'library', 'more', 'lyrics', 'enqueue']);
 
 const SPECTRUM_BANDS = 64;
 const WAVE_SAMPLES = 256;
@@ -116,7 +120,16 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       send({ type: 'state', state: snapshot() });
     });
   };
-  const offs = [core.onAny(pushState), core.on('video', placeVideo), core.on('fullscreen', placeVideo)];
+  let ytOn = false;
+  const offs = [
+    core.onAny(pushState),
+    core.on('video', placeVideo),
+    core.on('fullscreen', placeVideo),
+    onServices((s) => {
+      ytOn = s.ytMusic;
+      if (skinReady) send({ type: 'services', ytMusic: ytOn });
+    }),
+  ];
 
   // A [data-video] region in one of the skin's own windows: the <video> can't go there, so
   // each frame is drawn (fitted, with subtitles) at the region's size and sent over.
@@ -268,6 +281,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         coverSentFor = '';
         // Before the first state, so skins can read their storage from the first 'state' event.
         send({ type: 'storage', data: storage.all() });
+        send({ type: 'services', ytMusic: ytOn });
         send({ type: 'state', state: snapshot() });
         clearTimeout(fallbackShow);
         show();
@@ -325,6 +339,18 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         if (typeof m.on === 'boolean') wantWave = m.on;
         syncStreams();
         break;
+      case 'lib': {
+        // skinamp.library: answered with the result, or the reason it failed.
+        const id = Number(m.id);
+        const method = m.method;
+        const args = Array.isArray(m.args) ? m.args.slice(0, 3) : [];
+        if (!Number.isInteger(id) || typeof method !== 'string' || !LIB_METHODS.has(method)) break;
+        void window.api.ytm.lib(method, ...args).then(
+          (value) => send({ type: 'lib-result', id, ok: true, value }),
+          (err) => send({ type: 'lib-result', id, ok: false, error: String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }),
+        );
+        break;
+      }
       case 'cmd': {
         const name = m.name as SkinCommand;
         const spec = (SKIN_COMMANDS as Record<string, readonly SkinArgType[]>)[name as string];
@@ -351,6 +377,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   window.addEventListener('focus', focusFrame);
 
   return {
+    toggleLibrary: () => send({ type: 'library-toggle' }),
     destroy() {
       shell.externalProbe = undefined;
       clearTimeout(fallbackShow);

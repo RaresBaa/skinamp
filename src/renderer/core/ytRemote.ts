@@ -68,6 +68,10 @@ export class YtRemote implements RemoteEngine {
   play(): void {
     this.api.command({ type: 'play' });
   }
+  preload(url: string): void {
+    const id = ytmVideoId(url);
+    if (id) this.api.preload(id);
+  }
   pause(): void {
     this.api.command({ type: 'pause' });
   }

@@ -62,6 +62,8 @@ export interface RemoteEngine {
   onStatus(cb: (s: RemoteStatus) => void): void;
   /** The remote picture as a live stream; shown in the <video> element while `video` says so. */
   onVideo?(cb: (stream: MediaStream | null) => void): void;
+  /** The track that will play next (gapless: the engine gets it ready). */
+  preload?(url: string): void;
 }
 
 export interface MediaTrackInfo {
@@ -209,6 +211,12 @@ export class PlayerCore {
   private remoteStream: MediaStream | null = null;
   private remoteVideo = false;
 
+  /** Shuffle: the entry picked to come after `shuffleFor`, chosen ahead so it can be preloaded. */
+  private shuffleNext = -1;
+  private shuffleFor = -1;
+  /** The upcoming entry last handed to the remote engine to preload. */
+  private preloaded = '';
+
   private listeners = new Map<PlayerEvent, Set<() => void>>();
   private audioCtx?: AudioContext;
   private analyser?: AnalyserNode;
@@ -344,6 +352,7 @@ export class PlayerCore {
   }
 
   private emit(event: PlayerEvent): void {
+    if (event === 'time') this.maybePreload();
     this.listeners.get(event)?.forEach((cb) => {
       try {
         cb();
@@ -848,12 +857,47 @@ export class PlayerCore {
     if (!this.playlist.length) return;
     const wasPlaying = this.state === 'playing' || this.state === 'buffering';
     if (this.shuffle && this.playlist.length > 1) {
-      let i = this.index;
-      while (i === this.index) i = Math.floor(Math.random() * this.playlist.length);
+      const i = this.shufflePick();
+      this.shuffleFor = -1;
       this.load(i, wasPlaying);
     } else {
       this.load((this.index + 1) % this.playlist.length, wasPlaying);
     }
+  }
+
+  /** The random entry that comes after the current one (picked once, so it can be preloaded). */
+  private shufflePick(): number {
+    const n = this.playlist.length;
+    if (this.shuffleFor !== this.index || this.shuffleNext < 0 || this.shuffleNext >= n || this.shuffleNext === this.index) {
+      let i = this.index;
+      while (i === this.index) i = Math.floor(Math.random() * n);
+      this.shuffleNext = i;
+      this.shuffleFor = this.index;
+    }
+    return this.shuffleNext;
+  }
+
+  /** The entry that plays when the current one ends; -1 when nothing does (or it's the same track again). */
+  get upcomingIndex(): number {
+    const n = this.playlist.length;
+    if (this.index < 0 || this.repeatOne || n < 2) return -1;
+    if (this.shuffle) return this.shufflePick();
+    if (this.index + 1 < n) return this.index + 1;
+    return this.repeat ? 0 : -1;
+  }
+
+  /** Gapless: once the current track has played a while, the remote engine gets the next one ready. */
+  private maybePreload(): void {
+    if (!this.remote?.preload || this.state !== 'playing') return;
+    const pos = this.position;
+    const d = this.duration;
+    if (pos < Math.min(10, d ? d / 2 : 10)) return;
+    const next = this.playlist[this.upcomingIndex];
+    if (!next || !this.remote.handles(next.url)) return;
+    const key = `${this.index}|${next.url}`;
+    if (key === this.preloaded) return;
+    this.preloaded = key;
+    this.remote.preload(next.url);
   }
 
   previous(): void {

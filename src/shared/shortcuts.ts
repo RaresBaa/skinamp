@@ -25,11 +25,13 @@ export type ShortcutAction =
   | 'toggle-on-top'
   | 'ytm-open'
   | 'ytm-search'
+  | 'ytm-browse'
   | 'ytm-radio'
   | 'ytm-skip-ad'
   | 'ytm-like'
   | 'nd-open'
   | 'nd-search'
+  | 'quick-search'
   | 'shortcuts-help'
   | 'quit';
 
@@ -59,6 +61,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { action: 'open-folder', accelerator: 'Ctrl+Shift+O', label: 'Add folder', group: 'Playlist and files', scope: 'player' },
   { action: 'load-playlist', accelerator: 'Ctrl+L', label: 'Load playlist', group: 'Playlist and files', scope: 'player' },
   { action: 'save-playlist', accelerator: 'Ctrl+S', label: 'Save playlist', group: 'Playlist and files', scope: 'player' },
+  { action: 'quick-search', accelerator: 'Ctrl+K', label: 'Quick search: the playlist and YouTube Music (Enter plays, Shift+Enter queues)', group: 'Playlist and files', scope: 'all' },
 
   { action: 'load-skin', accelerator: 'Ctrl+Shift+L', label: 'Load skin file', group: 'Skins and window', scope: 'player' },
   { action: 'skin-library', accelerator: 'Ctrl+Shift+S', label: 'Skin library', group: 'Skins and window', scope: 'player' },
@@ -66,6 +69,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 
   { action: 'ytm-open', accelerator: 'Ctrl+Y', label: 'Open YouTube Music', group: 'YouTube Music', scope: 'player' },
   { action: 'ytm-search', accelerator: 'Ctrl+Shift+Y', label: 'Search YouTube Music', group: 'YouTube Music', scope: 'all' },
+  { action: 'ytm-browse', accelerator: 'Ctrl+B', label: 'Browse YouTube Music inside the skin', group: 'YouTube Music', scope: 'player' },
   { action: 'ytm-radio', accelerator: 'Ctrl+R', label: 'Start a radio from the current song', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-skip-ad', accelerator: 'Ctrl+Shift+A', label: 'Skip the ad', group: 'YouTube Music', scope: 'all' },
   { action: 'ytm-like', accelerator: 'Ctrl+H', label: 'Like / unlike the playing song (Navidrome: star)', group: 'YouTube Music', scope: 'all' },
@@ -83,12 +87,12 @@ export const OTHER_KEYS: readonly { keys: string; label: string; where: string }
   { keys: 'Space', label: 'Play / pause', where: 'Built-in skin' },
   { keys: 'Ctrl+F', label: 'Search', where: 'YouTube Music, Navidrome, skin library' },
   { keys: 'Alt+Left', label: 'Back', where: 'YouTube Music, Navidrome' },
-  { keys: 'Ctrl+1 … Ctrl+7', label: 'Home, liked songs, playlists, albums, artists, songs, history', where: 'YouTube Music' },
-  { keys: 'Ctrl+1 … Ctrl+8', label: 'Recently added, artists, playlists, starred, recently played, most played, radio, lyrics', where: 'Navidrome' },
+  { keys: 'Ctrl+1 … Ctrl+8', label: 'Home, liked songs, playlists, albums, artists, songs, history, lyrics', where: 'YouTube Music' },
+  { keys: 'Ctrl+1 … Ctrl+9', label: 'Recently added, artists, playlists, starred, recently played, most played, radio, lyrics, podcasts', where: 'Navidrome' },
   { keys: 'Ctrl+W / Esc', label: 'Close the window', where: 'YouTube Music, Navidrome, skin library' },
   { keys: 'Z X C V B', label: 'Previous, play, pause, stop, next', where: 'Winamp skins' },
   { keys: 'R / S', label: 'Repeat / shuffle', where: 'Winamp skins' },
-  { keys: 'Alt+G / Alt+E', label: 'Equalizer / playlist window', where: 'Winamp skins' },
+  { keys: 'Alt+G / Alt+E / Alt+L', label: 'Equalizer / playlist / Media Library (YouTube Music) window', where: 'Winamp skins' },
   { keys: 'Ctrl+D', label: 'Double size', where: 'Winamp skins' },
   { keys: 'L', label: 'Open files', where: 'Winamp skins' },
   { keys: 'Arrows', label: 'Volume, seek 5 seconds', where: 'Winamp skins' },

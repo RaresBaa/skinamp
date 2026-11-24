@@ -7,16 +7,25 @@
 //  - streams the picture of music videos (and ads) to the player over a local WebRTC
 //    connection, so skins show it where they show local videos;
 //  - loads videos with the page's own player API and stops YouTube Music from moving on to
-//    tracks of its own queue: the player's playlist decides what plays next.
+//    tracks of its own queue: the player's playlist decides what plays next;
+//  - as the standby page (gapless, see main/ytmusic/player.ts): holds the player's next track
+//    loaded and paused at its start, muted, until it's told to play it. An ad that comes up
+//    there is paused too, and plays as usual once this page is the one playing.
 // Ads play like they do on the site and are never blocked; YouTube's own "Skip ad" button is
 // pressed as soon as YouTube shows it (ads it doesn't offer to skip play to the end).
 import { ipcRenderer, webFrame } from 'electron';
 import type { YtPlayerCommand, YtPlayerStatus, YtVideoSignal } from '../shared/ytmusic';
 
-type LoadCommand = { type: 'load'; videoId: string; autoplay: boolean };
+type PageCommand =
+  | { type: 'load'; videoId: string; autoplay: boolean }
+  /** Standby: load this track and hold it paused at its start. */
+  | { type: 'cue'; videoId: string }
+  /** This page plays now (it held `videoId` as the standby page, or loads it). */
+  | { type: 'activate'; videoId: string; autoplay: boolean };
 interface Init {
   videoId: string;
   autoplay: boolean;
+  standby?: boolean;
   volume: number;
   muted: boolean;
   eq: { enabled: boolean; gains: number[]; preamp: number; balance: number };
@@ -34,6 +43,10 @@ let eq = init.eq;
 let rate = 1;
 let lastState: YtPlayerStatus['state'] = expected ? 'loading' : 'idle';
 let error = '';
+/** The standby page: nothing here plays (not even ads) until it's activated. */
+let standby = init.standby === true;
+/** Standby: the track is loading; once it starts, pause it at its start and say it's ready. */
+let priming = standby && !!expected;
 
 let video: HTMLVideoElement | null = null;
 interface Graph {
@@ -216,6 +229,28 @@ function press(b: HTMLElement): void {
   ipcRenderer.send('ytp:press', Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
 }
 
+let consentSince = 0;
+let consentPressedAt = 0;
+/**
+ * YouTube's cookie notice in this page: presses its "Reject all" (the form that sends
+ * set_eom=true, or a button saying so). False once that has been tried for 10 seconds.
+ */
+function refuseConsent(): boolean {
+  const now = Date.now();
+  consentSince ||= now;
+  if (now - consentSince > 10_000) return false;
+  if (now - consentPressedAt < 2000) return true;
+  const forms = [...document.querySelectorAll('form')];
+  const reject =
+    forms.find((f) => f.querySelector('input[name="set_eom"][value="true"]'))?.querySelector<HTMLElement>('button, input[type="submit"]') ??
+    [...document.querySelectorAll<HTMLElement>('button, [role="button"], input[type="submit"]')].find((b) => /reject all|refuse all|alle ablehnen|tout refuser|rifiuta tutto|rechazar todo|respinge tot/i.test(b.textContent || (b as HTMLInputElement).value || ''));
+  if (reject && reject.offsetParent !== null) {
+    consentPressedAt = now;
+    press(reject);
+  }
+  return true;
+}
+
 let skippedAt = 0;
 /** Presses YouTube's "Skip ad" the moment it's offered (at most once a second). */
 function skipAdWhenOffered(): void {
@@ -333,10 +368,21 @@ function attach(v: HTMLVideoElement): void {
     report(true);
   });
   v.addEventListener('playing', () => {
+    // The standby page plays nothing: its ads wait for it to become the playing page.
+    if (standby && isAd()) {
+      v.pause();
+      return;
+    }
     // YouTube Music autoplaying something nobody asked for (its next track, a page load
     // with autoplay off): stop it before it's reported.
     if (!wantPlay && !isAd()) {
       v.pause();
+      if (priming) {
+        // The standby page's track is buffered: back to its start, ready to go.
+        priming = false;
+        v.currentTime = 0;
+        ipcRenderer.send('ytp:cued', expected);
+      }
       return;
     }
     error = '';
@@ -372,12 +418,15 @@ new MutationObserver(skipAdWhenOffered).observe(document, { subtree: true, child
 setInterval(() => {
   const v = document.querySelector('video');
   if (v && v !== video) attach(v);
+  if (standby && video && isAd() && !video.paused) video.pause();
   const reason = document.querySelector('.ytp-error-content-wrap-reason, .ytp-error .ytp-error-content')?.textContent?.trim();
   if (reason && expected && lastState !== 'playing' && error !== reason) {
     error = reason;
     report(true);
   }
   if (location.hostname.startsWith('consent.')) {
+    // Answer it "Reject all" ourselves; only if that doesn't work does the user see it.
+    if (refuseConsent()) return;
     if (error !== 'consent') {
       error = 'consent';
       report(true);
@@ -389,6 +438,16 @@ setInterval(() => {
   if (lastState === 'playing' || lastState === 'buffering') report();
 }, 500);
 
+/** Plays the track this page held as the standby page (or loads it, if it's on another one). */
+async function activate(videoId: string): Promise<void> {
+  applyVolume();
+  if ((await currentVideoId()) !== videoId || !video) return loadInPage(videoId, wantPlay);
+  ensureGraph();
+  void graph?.ctx.resume();
+  if (!isAd()) video.currentTime = 0;
+  if (wantPlay) void video.play().catch(() => {});
+}
+
 /** Loads a video with the page's player; asks the main process to navigate if it can't. */
 async function loadInPage(videoId: string, autoplay: boolean): Promise<void> {
   const fn = autoplay ? 'loadVideoById' : 'cueVideoById';
@@ -397,9 +456,32 @@ async function loadInPage(videoId: string, autoplay: boolean): Promise<void> {
   else applyVolume();
 }
 
-ipcRenderer.on('ytp:cmd', (_e, cmd: YtPlayerCommand | LoadCommand) => {
+ipcRenderer.on('ytp:cmd', (_e, cmd: YtPlayerCommand | PageCommand) => {
   switch (cmd.type) {
+    case 'cue':
+      standby = true;
+      priming = true;
+      expected = cmd.videoId;
+      wantPlay = false;
+      contentPos = contentDur = 0;
+      error = '';
+      lastState = 'loading';
+      void loadInPage(cmd.videoId, true);
+      break;
+    case 'activate':
+      standby = false;
+      priming = false;
+      expected = cmd.videoId;
+      wantPlay = cmd.autoplay;
+      contentPos = contentDur = 0;
+      error = '';
+      lastState = 'loading';
+      report(true);
+      void activate(cmd.videoId);
+      break;
     case 'load':
+      standby = false;
+      priming = false;
       expected = cmd.videoId;
       wantPlay = cmd.autoplay;
       contentPos = contentDur = 0;

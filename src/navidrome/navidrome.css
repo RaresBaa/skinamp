@@ -216,3 +216,38 @@ h1.title { margin: 16px 0 6px; font-size: 22px; }
 .lyrics p { margin: 0; padding: 4px 0; font-size: 17px; line-height: 1.45; white-space: pre-wrap; }
 .lyrics.synced p { color: var(--muted); transition: color 0.2s; }
 .lyrics.synced p.now { color: var(--text); font-weight: 600; }
+
+/* playlists you can edit, podcasts */
+.titlebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.titlebar h1.title { margin-right: auto; }
+.titlebar .btn { margin-top: 10px; }
+.acts button:disabled { opacity: 0.3; cursor: default; background: none; }
+.row.unavailable .t { color: var(--muted); }
+.row.unavailable { cursor: default; }
+#menu.picker { max-height: 60vh; overflow-y: auto; }
+
+/* the form dialog */
+#dialog {
+  width: min(420px, 90vw);
+  padding: 20px 22px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 40px #000a;
+}
+#dialog::backdrop { background: #0008; }
+#dialog h2 { margin: 0 0 10px; font-size: 17px; }
+#dialog label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12px; }
+#dialog label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; margin-top: 14px; }
+#dialog input:not([type='checkbox']), #dialog textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+#dialog textarea { min-height: 70px; resize: vertical; }
+#dialog .bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }

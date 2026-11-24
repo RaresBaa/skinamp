@@ -15,6 +15,8 @@ import { PLAYLIST_EXTENSIONS } from '../shared/playlistFile';
 import { disposeYtMusic, openYtMusicWindow, registerYtMusic, skipYtAd, ytNowPlayingLike } from './ytmusic';
 import { ndNowPlayingStar, openNavidromeWindow, registerNavidrome, setNdRating } from './navidrome';
 import { installShortcuts, showShortcutsHelp } from './shortcuts';
+import { playerPlaylist, registerPlayerQuery } from './playerQuery';
+import { openQuickSearch, registerQuickSearch } from './quickSearch';
 import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
 
 const argValue = (name: string) =>
@@ -304,9 +306,10 @@ function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
   if (!on.navidrome && ['nd-open', 'nd-search'].includes(action)) return;
   switch (action) {
     case 'skin-library': return openLibraryBrowser();
+    case 'quick-search': return openQuickSearch();
     case 'toggle-on-top': return toggleAlwaysOnTop();
     case 'ytm-open': return openYtMusicWindow();
-    case 'ytm-search': return openYtMusicWindow(true);
+    case 'ytm-search': return openYtMusicWindow('search');
     case 'ytm-skip-ad': return skipYtAd();
     case 'nd-open': return openNavidromeWindow();
     case 'nd-search': return openNavidromeWindow('search');
@@ -506,7 +509,9 @@ function registerIpc(): void {
   });
   ipcMain.handle('library:open-folder', () => shell.openPath(libraryDir()));
   registerLibraryBrowser({ mainWindow: () => win, libraryDir, listLibrary, isInLibrary });
-  registerYtMusic({ mainWindow: () => win });
+  registerPlayerQuery(() => win);
+  registerQuickSearch({ mainWindow: () => win });
+  registerYtMusic({ mainWindow: () => win, playerPlaylist });
   registerNavidrome({ mainWindow: () => win });
 
   // Native html-engine skins are served from memory over skin://.
@@ -661,6 +666,7 @@ function registerIpc(): void {
     Menu.buildFromTemplate([
       { label: 'Open files…', ...keys('open-files'), click: send('open-files') },
       { label: 'Add folder…', ...keys('open-folder'), click: send('open-folder') },
+      { label: 'Quick search…', ...keys('quick-search'), click: () => openQuickSearch() },
       {
         label: 'Playlist',
         submenu: [
@@ -672,8 +678,10 @@ function registerIpc(): void {
         label: 'YouTube Music',
         submenu: [
           { label: 'Open YouTube Music…', ...keys('ytm-open'), click: () => openYtMusicWindow() },
-          { label: 'Search…', ...keys('ytm-search'), click: () => openYtMusicWindow(true) },
+          { label: 'Search…', ...keys('ytm-search'), click: () => openYtMusicWindow('search') },
+          { label: 'Browse in the skin', ...keys('ytm-browse'), click: send('ytm-browse') },
           { label: 'Start a radio from this song', ...keys('ytm-radio'), enabled: m.hasTrack, click: send('ytm-radio') },
+          { label: 'Lyrics…', enabled: !!like.videoId, click: () => openYtMusicWindow('lyrics') },
           {
             label: 'Like this song',
             type: 'checkbox',
@@ -761,6 +769,14 @@ function registerIpc(): void {
             click: (item) => saveSettings({ ytMusicEnabled: item.checked }),
           },
           {
+            label: 'YouTube Music: gapless',
+            type: 'checkbox',
+            checked: settings.ytGapless !== false,
+            enabled: on.ytMusic,
+            toolTip: 'Gets the next YouTube Music song ready in a second hidden page, so it starts without a pause (uses more memory)',
+            click: (item) => saveSettings({ ytGapless: item.checked }),
+          },
+          {
             label: 'Navidrome',
             type: 'checkbox',
             checked: on.navidrome,
@@ -768,6 +784,13 @@ function registerIpc(): void {
             click: (item) => saveSettings({ navidromeEnabled: item.checked }),
           },
           { type: 'separator' },
+          {
+            label: 'Hardware video encoding',
+            type: 'checkbox',
+            checked: settings.hwEncode !== false,
+            toolTip: 'Video that ffmpeg converts is encoded on the graphics card when it can be',
+            click: (item) => saveSettings({ hwEncode: item.checked }),
+          },
           {
             label: 'A different skin at every start',
             type: 'checkbox',

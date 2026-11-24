@@ -1741,6 +1741,9 @@ export class EffectsElement extends WElement {
   }
 }
 
+/** The skin's PLAYLIST elements: their colours dress the YouTube Music panel (libraryWindow.ts). */
+export const livePlaylists = new Set<PlaylistElement>();
+
 export class PlaylistElement extends WElement {
   private list!: HTMLDivElement;
   private _fg = 'black';
@@ -1761,6 +1764,18 @@ export class PlaylistElement extends WElement {
     super(ctx, node, parentEl);
     this.dom.classList.add('wmp-solid');
     this.off = ctx.core.onAny(() => this.invalidate());
+    livePlaylists.add(this);
+  }
+
+  /** The panel's colours and font, as this playlist shows its own rows. */
+  libraryTheme(): { bg: string; fg: string; selBg: string; selFg: string; font: string } {
+    return {
+      bg: cssColor(this._bg),
+      fg: cssColor(this._fg),
+      selBg: cssColor(this.itemSelectedBackgroundColor),
+      selFg: cssColor(this.itemSelectedColor),
+      font: `${num(this.fontSize, 8)}pt "${this.fontFace}", Tahoma, sans-serif`,
+    };
   }
 
   protected override createDom(): HTMLElement {
@@ -1840,6 +1855,7 @@ export class PlaylistElement extends WElement {
 
   override destroy(): void {
     this.off?.();
+    livePlaylists.delete(this);
     super.destroy();
   }
 }

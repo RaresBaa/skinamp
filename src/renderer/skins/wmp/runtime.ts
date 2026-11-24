@@ -5,6 +5,7 @@
 // theme.currentViewID = "x" swaps the view shown in the calling window. Some skins use
 // an invisible first "controller" view that only opens the real ones.
 import type { SkinFile } from '../../../shared/api';
+import { WmpLibraryWindow } from './libraryWindow';
 import { readText, type SkinPackage } from '../../../shared/skinPackage';
 import { fromJson, type WmsJson } from '../import/wmz';
 import type { PlayerCore } from '../../core/player';
@@ -81,6 +82,8 @@ class WmpSkin implements WmpSkinInstance {
   private offs: (() => void)[] = [];
   private videoStarted = false;
   private cascade = 0;
+  /** Ctrl+B: YouTube Music in a window dressed like the skin. */
+  private library: WmpLibraryWindow;
 
   constructor(
     readonly file: SkinFile,
@@ -93,6 +96,7 @@ class WmpSkin implements WmpSkinInstance {
   ) {
     this.prefs = new PrefStore(`wmp-skin:${file.name}`);
     this.player = createPlayerObject(core);
+    this.library = new WmpLibraryWindow(core, file.name, () => [mainHost.doc, ...[...this.open.values()].map((rt) => rt.host.doc)]);
 
     // VIDEO elements' onvideostart: once per track, when it turns out to have a picture.
     this.offs.push(core.on('track', () => (this.videoStarted = false)));
@@ -268,8 +272,13 @@ class WmpSkin implements WmpSkinInstance {
     });
   }
 
+  toggleLibrary(): void {
+    void this.library.toggle();
+  }
+
   destroy(): void {
     this.destroyed = true;
+    this.library.close();
     this.offs.forEach((off) => off());
     for (const rt of [...this.open.values()]) rt.dispose(rt.host.isMain);
     this.open.clear();

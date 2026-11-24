@@ -2,8 +2,8 @@
 // uses, called the way ytmusicapi does. Signed in, requests carry the session's cookies plus
 // the SAPISIDHASH authorization the web app sends. No password ever passes through here.
 import { createHash } from 'node:crypto';
-import type { YtAccount, YtItem, YtMore, YtPage, YtSearchFilter } from '../../shared/ytmusic';
-import { likeStatus, parseAccount, parseMore, parsePage, parseQueue } from './parse';
+import type { YtAccount, YtItem, YtLyrics, YtMore, YtPage, YtPlaylistEdit, YtPlaylistTarget, YtSearchFilter } from '../../shared/ytmusic';
+import { likeStatus, lyricsBrowseId, parseAccount, parseAddToPlaylist, parseMore, parsePage, parsePlainLyrics, parseQueue, parseTimedLyrics } from './parse';
 
 export const YTM_ORIGIN = 'https://music.youtube.com';
 
@@ -45,6 +45,13 @@ export function sapisidHash(sapisid: string, now = Date.now(), origin = YTM_ORIG
   return `SAPISIDHASH ${ts}_${createHash('sha1').update(`${ts} ${sapisid} ${origin}`).digest('hex')}`;
 }
 
+/** YouTube Music's Android app, as ytmusicapi poses as it for timed lyrics. */
+const ANDROID_CLIENT = { clientName: 'ANDROID_MUSIC', clientVersion: '7.21.50', androidSdkVersion: 30 };
+const ANDROID_UA = 'com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 11) gzip';
+
+/** A playlist id as the edit endpoints want it (browse ids carry a "VL" prefix). */
+export const bareListId = (id: string) => (id.startsWith('VL') ? id.slice(2) : id);
+
 /** Mixes ("radio" playlists) only exist as queues; ordinary playlists and albums are browse pages. */
 const isMix = (playlistId: string) => /^RD/.test(playlistId) && !/^RDCLAK/.test(playlistId);
 
@@ -55,16 +62,19 @@ export class InnerTube {
     private readonly lang = 'en',
   ) {}
 
-  async call(endpoint: string, body: Record<string, unknown>, query = ''): Promise<any> {
+  /** `mobile`: as YouTube Music's Android app, which has the timed lyrics (sent without the account). */
+  async call(endpoint: string, body: Record<string, unknown>, query = '', mobile = false): Promise<any> {
+    const client = mobile ? ANDROID_CLIENT : { clientName: 'WEB_REMIX', clientVersion: clientVersion() };
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Origin: YTM_ORIGIN,
       'X-Origin': YTM_ORIGIN,
-      'X-Youtube-Client-Name': '67',
-      'X-Youtube-Client-Version': clientVersion(),
+      'X-Youtube-Client-Name': mobile ? '21' : '67',
+      'X-Youtube-Client-Version': client.clientVersion,
     };
+    if (mobile) headers['User-Agent'] = ANDROID_UA;
     if (this.visitorData) headers['X-Goog-Visitor-Id'] = this.visitorData;
-    const sapisid = (await this.t.cookie('SAPISID')) ?? (await this.t.cookie('__Secure-3PAPISID'));
+    const sapisid = mobile ? undefined : (await this.t.cookie('SAPISID')) ?? (await this.t.cookie('__Secure-3PAPISID'));
     if (sapisid) {
       headers.Authorization = sapisidHash(sapisid);
       headers['X-Goog-AuthUser'] = '0';
@@ -72,7 +82,7 @@ export class InnerTube {
     const res = await this.t.fetch(`${YTM_ORIGIN}/youtubei/v1/${endpoint}?prettyPrint=false${query}`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: clientVersion(), hl: this.lang }, user: {} }, ...body }),
+      body: JSON.stringify({ context: { client: { ...client, hl: this.lang }, user: {} }, ...body }),
     });
     const j = (await res.json().catch(() => null)) as any;
     if (res.status !== 200 || !j) throw new Error(j?.error?.message ?? `YouTube Music answered ${res.status}`);
@@ -187,6 +197,68 @@ export class InnerTube {
   /** Likes a song, or takes it out of the liked songs (signed in only). */
   async setLike(videoId: string, liked: boolean): Promise<void> {
     await this.call(liked ? 'like/like' : 'like/removelike', { target: { videoId } });
+  }
+
+  /** A song's lyrics, timed when YouTube Music has them so; null when it has none. */
+  async lyrics(videoId: string): Promise<YtLyrics | null> {
+    const id = lyricsBrowseId(await this.call('next', { videoId, isAudioOnly: true }));
+    if (!id) return null;
+    const plain = () => this.call('browse', { browseId: id }).then((j) => parsePlainLyrics(j, videoId));
+    try {
+      const timed = parseTimedLyrics(await this.call('browse', { browseId: id }, '', true), videoId);
+      if (timed) {
+        // The Android answer may not name the source: the web page does.
+        if (!timed.source) timed.source = (await plain().catch(() => null))?.source;
+        return timed;
+      }
+    } catch {
+      // fall back to the plain lyrics
+    }
+    return plain();
+  }
+
+  /** The account's own playlists, and whether each already has these songs. */
+  async playlistTargets(videoIds: string[]): Promise<YtPlaylistTarget[]> {
+    return parseAddToPlaylist(await this.call('playlist/get_add_to_playlist', { videoIds }));
+  }
+
+  /** A new private playlist (with songs, or a copy of another playlist's); resolves to its id. */
+  async createPlaylist(title: string, opts: { videoIds?: string[]; sourceId?: string; description?: string } = {}): Promise<string> {
+    const body: Record<string, unknown> = { title, description: opts.description ?? '', privacyStatus: 'PRIVATE' };
+    if (opts.videoIds?.length) body.videoIds = opts.videoIds;
+    if (opts.sourceId) body.sourcePlaylistId = bareListId(opts.sourceId);
+    const j = await this.call('playlist/create', body);
+    if (typeof j.playlistId !== 'string') throw new Error('YouTube Music did not create the playlist');
+    return j.playlistId;
+  }
+
+  async deletePlaylist(playlistId: string): Promise<void> {
+    await this.call('playlist/delete', { playlistId: bareListId(playlistId) });
+  }
+
+  /** Changes one of the account's playlists (YouTube Music refuses others). */
+  async editPlaylist(playlistId: string, edit: YtPlaylistEdit): Promise<void> {
+    let actions: Record<string, unknown>[];
+    switch (edit.type) {
+      case 'add':
+        actions = edit.videoIds.map((addedVideoId) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId, dedupeOption: 'DEDUPE_OPTION_SKIP' }));
+        break;
+      case 'addPlaylist':
+        actions = [{ action: 'ACTION_ADD_PLAYLIST', addedFullListId: bareListId(edit.sourceId) }];
+        break;
+      case 'remove':
+        actions = edit.items.map((i) => ({ action: 'ACTION_REMOVE_VIDEO', setVideoId: i.setVideoId, removedVideoId: i.videoId }));
+        break;
+      case 'move':
+        actions = [{ action: 'ACTION_MOVE_VIDEO_BEFORE', setVideoId: edit.setVideoId, ...(edit.before ? { movedSetVideoIdSuccessor: edit.before } : {}) }];
+        break;
+      case 'rename':
+        actions = [{ action: 'ACTION_SET_PLAYLIST_NAME', playlistName: edit.title }];
+        break;
+    }
+    if (!actions.length) return;
+    const j = await this.call('browse/edit_playlist', { playlistId: bareListId(playlistId), actions });
+    if (j.status && j.status !== 'STATUS_SUCCEEDED') throw new Error('YouTube Music did not change the playlist');
   }
 
   async account(): Promise<YtAccount> {

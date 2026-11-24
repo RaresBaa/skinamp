@@ -144,6 +144,45 @@ skinamp.video.setSubtitleTrack(-1);
 
 Aurora shows a video screen under its capsule. See `skins/aurora`.
 
+### YouTube Music inside the skin
+
+Mark an element with `data-library` and the player fills it with a YouTube Music panel: a search
+box, Home / library / Lyrics tabs, and album, artist and playlist pages, all text. Double-click or
+Enter plays, Shift+Enter adds to the playlist, right-click has Play next, Start radio and the
+artist / album, Backspace goes back. The panel takes its look from the element's CSS variables,
+or, without them, from the element's own `color`, `background-color` and font:
+
+```css
+.library {
+  --library-bg: #3a2712;          /* background */
+  --library-fg: #f3d9a4;          /* text */
+  --library-muted: #b0946a;       /* subtitles, section titles */
+  --library-select-bg: #c98b2b;   /* selected row, hovered buttons */
+  --library-select-fg: #2b1d0e;
+  --library-line: #6b4a1e;        /* borders */
+  --library-font: 12px Georgia, serif;
+}
+```
+
+Ctrl+B (right-click → YouTube Music → **Browse in the skin**) puts the cursor in the region's
+search box. A skin without a `data-library` region still gets the panel on Ctrl+B: in a window
+of the skin's own (`skinamp.window.open`), in colours taken from the skin's images. For anything
+else, use the calls below; everything goes through the player, which checks every argument.
+
+```js
+skinamp.library.available;                    // YouTube Music is turned on in the player
+const page = await skinamp.library.call('search', 'daft punk', 'songs'); // 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists'
+await skinamp.library.call('home');           // also 'browse' (browseId, params), 'library' ('liked' | 'playlists' | 'albums' | 'artists'),
+                                               // 'more' (continuation token), 'lyrics' (videoId), 'account'
+await skinamp.library.call('enqueue', { mode: 'play', items: page.sections[0].items, start: 0 }); // or { mode: 'next' | 'queue', playlistId } / { radio: videoId }
+const panel = skinamp.library.mount(el, { bg: '#000', fg: '#0f0', selBg: '#00f', selFg: '#fff', font: '9px Arial' });
+skinamp.library.onToggle(() => { /* Ctrl+B: show your own library window instead */ });
+skinamp.library.openWindow(); skinamp.library.closeWindow();
+```
+
+Pages are `{title, subtitle, sections[{title, layout, items[{kind, title, subtitle, videoId?, browseId?, playlistId?, artists[], album?, duration}], continuation?}], play?, radio?}`.
+The imported Winamp skins use `mount` and `onToggle` for their Media Library window.
+
 ### The SDK: `window.skinamp`
 
 It's injected before your scripts run.
@@ -241,7 +280,7 @@ A `.wsz` needs no engine of its own: the importer writes a normal native skin.
 |---|---|
 | `main.bmp`, `cbuttons.bmp`, `titlebar.bmp`, `eqmain.bmp`, `pledit.bmp`… | `html/img/*.png`, lossless |
 | `viscolor.txt`, `pledit.txt`, `region.txt` | `html/config.js` (`window.WSZ`: colours, playlist font, window-shape polygons) |
-| — | `html/classic.js`: the classic runtime (`src/skin-runtimes/winampClassic.ts`), which draws the main window, equalizer and playlist from the sprites through the SDK |
+| — | `html/classic.js`: the classic runtime (`src/skin-runtimes/winampClassic.ts`), which draws the main window, equalizer, playlist, video window and Media Library (YouTube Music, framed with `gen.bmp`, in the `pledit.txt` colours) from the sprites through the SDK |
 | — | `html/index.html`, `html/style.css`, and `preview.png` composed from the main window's sprites |
 | The first other `.txt` (usually the readme) | `readme.txt` |
 

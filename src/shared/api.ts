@@ -1,7 +1,7 @@
 // Contract between main process, preload and renderer.
 
-import type { NdAccount, NdAlbumList, NdEnqueueRequest, NdLyrics, NdPage, NdQueueMode } from './navidrome';
-import type { YtAccount, YtItem, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtQueueMode, YtSearchFilter, YtVideoSignal } from './ytmusic';
+import type { NdAccount, NdAlbumList, NdEnqueueRequest, NdItem, NdLyrics, NdPage, NdPlaylistEntry, NdQueueMode, NdSongSource } from './navidrome';
+import type { YtAccount, YtItem, YtLyrics, YtMore, YtPage, YtPlayerCommand, YtPlayerStatus, YtPlaylistEdit, YtPlaylistTarget, YtQueueMode, YtSearchFilter, YtVideoSignal } from './ytmusic';
 
 export interface Track {
   /**
@@ -157,11 +157,28 @@ export interface YtMusicWindowApi {
   onLiked(cb: (videoId: string, liked: boolean) => void): void;
   /** Ctrl+Shift+Y: put the cursor in the search box. */
   onFocusSearch(cb: () => void): void;
+  /** A song's lyrics (null: YouTube Music has none). */
+  lyrics(videoId: string): Promise<YtLyrics | null>;
+  /** While on: the player's position in the YouTube Music song it plays (for synced lyrics). */
+  watchPosition(on: boolean): void;
+  onPosition(cb: (videoId: string, seconds: number) => void): void;
+  /** The player menu's "Lyrics…". */
+  onShowLyrics(cb: () => void): void;
+  /** The account's own playlists (signed in), for "Add to playlist". */
+  playlistTargets(videoIds: string[]): Promise<YtPlaylistTarget[]>;
+  /** A new private playlist with these songs, or a copy of `sourceId`; resolves to its id. */
+  createPlaylist(title: string, videoIds?: string[], sourceId?: string): Promise<string>;
+  deletePlaylist(playlistId: string): Promise<void>;
+  editPlaylist(playlistId: string, edit: YtPlaylistEdit): Promise<void>;
+  /** The YouTube Music songs in the player's playlist, in order. */
+  playerSongs(): Promise<string[]>;
 }
 
 /** window.api.ytm in the player: the hidden YouTube Music page that plays ytm: tracks. */
 export interface YtPlayerApi {
   load(videoId: string, autoplay: boolean): void;
+  /** Gapless: gets the track that plays next ready in a second, muted page. */
+  preload(videoId: string): void;
   command(cmd: YtPlayerCommand): void;
   /** A YouTube Music image as a data: URL. */
   cover(url: string): Promise<string | null>;
@@ -179,6 +196,33 @@ export interface YtPlayerApi {
   radio(seed: { videoId?: string; query?: string }): Promise<number>;
   /** Likes the song, or unlikes it if it's liked; resolves to the new status. Rejects when signed out. */
   toggleLike(videoId: string): Promise<boolean>;
+  /** Browsing for the panel inside skins: account, home, search, browse, library, more, lyrics, enqueue. */
+  lib(method: string, ...args: unknown[]): Promise<unknown>;
+}
+
+/** A Ctrl+K quick search hit: an entry of the player's playlist, or a YouTube Music song. */
+export interface QuickResult {
+  source: 'playlist' | 'youtube';
+  /** playlist: the entry's index. */
+  index?: number;
+  /** youtube: the song as a playlist entry. */
+  track?: Track;
+  title: string;
+  subtitle: string;
+  duration: number;
+  thumbnail?: string;
+}
+
+/** window.qs in the Ctrl+K quick search window. */
+export interface QuickSearchApi {
+  services(): Promise<ServiceSettings>;
+  playlist(query: string): Promise<QuickResult[]>;
+  youtube(query: string): Promise<QuickResult[]>;
+  /** Plays the pick (`queue`: Shift+Enter, queues it instead) and closes the box. */
+  choose(r: QuickResult, queue: boolean): void;
+  close(): void;
+  /** The box was opened again: start over. */
+  onReset(cb: () => void): void;
 }
 
 /** window.nd in the Navidrome window. */
@@ -215,6 +259,27 @@ export interface NavidromeWindowApi {
   onNowPlaying(cb: (songId: string) => void): void;
   onStarred(cb: (id: string, starred: boolean) => void): void;
   onFocusSearch(cb: () => void): void;
+
+  // Editing the server's playlists (the owner's own; the server checks too).
+  /** A new playlist, with songs when `songs` is given; resolves to it. */
+  createPlaylist(name: string, songs?: NdSongSource): Promise<NdItem>;
+  updatePlaylist(id: string, change: { name?: string; comment?: string; public?: boolean }): Promise<void>;
+  deletePlaylist(id: string): Promise<void>;
+  /** Adds songs at the end; resolves to how many. */
+  addToPlaylist(id: string, songs: NdSongSource): Promise<number>;
+  /** Rejects when the entries aren't where the page saw them (the playlist changed on the server). */
+  removeFromPlaylist(id: string, entries: NdPlaylistEntry[]): Promise<void>;
+  /** The playlist's songs in a new order (the same songs, or it rejects). */
+  reorderPlaylist(id: string, songIds: string[]): Promise<void>;
+
+  // Podcasts (servers that have them).
+  podcasts(): Promise<NdPage>;
+  podcast(id: string): Promise<NdPage>;
+  addPodcast(feedUrl: string): Promise<void>;
+  deletePodcast(id: string): Promise<void>;
+  refreshPodcasts(): Promise<void>;
+  /** Asks the server to download an episode, so it can be played. */
+  downloadEpisode(id: string): Promise<void>;
 }
 
 /** window.api.nd in the player. */
@@ -251,7 +316,8 @@ export type ContextAction =
   | 'seek-back'
   | 'fullscreen'
   | 'ytm-radio'
-  | 'ytm-like';
+  | 'ytm-like'
+  | 'ytm-browse';
 
 /** The online services and whether each is on. Off = no windows, no network, menus hidden. */
 export interface ServiceSettings {
@@ -290,6 +356,10 @@ export interface PlayerApi {
 
   /** Called when the user drops media files on a window. */
   onTracksAdded(cb: (tracks: Track[]) => void): void;
+  /** The main process asks for the playlist (Ctrl+K, saving it to YouTube Music). */
+  onPlaylistRequest(cb: () => Track[]): void;
+  /** Ctrl+K picks: an entry of the playlist (`queue`: play it next instead), or songs to play / queue. */
+  onQuickPick(entry: (index: number, queue: boolean) => void, tracks: (tracks: Track[], queue: boolean) => void): void;
   /** While a window is click-through: the pointer position over it (window coords). */
   onPointer(cb: (target: string | null, x: number, y: number) => void): void;
   /** Called when the user drops a skin (.skinamp, .wmz, .wsz) on a window. */

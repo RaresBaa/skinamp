@@ -57,6 +57,11 @@ check('suggestions', sugg.length > 0, sugg.slice(0, 3).join(' | '));
 const home = await yt.home();
 check('home', home.sections.length >= 2, home.sections.map((s) => s.title).join(', '));
 
+const lyr = await yt.lyrics('dQw4w9WgXcQ');
+check('lyrics', !!lyr && lyr.lines.filter((l) => l.text.trim()).length > 20, lyr ? `${lyr.lines.length} lines, ${lyr.synced ? 'synced' : 'plain'}, ${lyr.source ?? 'no source'}` : 'none');
+const synced = await yt.lyrics('khnokW3Mw24');
+check('synced lyrics', !!synced?.synced && synced.lines.every((l, i, a) => l.start! >= (a[i - 1]?.start ?? 0)), synced ? `${synced.lines.length} lines, ${synced.synced ? 'synced' : 'plain'}` : 'none');
+
 const account = await yt.account();
 check('signed out account', !account.signedIn);
 

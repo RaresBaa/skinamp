@@ -13,8 +13,12 @@ export interface Settings {
   ytMusicEnabled?: boolean;
   /** false: Navidrome is off (no requests to the server, its menus hidden; the login is kept). */
   navidromeEnabled?: boolean;
+  /** false: re-encoded video (ffmpeg fallback) uses libx264 only, never a hardware encoder. */
+  hwEncode?: boolean;
   /** true: every start loads a different skin from the library. */
   randomSkin?: boolean;
+  /** false: no second YouTube Music page preloading the next track (no gapless; less memory). */
+  ytGapless?: boolean;
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json');

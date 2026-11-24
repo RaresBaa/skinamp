@@ -2,7 +2,8 @@
 // and the player share. Songs play from `media://nd/<songId>`: the main process streams them
 // from the server, so the server's credentials never reach a renderer.
 
-export type NdKind = 'song' | 'album' | 'artist' | 'playlist' | 'radio';
+/** `podcast` is a channel, `episode` one of its episodes. */
+export type NdKind = 'song' | 'album' | 'artist' | 'playlist' | 'radio' | 'podcast' | 'episode';
 
 export interface NdItem {
   kind: NdKind;
@@ -27,8 +28,27 @@ export interface NdItem {
   track?: number;
   year?: number;
   songCount?: number;
-  /** Internet radio stations: the station's home page. */
+  /** Internet radio stations: the station's home page. Podcasts: the feed address. */
   homePage?: string;
+  /** Playlists: who owns it, and whether the signed-in user may change it (the owner, not a smart playlist). */
+  owner?: string;
+  editable?: boolean;
+  public?: boolean;
+  /** Playlist comment, podcast / episode description. */
+  comment?: string;
+  /** Episodes: the id to stream (only once the server has downloaded it), the channel, and the server's status. */
+  streamId?: string;
+  channelId?: string;
+  status?: NdEpisodeStatus;
+}
+
+/** A podcast episode's state on the server; only `completed` ones can be played. */
+export type NdEpisodeStatus = 'new' | 'downloading' | 'completed' | 'error' | 'deleted' | 'skipped';
+
+/** Whether an item goes to the player: songs, stations, and episodes the server has downloaded. */
+export function ndPlayable(it: NdItem): boolean {
+  if (it.kind === 'song' || it.kind === 'radio') return true;
+  return it.kind === 'episode' && !!it.streamId && (!it.status || it.status === 'completed');
 }
 
 export interface NdSection {
@@ -43,6 +63,8 @@ export interface NdPage {
   sections: NdSection[];
   /** Album lists: the offset of the next page, when there may be more. */
   next?: number;
+  /** Shown instead of the sections (e.g. the server has no podcasts). */
+  notice?: string;
 }
 
 export interface NdAccount {
@@ -74,10 +96,25 @@ export interface NdEnqueueRequest {
   /** Songs as they are (for 'play', `start` is the one to begin with). */
   songs?: NdItem[];
   start?: number;
-  /** A whole album, playlist or artist (all their albums). */
+  /** A whole album, playlist or artist (all their albums), or a podcast's downloaded episodes. */
   albumId?: string;
   playlistId?: string;
   artistId?: string;
+  podcastId?: string;
+}
+
+/** Songs to put in a server playlist: as given, or all of an album, artist or other playlist. */
+export interface NdSongSource {
+  songIds?: string[];
+  albumId?: string;
+  artistId?: string;
+  playlistId?: string;
+}
+
+/** A playlist entry to remove: its position, and the song expected there (so a stale page can't remove the wrong one). */
+export interface NdPlaylistEntry {
+  index: number;
+  songId: string;
 }
 
 export const ND_HOST = 'nd';

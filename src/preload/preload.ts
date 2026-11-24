@@ -61,6 +61,13 @@ const api: PlayerApi = {
   forgetSkin: () => ipcRenderer.invoke('skin:forget'),
   initialTracks: () => ipcRenderer.invoke('media:initial'),
   onTracksAdded: (cb) => void trackListeners.push(cb),
+  onQuickPick: (entry, tracks) => {
+    ipcRenderer.on('qs:play-entry', (_e, index: number, queue: boolean) => entry(index, queue));
+    ipcRenderer.on('qs:play-tracks', (_e, t: Track[], queue: boolean) => tracks(t, queue));
+  },
+  onPlaylistRequest: (cb) => {
+    ipcRenderer.on('player:playlist-request', (_e, id: number) => ipcRenderer.send('player:playlist', id, cb()));
+  },
   onSkinDropped: (cb) => void skinListeners.push(cb),
   onPointer: (cb) => {
     ipcRenderer.on('win:pointer', (_e, target: string | null, x: number, y: number) => cb(target, x, y));
@@ -111,6 +118,7 @@ const api: PlayerApi = {
   },
   ytm: {
     load: (videoId, autoplay) => ipcRenderer.send('ytm:load', videoId, autoplay),
+    preload: (videoId) => ipcRenderer.send('ytm:preload', videoId),
     command: (cmd) => ipcRenderer.send('ytm:command', cmd),
     cover: (url) => ipcRenderer.invoke('ytm:cover', url),
     more: (token) => ipcRenderer.invoke('ytm:more', token),
@@ -130,6 +138,7 @@ const api: PlayerApi = {
     openWindow: () => ipcRenderer.send('ytm:open-window'),
     radio: (seed) => ipcRenderer.invoke('ytm:radio', seed),
     toggleLike: (videoId) => ipcRenderer.invoke('ytm:toggle-like', videoId),
+    lib: (method, ...args) => ipcRenderer.invoke('ytm:lib', method, ...args),
   },
   services: {
     get: () => ipcRenderer.invoke('services:get'),

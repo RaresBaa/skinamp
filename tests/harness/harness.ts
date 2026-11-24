@@ -47,6 +47,8 @@ const api: PlayerApi = {
       ? [{ url: toneWav(), title: 'Test Tone — a fairly long title that should scroll', artist: 'Harness', album: 'Synth', duration: 0, fileName: 'tone.wav' }]
       : [],
   onTracksAdded: () => {},
+  onPlaylistRequest: () => {},
+  onQuickPick: () => {},
   onSkinDropped: () => {},
   onPointer: () => {},
   onMenuAction: () => {},
@@ -82,6 +84,8 @@ const api: PlayerApi = {
   },
   ytm: {
     load: () => {},
+    preload: () => {},
+    lib: async () => null,
     command: () => {},
     cover: async () => null,
     radio: async () => 0,

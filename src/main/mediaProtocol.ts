@@ -9,6 +9,7 @@ import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { openStream, probe } from './ffmpeg';
+import { loadSettings } from './settings';
 
 export const MEDIA_SCHEME = 'media';
 
@@ -81,7 +82,12 @@ export function handleMediaProtocol(): void {
       if (!info) return new Response('cannot read this file', { status: 415 });
       const start = Number(url.searchParams.get('t')) || 0;
       const audio = Number(url.searchParams.get('a')) || 0;
-      return openStream(path, info, { start: Math.max(0, start), audio: Math.max(0, Math.floor(audio)), exact: url.searchParams.has('x') });
+      return openStream(path, info, {
+        start: Math.max(0, start),
+        audio: Math.max(0, Math.floor(audio)),
+        exact: url.searchParams.has('x'),
+        hardware: loadSettings().hwEncode !== false,
+      });
     }
     const path = url.hostname === 'track' ? registered.get(id) : undefined;
     if (!path) return new Response('not found', { status: 404 });

@@ -42,6 +42,18 @@ const api: NavidromeWindowApi = {
   onFocusSearch: (cb) => {
     ipcRenderer.on('ndwin:focus-search', () => cb());
   },
+  createPlaylist: (name, songs) => ipcRenderer.invoke('ndwin:playlist-create', name, songs),
+  updatePlaylist: (id, change) => ipcRenderer.invoke('ndwin:playlist-update', id, change),
+  deletePlaylist: (id) => ipcRenderer.invoke('ndwin:playlist-delete', id),
+  addToPlaylist: (id, songs) => ipcRenderer.invoke('ndwin:playlist-add', id, songs),
+  removeFromPlaylist: (id, entries) => ipcRenderer.invoke('ndwin:playlist-remove', id, entries),
+  reorderPlaylist: (id, songIds) => ipcRenderer.invoke('ndwin:playlist-reorder', id, songIds),
+  podcasts: () => ipcRenderer.invoke('ndwin:podcasts'),
+  podcast: (id) => ipcRenderer.invoke('ndwin:podcast', id),
+  addPodcast: (url) => ipcRenderer.invoke('ndwin:podcast-create', url),
+  deletePodcast: (id) => ipcRenderer.invoke('ndwin:podcast-delete', id),
+  refreshPodcasts: () => ipcRenderer.invoke('ndwin:podcast-refresh'),
+  downloadEpisode: (id) => ipcRenderer.invoke('ndwin:podcast-download', id),
 };
 
 contextBridge.exposeInMainWorld('nd', api);

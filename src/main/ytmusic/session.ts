@@ -6,6 +6,36 @@ import { InnerTube, YTM_ORIGIN } from './innertube';
 export const YTM_PARTITION = 'persist:ytmusic';
 
 let configured = false;
+let consent: Promise<void> = Promise.resolve();
+
+/**
+ * YouTube's cookie notice, answered "Reject all" up front: SOCS=CAI is the cookie that choice
+ * sets (no personalised ads, no tracking cookies beyond the essential ones). An answer already
+ * in the session (the user's own, in the sign-in window) is kept.
+ */
+async function refuseCookieNotice(ses: Electron.Session): Promise<void> {
+  try {
+    if ((await ses.cookies.get({ url: 'https://www.youtube.com', name: 'SOCS' })).length) return;
+    await ses.cookies.set({
+      url: 'https://www.youtube.com',
+      domain: '.youtube.com',
+      path: '/',
+      name: 'SOCS',
+      value: 'CAI',
+      secure: true,
+      sameSite: 'lax',
+      expirationDate: Math.floor(Date.now() / 1000) + 390 * 24 * 3600,
+    });
+  } catch (err) {
+    console.warn('[ytmusic] could not set the cookie-notice answer', err);
+  }
+}
+
+/** Resolves once the session holds the cookie notice's answer (load pages after it). */
+export function consentAnswered(): Promise<void> {
+  ytSession();
+  return consent;
+}
 
 /** A plain Chrome user agent: Google refuses sign-in from browsers that say "Electron". */
 export function chromeUserAgent(): string {
@@ -26,6 +56,7 @@ export function ytSession(): Electron.Session {
     // YouTube's pages never need the camera, notifications, location and the like.
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     ses.setPermissionCheckHandler(() => false);
+    consent = refuseCookieNotice(ses);
   }
   return ses;
 }
@@ -56,6 +87,8 @@ export async function signOut(): Promise<void> {
   const ses = ytSession();
   await ses.clearStorageData();
   await ses.clearCache();
+  // (That cleared the cookie notice's answer too.)
+  consent = refuseCookieNotice(ses);
 }
 
 const IMAGE_HOSTS = /^https:\/\/([\w-]+\.)*(googleusercontent\.com|ytimg\.com|ggpht\.com)\//;

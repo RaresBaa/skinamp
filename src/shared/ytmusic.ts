@@ -32,6 +32,8 @@ export interface YtItem {
   duration: number;
   /** Songs: in the signed-in account's liked songs. Undefined when the page doesn't say. */
   liked?: boolean;
+  /** A row of a playlist page: its entry in that playlist (needed to remove or move it). */
+  setVideoId?: string;
 }
 
 export interface YtSection {
@@ -55,7 +57,36 @@ export interface YtPage {
   /** The page's own "Play" (album, playlist) and "Radio" / "Mix" (artist) endpoints. */
   play?: { videoId?: string; playlistId?: string; params?: string };
   radio?: { videoId?: string; playlistId?: string; params?: string };
+  /** A playlist page of the signed-in account's own: it can be renamed, edited and deleted. */
+  editable?: boolean;
 }
+
+/** A song's lyrics. Synced lyrics have a start time (seconds) on every line. */
+export interface YtLyrics {
+  videoId: string;
+  synced: boolean;
+  lines: { start?: number; text: string }[];
+  /** "Source: Musixmatch" and the like. */
+  source?: string;
+}
+
+/** One of the account's own playlists, as "Add to playlist" offers it. */
+export interface YtPlaylistTarget {
+  playlistId: string;
+  title: string;
+  /** It already has (all of) the songs being added. */
+  contains: boolean;
+}
+
+/** A change to one of the account's playlists. */
+export type YtPlaylistEdit =
+  | { type: 'add'; videoIds: string[] }
+  /** Adds every song of another playlist or album. */
+  | { type: 'addPlaylist'; sourceId: string }
+  | { type: 'remove'; items: { videoId: string; setVideoId: string }[] }
+  /** Moves an entry before another one (`before` omitted: to the end). */
+  | { type: 'move'; setVideoId: string; before?: string }
+  | { type: 'rename'; title: string };
 
 /** Rows appended by a continuation, and the token for the next batch. */
 export interface YtMore {

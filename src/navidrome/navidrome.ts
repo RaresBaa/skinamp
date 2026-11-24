@@ -1,8 +1,12 @@
 // The Navidrome window: connect to a Navidrome (or other Subsonic) server, browse albums,
-// artists, playlists and stars, search, and send songs to the player. All data comes through
-// window.nd (the main process talks to the server); everything shown is set as text.
+// artists, playlists, podcasts and stars, search, edit the user's own playlists, and send songs
+// to the player. All data comes through window.nd (the main process talks to the server);
+// everything shown is set as text.
 import type { NavidromeWindowApi } from '../shared/api';
-import { ndArtUrl, type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdLyrics, type NdPage, type NdQueueMode, type NdSection } from '../shared/navidrome';
+import {
+  ndArtUrl, ndPlayable, type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdLyrics, type NdPage, type NdQueueMode,
+  type NdSection, type NdSongSource,
+} from '../shared/navidrome';
 
 declare global {
   interface Window {
@@ -21,9 +25,9 @@ const toastEl = $<HTMLDivElement>('toast');
 type Route =
   | { kind: 'connect' }
   | { kind: 'albums'; list: NdAlbumList }
-  | { kind: 'artists' | 'playlists' | 'starred' | 'radios' | 'lyrics' }
+  | { kind: 'artists' | 'playlists' | 'starred' | 'radios' | 'lyrics' | 'podcasts' }
   | { kind: 'search'; query: string }
-  | { kind: 'album' | 'artist' | 'playlist'; id: string };
+  | { kind: 'album' | 'artist' | 'playlist' | 'podcast'; id: string };
 
 let account: NdAccount = { connected: false };
 let nowPlaying = '';
@@ -34,9 +38,11 @@ let renderToken = 0;
 const stars = new Map<string, boolean>();
 /** Ratings changed since the pages were loaded. */
 const ratings = new Map<string, number>();
-/** Songs and radio stations go to the player; the rest open a page. */
-const playable = (it: NdItem) => it.kind === 'song' || it.kind === 'radio';
+/** Songs, radio stations and downloaded episodes go to the player; the rest open a page. */
+const playable = ndPlayable;
 const starrable = (it: NdItem) => it.kind === 'song' || it.kind === 'album' || it.kind === 'artist';
+/** Episodes the server can still fetch. */
+const downloadable = (it: NdItem) => it.kind === 'episode' && (it.status === 'new' || it.status === 'error' || it.status === 'deleted' || it.status === 'skipped');
 
 // ───────── helpers ─────────
 
@@ -77,6 +83,80 @@ function fmt(sec: number | undefined): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }
 
+// ───────── a small form dialog (prompt() doesn't exist in Electron) ─────────
+
+interface Field {
+  name: string;
+  label: string;
+  value?: string | boolean;
+  type?: 'text' | 'url' | 'textarea' | 'checkbox';
+  placeholder?: string;
+}
+
+const dialogEl = $<HTMLDialogElement>('dialog');
+
+/** Shows a form; resolves to its values, or null when cancelled. */
+function ask(title: string, fields: Field[], ok: string): Promise<Record<string, string | boolean> | null> {
+  hideMenu();
+  return new Promise((resolve) => {
+    const form = el('form');
+    form.method = 'dialog';
+    form.append(el('h2', '', title));
+    const inputs: [Field, HTMLInputElement | HTMLTextAreaElement][] = [];
+    for (const f of fields) {
+      const id = `dlg-${f.name}`;
+      if (f.type === 'checkbox') {
+        const l = el('label', 'check');
+        const i = el('input');
+        i.type = 'checkbox';
+        i.id = id;
+        i.checked = f.value === true;
+        l.append(i, f.label);
+        form.append(l);
+        inputs.push([f, i]);
+        continue;
+      }
+      const l = el('label', '', f.label);
+      l.htmlFor = id;
+      const i = f.type === 'textarea' ? el('textarea') : el('input');
+      if (i instanceof HTMLInputElement) i.type = f.type ?? 'text';
+      i.id = id;
+      i.value = typeof f.value === 'string' ? f.value : '';
+      i.placeholder = f.placeholder ?? '';
+      i.spellcheck = false;
+      form.append(l, i);
+      inputs.push([f, i]);
+    }
+    const bar = el('div', 'bar');
+    const cancel = el('button', 'btn', 'Cancel');
+    cancel.type = 'button';
+    const go = el('button', 'btn primary', ok);
+    go.type = 'submit';
+    bar.append(cancel, go);
+    form.append(bar);
+    dialogEl.replaceChildren(form);
+    let done = false;
+    const finish = (v: Record<string, string | boolean> | null) => {
+      if (done) return;
+      done = true;
+      if (dialogEl.open) dialogEl.close();
+      resolve(v);
+    };
+    cancel.onclick = () => finish(null);
+    dialogEl.onclose = () => finish(null);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const out: Record<string, string | boolean> = {};
+      for (const [f, i] of inputs) out[f.name] = i instanceof HTMLInputElement && i.type === 'checkbox' ? i.checked : i.value;
+      finish(out);
+    };
+    dialogEl.showModal();
+    const first = inputs[0]?.[1];
+    first?.focus();
+    if (first instanceof HTMLInputElement && first.type !== 'checkbox') first.select();
+  });
+}
+
 // ───────── playing ─────────
 
 async function enqueue(req: NdEnqueueRequest, label: string): Promise<void> {
@@ -90,19 +170,27 @@ async function enqueue(req: NdEnqueueRequest, label: string): Promise<void> {
   }
 }
 
+const KEYS: Partial<Record<NdItem['kind'], 'albumId' | 'artistId' | 'playlistId' | 'podcastId'>> = {
+  album: 'albumId',
+  artist: 'artistId',
+  playlist: 'playlistId',
+  podcast: 'podcastId',
+};
+
 /** Play / next / queue for any item. A song played from a list plays the list from there. */
 function act(it: NdItem, mode: NdQueueMode, list: NdItem[] | null): void {
   if (playable(it)) {
     if (mode === 'play' && list) return void enqueue({ mode, songs: list, start: list.indexOf(it) }, it.title);
     return void enqueue({ mode, songs: [it] }, it.title);
   }
-  const key = it.kind === 'album' ? 'albumId' : it.kind === 'artist' ? 'artistId' : 'playlistId';
-  void enqueue({ mode, [key]: it.id }, it.title);
+  if (it.kind === 'episode') return toast('The server has not downloaded this episode yet: right-click → Download on the server', true);
+  const key = KEYS[it.kind];
+  if (key) void enqueue({ mode, [key]: it.id }, it.title);
 }
 
 function open(it: NdItem, list: NdItem[] | null): void {
-  if (playable(it)) return act(it, 'play', list);
-  navigate({ kind: it.kind as 'album' | 'artist' | 'playlist', id: it.id });
+  if (playable(it) || it.kind === 'episode') return act(it, 'play', list);
+  navigate({ kind: it.kind as 'album' | 'artist' | 'playlist' | 'podcast', id: it.id });
 }
 
 // ───────── stars ─────────
@@ -180,9 +268,150 @@ function ratingMenuRow(it: NdItem): HTMLElement {
   return wrap;
 }
 
+// ───────── the server's playlists ─────────
+
+/** Re-renders the current page where it was scrolled to. */
+async function refresh(): Promise<void> {
+  const top = pageEl.scrollTop;
+  await render(current);
+  pageEl.scrollTop = top;
+}
+
+/** Runs an edit; on failure says why and reloads the page (it may be out of date). */
+async function edit(fn: () => Promise<unknown>, done?: string): Promise<boolean> {
+  try {
+    await fn();
+    if (done) toast(done);
+    return true;
+  } catch (err) {
+    toast(errText(err), true);
+    void refresh();
+    return false;
+  }
+}
+
+async function newPlaylist(songs?: NdSongSource, label?: string): Promise<void> {
+  const v = await ask(label ? `New playlist with ${label}` : 'New playlist', [{ name: 'name', label: 'Name', placeholder: 'My playlist' }], 'Create');
+  const name = typeof v?.name === 'string' ? v.name.trim() : '';
+  if (!name) return;
+  try {
+    const p = await nd.createPlaylist(name, songs);
+    toast(`Created "${p.title}"`);
+    if (current.kind === 'playlists') void refresh();
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+async function addTo(p: NdItem, songs: NdSongSource, label: string): Promise<void> {
+  try {
+    const n = await nd.addToPlaylist(p.id, songs);
+    toast(n ? `Added ${n === 1 ? `"${label}"` : `${n} songs`} to "${p.title}"` : 'Nothing to add', !n);
+    if (current.kind === 'playlist' && current.id === p.id) void refresh();
+  } catch (err) {
+    toast(errText(err), true);
+  }
+}
+
+/** "Add to a Navidrome playlist": the user's own playlists, and a new one, at the same spot. */
+async function playlistPicker(songs: NdSongSource, label: string, x: number, y: number): Promise<void> {
+  let lists: NdItem[];
+  try {
+    lists = ((await nd.playlists()).sections[0]?.items ?? []).filter((p) => p.editable !== false);
+  } catch (err) {
+    return toast(errText(err), true);
+  }
+  const entries: [string, () => void][] = [['New playlist…', () => void newPlaylist(songs, `"${label}"`)]];
+  for (const p of lists) entries.push([p.title, () => void addTo(p, songs, label)]);
+  showMenu(x, y, entries, 'picker');
+}
+
+async function renamePlaylist(p: NdItem): Promise<void> {
+  const v = await ask(
+    'Edit playlist',
+    [
+      { name: 'name', label: 'Name', value: p.title },
+      { name: 'comment', label: 'Comment', value: p.comment ?? '', type: 'textarea' },
+      { name: 'public', label: 'Public (other users of the server can see it)', value: p.public === true, type: 'checkbox' },
+    ],
+    'Save',
+  );
+  if (!v || typeof v.name !== 'string' || !v.name.trim()) return;
+  const change = { name: v.name, comment: String(v.comment ?? ''), public: v.public === true };
+  if (await edit(() => nd.updatePlaylist(p.id, change), 'Playlist saved')) void refresh();
+}
+
+async function deletePlaylist(p: NdItem): Promise<void> {
+  if (!confirm(`Delete the playlist "${p.title}" from the server? Its songs stay in the library.`)) return;
+  if (!(await edit(() => nd.deletePlaylist(p.id), `Deleted "${p.title}"`))) return;
+  if (current.kind === 'playlist' && current.id === p.id) await goBack();
+  else void refresh();
+}
+
+/** The open playlist page's songs (in server order) and its id, while the user may edit it. */
+let editing: { id: string; songs: NdItem[] } | null = null;
+
+async function moveEntry(i: number, by: -1 | 1): Promise<void> {
+  if (!editing) return;
+  const ids = editing.songs.map((s) => s.id);
+  const j = i + by;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  const id = editing.id;
+  if (await edit(() => nd.reorderPlaylist(id, ids))) {
+    await refresh();
+    pageEl.querySelectorAll<HTMLElement>('.rows .row')[j]?.focus();
+  }
+}
+
+async function removeEntry(i: number): Promise<void> {
+  if (!editing) return;
+  const s = editing.songs[i];
+  const id = editing.id;
+  if (!s) return;
+  if (await edit(() => nd.removeFromPlaylist(id, [{ index: i, songId: s.id }]), `Removed "${s.title}" from the playlist`)) {
+    await refresh();
+    const rows = pageEl.querySelectorAll<HTMLElement>('.rows .row');
+    rows[Math.min(i, rows.length - 1)]?.focus();
+  }
+}
+
+// ───────── podcasts ─────────
+
+async function addPodcast(): Promise<void> {
+  const v = await ask('Add a podcast', [{ name: 'url', label: 'Feed address (RSS)', type: 'url', placeholder: 'https://example.com/feed.xml' }], 'Add');
+  const url = typeof v?.url === 'string' ? v.url.trim() : '';
+  if (!url) return;
+  if (await edit(() => nd.addPodcast(url), 'Added: the server fetches its episodes now (this can take a minute)')) {
+    if (current.kind === 'podcasts') {
+      void refresh();
+      setTimeout(() => current.kind === 'podcasts' && void refresh(), 4000);
+    }
+  }
+}
+
+async function deletePodcast(p: NdItem): Promise<void> {
+  if (!confirm(`Remove the podcast "${p.title}" from the server, with its downloaded episodes?`)) return;
+  if (!(await edit(() => nd.deletePodcast(p.id), `Removed "${p.title}"`))) return;
+  if (current.kind === 'podcast' && current.id === p.id) await goBack();
+  else void refresh();
+}
+
+async function downloadEpisode(it: NdItem): Promise<void> {
+  if (await edit(() => nd.downloadEpisode(it.id), `The server is downloading "${it.title}"`)) {
+    void refresh();
+    setTimeout(() => (current.kind === 'podcast' || current.kind === 'podcasts') && void refresh(), 3000);
+  }
+}
+
+async function refreshPodcasts(): Promise<void> {
+  if (await edit(() => nd.refreshPodcasts(), 'The server is looking for new episodes')) setTimeout(() => current.kind === 'podcasts' && void refresh(), 4000);
+}
+
 // ───────── context menu ─────────
 
-function showMenu(x: number, y: number, entries: ([string, () => void] | HTMLElement)[]): void {
+function showMenu(x: number, y: number, entries: ([string, () => void] | HTMLElement)[], cls = ''): void {
+  menuEl.className = cls;
   menuEl.replaceChildren(
     ...entries.map((entry) => {
       if (entry instanceof HTMLElement) return entry;
@@ -198,8 +427,8 @@ function showMenu(x: number, y: number, entries: ([string, () => void] | HTMLEle
   );
   menuEl.hidden = false;
   const r = menuEl.getBoundingClientRect();
-  menuEl.style.left = `${Math.min(x, innerWidth - r.width - 4)}px`;
-  menuEl.style.top = `${Math.min(y, innerHeight - r.height - 4)}px`;
+  menuEl.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+  menuEl.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
   menuEl.querySelector<HTMLElement>('button')?.focus();
 }
 function hideMenu(): void {
@@ -210,21 +439,41 @@ addEventListener('mousedown', (e) => {
 });
 addEventListener('blur', hideMenu);
 
-function itemMenu(it: NdItem, list: NdItem[] | null, x: number, y: number): void {
-  const entries: ([string, () => void] | HTMLElement)[] = [
-    ['Play', () => act(it, 'play', list)],
-    ['Play next', () => act(it, 'next', list)],
-    ['Add to playlist', () => act(it, 'queue', list)],
-  ];
-  if (!playable(it)) entries.unshift(['Open', () => open(it, list)]);
+/** Songs of an item, for adding to a server playlist. */
+function songSource(it: NdItem): NdSongSource | null {
+  if (it.kind === 'song') return { songIds: [it.id] };
+  if (it.kind === 'album') return { albumId: it.id };
+  if (it.kind === 'artist') return { artistId: it.id };
+  if (it.kind === 'playlist') return { playlistId: it.id };
+  return null;
+}
+
+/** `at`: the entry's position on an editable playlist page. */
+function itemMenu(it: NdItem, list: NdItem[] | null, x: number, y: number, at?: number): void {
+  const entries: ([string, () => void] | HTMLElement)[] = [];
+  if (playable(it) || it.kind === 'album' || it.kind === 'artist' || it.kind === 'playlist' || it.kind === 'podcast') {
+    entries.push(['Play', () => act(it, 'play', list)], ['Play next', () => act(it, 'next', list)], ['Add to the player', () => act(it, 'queue', list)]);
+  }
+  if (!playable(it) && it.kind !== 'episode') entries.unshift(['Open', () => open(it, list)]);
+  if (downloadable(it)) entries.push(['Download on the server', () => void downloadEpisode(it)]);
+  const src = songSource(it);
+  if (src) entries.push(['Add to a Navidrome playlist…', () => void playlistPicker(src, it.title, x, y)]);
+  if (at !== undefined && editing) {
+    entries.push(['Move up', () => void moveEntry(at, -1)], ['Move down', () => void moveEntry(at, 1)], ['Remove from this playlist', () => void removeEntry(at)]);
+  }
+  if (it.kind === 'playlist' && it.editable) entries.push(['Edit playlist…', () => void renamePlaylist(it)], ['Delete playlist', () => void deletePlaylist(it)]);
+  if (it.kind === 'podcast') entries.push(['Remove podcast', () => void deletePodcast(it)]);
   if (starrable(it)) {
     const on = isStarred(it);
     entries.push([on ? 'Unstar' : 'Star', () => void setStar(it, !on)]);
   }
   if (it.kind === 'song' || it.kind === 'album') entries.push(ratingMenuRow(it));
-  if (it.kind !== 'artist' && it.artistId) entries.push([`Go to ${it.artist || 'artist'}`, () => navigate({ kind: 'artist', id: it.artistId! })]);
+  if (it.kind !== 'artist' && it.kind !== 'episode' && it.artistId) entries.push([`Go to ${it.artist || 'artist'}`, () => navigate({ kind: 'artist', id: it.artistId! })]);
   if (it.kind === 'song' && it.albumId) entries.push(['Go to album', () => navigate({ kind: 'album', id: it.albumId! })]);
-  showMenu(x, y, entries);
+  if (it.kind === 'episode' && it.channelId && !(current.kind === 'podcast' && current.id === it.channelId)) {
+    entries.push([`Go to ${it.album || 'podcast'}`, () => navigate({ kind: 'podcast', id: it.channelId! })]);
+  }
+  if (entries.length) showMenu(x, y, entries);
 }
 
 // ───────── rendering ─────────
@@ -240,32 +489,55 @@ function iconButton(symbol: string, title: string, fn: () => void): HTMLButtonEl
   return b;
 }
 
-function interactive(node: HTMLElement, it: NdItem, list: NdItem[] | null): void {
+function interactive(node: HTMLElement, it: NdItem, list: NdItem[] | null, at?: number): void {
   node.tabIndex = 0;
   node.onclick = () => open(it, list);
   node.onkeydown = (e) => {
+    if (e.target !== node) return;
     if (e.key === 'Enter') open(it, list);
+    else if (at !== undefined && editing && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      void moveEntry(at, e.key === 'ArrowUp' ? -1 : 1);
+    } else if (at !== undefined && editing && e.key === 'Delete') {
+      e.preventDefault();
+      void removeEntry(at);
+    }
   };
   node.oncontextmenu = (e) => {
     e.preventDefault();
-    itemMenu(it, list, e.clientX, e.clientY);
+    itemMenu(it, list, e.clientX, e.clientY, at);
   };
 }
 
-/** A song row; on an album page it shows the track number instead of the cover. */
-function row(it: NdItem, list: NdItem[] | null, numbered: boolean): HTMLElement {
-  const r = el('div', `row ${it.kind}${numbered ? ' numbered' : ''}`);
-  r.dataset.song = it.kind === 'song' ? it.id : '';
-  if (it.kind === 'song' && it.id === nowPlaying) r.classList.add('playing');
+/** A song row; on an album page it shows the track number instead of the cover. `at`: editable playlist position. */
+function row(it: NdItem, list: NdItem[] | null, numbered: boolean, at?: number): HTMLElement {
+  const r = el('div', `row ${it.kind}${numbered ? ' numbered' : ''}${it.kind === 'episode' && !playable(it) ? ' unavailable' : ''}`);
+  // The id the player plays it by (an episode's stream), for the "playing" highlight.
+  const playId = it.kind === 'episode' ? it.streamId ?? '' : it.kind === 'song' ? it.id : '';
+  r.dataset.song = playId;
+  if (playId && playId === nowPlaying) r.classList.add('playing');
   const text = el('div');
   text.append(el('div', 't', it.title), el('div', 's', it.subtitle));
+  if (it.kind === 'episode' && it.comment) text.title = it.comment.slice(0, 600);
   const acts = el('div', 'acts');
   if (starrable(it)) acts.append(starButton(it));
-  acts.append(
-    iconButton('▶', 'Play', () => act(it, 'play', list)),
-    iconButton('⤵', 'Play next', () => act(it, 'next', list)),
-    iconButton('+', 'Add to playlist', () => act(it, 'queue', list)),
-  );
+  if (playable(it)) {
+    acts.append(
+      iconButton('▶', 'Play', () => act(it, 'play', list)),
+      iconButton('⤵', 'Play next', () => act(it, 'next', list)),
+      iconButton('+', 'Add to the player', () => act(it, 'queue', list)),
+    );
+  } else if (downloadable(it)) {
+    acts.append(iconButton('⤓', 'Download on the server', () => void downloadEpisode(it)));
+  }
+  if (at !== undefined && editing) {
+    const last = editing.songs.length - 1;
+    const up = iconButton('↑', 'Move up (Alt+↑)', () => void moveEntry(at, -1));
+    const down = iconButton('↓', 'Move down (Alt+↓)', () => void moveEntry(at, 1));
+    up.disabled = at === 0;
+    down.disabled = at === last;
+    acts.append(up, down, iconButton('✕', 'Remove from this playlist (Delete)', () => void removeEntry(at)));
+  }
   const d = el('div', 'd');
   if (it.kind === 'song') {
     const rating = el('span', 'rating', ratingText(ratingOf(it)));
@@ -276,7 +548,7 @@ function row(it: NdItem, list: NdItem[] | null, numbered: boolean): HTMLElement 
   d.append(fmt(it.duration));
   const lead = numbered ? el('div', 'n', it.track ? String(it.track) : '') : it.kind === 'radio' ? el('div', 'noimg radio', '📻') : cover(it, 88);
   r.append(lead, text, d, acts);
-  interactive(r, it, list);
+  interactive(r, it, list, at);
   return r;
 }
 
@@ -292,14 +564,23 @@ function card(it: NdItem): HTMLElement {
   return c;
 }
 
-function section(s: NdSection, opts: { grid: boolean; numbered?: boolean; letter?: boolean }): HTMLElement {
+function section(s: NdSection, opts: { grid: boolean; numbered?: boolean; letter?: boolean; editable?: boolean }): HTMLElement {
   const sec = el('section', opts.letter ? 'letter' : '');
   if (s.title) sec.append(el('h2', '', s.title));
   const songs = s.items.filter(playable);
   const body = el('div', s.layout === 'cards' ? (opts.grid ? 'grid' : 'cards') : 'rows');
-  body.append(...s.items.map((it) => (s.layout === 'cards' ? card(it) : row(it, songs, !!opts.numbered))));
+  body.append(...s.items.map((it, i) => (s.layout === 'cards' ? card(it) : row(it, songs, !!opts.numbered, opts.editable ? i : undefined))));
   sec.append(body);
   return sec;
+}
+
+function button(label: string, fn: () => void, cls = 'btn'): HTMLButtonElement {
+  const b = el('button', cls, label);
+  b.onclick = (e) => {
+    e.stopPropagation();
+    fn();
+  };
+  return b;
 }
 
 function header(p: NdPage): HTMLElement | null {
@@ -310,21 +591,34 @@ function header(p: NdPage): HTMLElement | null {
   h.append(art);
   const info = el('div');
   info.append(el('h1', '', it.title));
-  const songs = p.sections[0]?.items.filter((x) => x.kind === 'song') ?? [];
+  const items = p.sections[0]?.items ?? [];
+  const songs = items.filter((x) => x.kind === 'song');
   const total = it.duration ?? songs.reduce((a, s) => a + (s.duration ?? 0), 0);
-  const n = it.songCount ?? songs.length;
-  const sub = [it.kind === 'album' ? it.subtitle : it.kind === 'artist' ? it.subtitle : '', n ? `${n} song${n === 1 ? '' : 's'}` : '', fmt(total)]
+  const n = it.kind === 'podcast' ? 0 : it.songCount ?? songs.length;
+  const sub = [
+    it.kind === 'album' || it.kind === 'artist' || it.kind === 'podcast' ? it.subtitle : '',
+    n ? `${n} song${n === 1 ? '' : 's'}` : '',
+    it.kind === 'podcast' ? '' : fmt(total),
+    it.kind === 'playlist' && it.owner && !it.editable ? `by ${it.owner}` : '',
+    it.kind === 'playlist' && it.editable && it.public ? 'public' : '',
+  ]
     .filter(Boolean)
     .join(' · ');
   if (sub) info.append(el('div', 'sub', sub));
+  if (it.comment) {
+    const d = el('p', 'desc', it.comment);
+    d.title = 'Show more';
+    d.onclick = () => d.classList.toggle('open');
+    info.append(d);
+  }
   const actions = el('div', 'actions');
-  const play = el('button', 'btn primary', it.kind === 'artist' ? 'Play all' : 'Play');
-  play.onclick = () => act(it, 'play', null);
-  const next = el('button', 'btn', 'Play next');
-  next.onclick = () => act(it, 'next', null);
-  const queue = el('button', 'btn', 'Add to playlist');
-  queue.onclick = () => act(it, 'queue', null);
-  actions.append(play, next, queue);
+  if (it.kind !== 'podcast' || items.some(playable)) {
+    actions.append(
+      button(it.kind === 'artist' ? 'Play all' : 'Play', () => act(it, 'play', null), 'btn primary'),
+      button('Play next', () => act(it, 'next', null)),
+      button('Add to the player', () => act(it, 'queue', null)),
+    );
+  }
   if (starrable(it)) {
     const star = starButton(it, 'btn');
     star.onclick = (e) => {
@@ -333,11 +627,17 @@ function header(p: NdPage): HTMLElement | null {
     };
     actions.append(star);
   }
-  if (it.kind === 'album' && it.artistId) {
-    const artist = el('button', 'btn', `More by ${it.artist}`);
-    artist.onclick = () => navigate({ kind: 'artist', id: it.artistId! });
-    actions.append(artist);
+  const src = songSource(it);
+  if (src && it.kind !== 'artist') {
+    const add = button('Add to a Navidrome playlist…', () => {
+      const r = add.getBoundingClientRect();
+      void playlistPicker(src, it.title, r.left, r.bottom + 4);
+    });
+    actions.append(add);
   }
+  if (it.kind === 'playlist' && it.editable) actions.append(button('Edit…', () => void renamePlaylist(it)), button('Delete', () => void deletePlaylist(it)));
+  if (it.kind === 'podcast') actions.append(button('Remove podcast', () => void deletePodcast(it)));
+  if (it.kind === 'album' && it.artistId) actions.append(button(`More by ${it.artist}`, () => navigate({ kind: 'artist', id: it.artistId! })));
   info.append(actions);
   h.append(info);
   return h;
@@ -411,12 +711,22 @@ async function load(route: Route): Promise<NdPage> {
     case 'playlists': return nd.playlists();
     case 'starred': return nd.starred();
     case 'radios': return nd.radios();
+    case 'podcasts': return nd.podcasts();
     case 'search': return nd.search(route.query);
     case 'album': return nd.album(route.id);
     case 'artist': return nd.artist(route.id);
     case 'playlist': return nd.playlist(route.id);
+    case 'podcast': return nd.podcast(route.id);
     default: return { sections: [] };
   }
+}
+
+/** A page title with buttons beside it. */
+function titleBar(text: string, ...buttons: HTMLButtonElement[]): HTMLElement {
+  if (!buttons.length) return el('h1', 'title', text);
+  const bar = el('div', 'titlebar');
+  bar.append(el('h1', 'title', text), ...buttons);
+  return bar;
 }
 
 async function render(route: Route): Promise<void> {
@@ -424,16 +734,18 @@ async function render(route: Route): Promise<void> {
   hideMenu();
   for (const b of document.querySelectorAll<HTMLButtonElement>('.nav')) {
     const n = b.dataset.nav;
-    b.classList.toggle('on', n === route.kind || (route.kind === 'albums' && n === route.list));
+    b.classList.toggle('on', n === route.kind || (route.kind === 'albums' && n === route.list) || (route.kind === 'podcast' && n === 'podcasts'));
   }
   nd.watchPosition(false);
   lyricLines = [];
+  editing = null;
   if (route.kind === 'connect' || !account.connected) {
     pageEl.replaceChildren(connectForm());
     return;
   }
   if (route.kind === 'lyrics') return renderLyrics(token);
-  pageEl.replaceChildren(el('div', 'loading', 'Loading…'));
+  // A reload after an edit keeps the page up until the new one is in (no jump to "Loading…").
+  if (!pageEl.querySelector('section')) pageEl.replaceChildren(el('div', 'loading', 'Loading…'));
   let p: NdPage;
   try {
     p = await load(route);
@@ -445,18 +757,33 @@ async function render(route: Route): Promise<void> {
   if (token !== renderToken) return;
   const out: HTMLElement[] = [];
   if (route.kind === 'albums') out.push(el('h1', 'title', LIST_TITLES[route.list]));
-  else if (route.kind === 'artists' || route.kind === 'playlists' || route.kind === 'starred') {
+  else if (route.kind === 'playlists') out.push(titleBar('Playlists', button('New playlist…', () => void newPlaylist())));
+  else if (route.kind === 'podcasts') {
+    out.push(p.notice ? titleBar('Podcasts') : titleBar('Podcasts', button('Add podcast…', () => void addPodcast()), button('Check for new episodes', () => void refreshPodcasts())));
+  } else if (route.kind === 'artists' || route.kind === 'starred') {
     out.push(el('h1', 'title', route.kind[0].toUpperCase() + route.kind.slice(1)));
-  } else if (route.kind === 'radios') out.push(el('h1', 'title', 'Internet radio')); else if (route.kind === 'search') out.push(el('h1', 'title', `Results for "${route.query}"`));
+  } else if (route.kind === 'radios') out.push(el('h1', 'title', 'Internet radio'));
+  else if (route.kind === 'search') out.push(el('h1', 'title', `Results for "${route.query}"`));
   const h = header(p);
   if (h) out.push(h);
+  const editable = route.kind === 'playlist' && p.head?.editable === true;
+  if (editable) editing = { id: route.id, songs: p.sections[0]?.items ?? [] };
   for (const s of p.sections) {
-    out.push(section(s, { grid: route.kind !== 'search', numbered: route.kind === 'album', letter: route.kind === 'artists' }));
+    out.push(section(s, { grid: route.kind !== 'search' && route.kind !== 'podcasts', numbered: route.kind === 'album', letter: route.kind === 'artists', editable }));
   }
   if (route.kind === 'albums' && p.next !== undefined) out.push(moreButton(route.list, p.next, out[out.length - 1]));
-  if (!p.sections.some((s) => s.items.length)) {
+  if (p.notice) out.push(el('div', 'empty', p.notice));
+  else if (!p.sections.some((s) => s.items.length)) {
     const none =
-      route.kind === 'search' ? 'No results' : route.kind === 'radios' ? "No radio stations on the server (add them in Navidrome's web UI)" : 'Nothing here';
+      route.kind === 'search'
+        ? 'No results'
+        : route.kind === 'radios'
+          ? "No radio stations on the server (add them in Navidrome's web UI)"
+          : route.kind === 'podcasts'
+            ? 'No podcasts yet: add one with its feed address.'
+            : route.kind === 'playlists'
+              ? 'No playlists yet.'
+              : 'Nothing here';
     out.push(el('div', 'empty', none));
   }
   pageEl.replaceChildren(...out);
@@ -494,7 +821,7 @@ async function renderLyrics(token: number): Promise<void> {
   lyricLines = [];
   lyricNow = -1;
   for (const l of ly.lines) {
-    const p = el('p', '', l.text || '\u00a0');
+    const p = el('p', '', l.text || ' ');
     box.append(p);
     if (ly.synced && l.start !== undefined) lyricLines.push({ start: l.start, node: p });
   }
@@ -544,6 +871,7 @@ function navigate(route: Route, push = true): void {
   current = route;
   backBtn.disabled = !history.length;
   pageEl.scrollTop = 0;
+  pageEl.replaceChildren();
   void render(route);
 }
 
@@ -552,6 +880,7 @@ async function goBack(): Promise<void> {
   if (!prev) return;
   current = prev.route;
   backBtn.disabled = !history.length;
+  pageEl.replaceChildren();
   await render(prev.route);
   pageEl.scrollTop = prev.scroll;
 }
@@ -573,6 +902,7 @@ const NAV: Route[] = [
   { kind: 'albums', list: 'frequent' },
   { kind: 'radios' },
   { kind: 'lyrics' },
+  { kind: 'podcasts' },
 ];
 
 document.querySelectorAll<HTMLButtonElement>('.nav').forEach((b) => {
@@ -581,13 +911,14 @@ document.querySelectorAll<HTMLButtonElement>('.nav').forEach((b) => {
     if (n === 'search') {
       q.focus();
       q.select();
-    } else if (n === 'artists' || n === 'playlists' || n === 'starred' || n === 'radios' || n === 'lyrics') navigate({ kind: n });
+    } else if (n === 'artists' || n === 'playlists' || n === 'starred' || n === 'radios' || n === 'lyrics' || n === 'podcasts') navigate({ kind: n });
     else navigate({ kind: 'albums', list: n as NdAlbumList });
   };
 });
 backBtn.onclick = () => void goBack();
 addEventListener('keydown', (e) => {
-  const typing = document.activeElement instanceof HTMLInputElement;
+  if (dialogEl.open) return; // the dialog has its own keys (Esc cancels it)
+  const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
   if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !typing)) {
     e.preventDefault();
     void goBack();
@@ -598,9 +929,9 @@ addEventListener('keydown', (e) => {
   } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
     e.preventDefault();
     close();
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-8]$/.test(e.key)) {
+  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
     // Ctrl+1 recently added, 2 artists, 3 playlists, 4 starred, 5 recently played, 6 most played,
-    // 7 radio, 8 lyrics.
+    // 7 radio, 8 lyrics, 9 podcasts.
     e.preventDefault();
     if (account.connected) navigate(NAV[Number(e.key) - 1]);
   } else if (e.key === 'Escape') {

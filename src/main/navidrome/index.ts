@@ -5,8 +5,8 @@ import { BrowserWindow, ipcMain, net, safeStorage } from 'electron';
 import { join } from 'node:path';
 import type { Track } from '../../shared/api';
 import {
-  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, ND_RADIO_HOST, isNdId, ndArtUrl, ndRadioUrl, ndSongId, ndUrl,
-  type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdQueueMode,
+  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, ND_RADIO_HOST, isNdId, ndArtUrl, ndPlayable, ndRadioUrl, ndSongId, ndUrl,
+  type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdPlaylistEntry, type NdQueueMode, type NdSongSource,
 } from '../../shared/navidrome';
 import { NATIVE_EXTENSIONS, serveMediaHost } from '../mediaProtocol';
 import { loadSettings, onSettingsChanged, saveSettings, services } from '../settings';
@@ -31,7 +31,8 @@ const enabled = () => services().navidrome;
 export const ND_OFF = 'Navidrome is turned off (right-click → Settings)';
 
 const MODES: NdQueueMode[] = ['play', 'next', 'queue'];
-const fetchFn = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => net.fetch(url, { ...init, cache: 'no-store' } as RequestInit);
+const fetchFn = (url: string, init?: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) =>
+  net.fetch(url, { ...init, cache: 'no-store' } as RequestInit);
 
 // ───────── login ─────────
 
@@ -110,6 +111,21 @@ export function ndTrack(s: NdItem): Track | null {
     // A live stream: no duration; the main process looks up its address on the server.
     return { url: ndRadioUrl(s.id), title: s.title, artist: '', album: '', duration: 0, fileName: s.title };
   }
+  if (s.kind === 'episode') {
+    // A podcast episode streams like a song, by its streamId (once the server has downloaded it).
+    if (!ndPlayable(s) || !isNdId(s.streamId)) return null;
+    const ext = s.suffix ?? '';
+    return {
+      url: ndUrl(s.streamId, !!ext && !NATIVE.has(ext)),
+      title: s.title,
+      artist: s.artist ?? '',
+      album: s.album ?? '',
+      duration: s.duration ?? 0,
+      fileName: `${[s.artist, s.title].filter(Boolean).join(' - ')}${ext ? `.${ext}` : ''}`,
+      art: s.coverArt && isNdId(s.coverArt) ? ndArtUrl(s.coverArt, 600) : undefined,
+      bitrate: s.bitRate,
+    };
+  }
   if (s.kind !== 'song' || !isNdId(s.id)) return null;
   const ext = s.suffix ?? '';
   return {
@@ -134,6 +150,7 @@ async function resolve(req: NdEnqueueRequest): Promise<{ tracks: Track[]; start:
   } else if (isNdId(req.albumId)) songs = (await c.album(req.albumId)).sections[0]?.items ?? [];
   else if (isNdId(req.playlistId)) songs = (await c.playlist(req.playlistId)).sections[0]?.items ?? [];
   else if (isNdId(req.artistId)) songs = await c.artistSongs(req.artistId);
+  else if (isNdId(req.podcastId)) songs = (await c.podcast(req.podcastId)).sections[0]?.items ?? [];
   const tracks: Track[] = [];
   let startTrack = 0;
   songs.forEach((s, i) => {
@@ -176,6 +193,45 @@ export async function ndTrackFromLocation(location: string, title: string, artis
     art: ndArtUrl(id, 600),
   };
 }
+
+// ───────── editing playlists ─────────
+
+const MAX_SONGS = 2000;
+
+/** A playlist name or comment from the window: trimmed, or an error. */
+function text(v: unknown, what: string, max: number, allowEmpty = false): string {
+  if (typeof v !== 'string') throw new Error(`bad ${what}`);
+  const t = v.trim();
+  if ((!t && !allowEmpty) || t.length > max) throw new Error(allowEmpty ? `The ${what} is too long` : `Enter a ${what} (up to ${max} characters)`);
+  return t;
+}
+
+function idList(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > MAX_SONGS || !v.every(isNdId)) throw new Error('bad song list');
+  return v;
+}
+
+/** The song ids of a source: as given, or every song of an album, artist or playlist. */
+async function sourceSongIds(c: Subsonic, src: unknown): Promise<string[]> {
+  const s = (src && typeof src === 'object' ? src : {}) as NdSongSource;
+  let ids: string[];
+  if (s.songIds !== undefined) ids = idList(s.songIds);
+  else if (isNdId(s.albumId)) ids = ((await c.album(s.albumId)).sections[0]?.items ?? []).map((x) => x.id);
+  else if (isNdId(s.playlistId)) ids = await c.playlistSongIds(s.playlistId);
+  else if (isNdId(s.artistId)) ids = (await c.artistSongs(s.artistId, MAX_SONGS)).map((x) => x.id);
+  else throw new Error('bad songs');
+  return ids.filter(isNdId).slice(0, MAX_SONGS);
+}
+
+/** Same songs, same number of times each: a new order of the playlist as it is on the server. */
+function sameSongs(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.every((v, i) => v === y[i]);
+}
+
+const STALE = 'The playlist changed on the server meanwhile: it has been reloaded, try again';
 
 // ───────── media://nd/<songId>, media://nd-art/<coverId> ─────────
 
@@ -391,6 +447,74 @@ export function registerNavidrome(host: NavidromeHost): void {
   });
   ipcMain.on('ndwin:now-playing', (e) => {
     if (fromBrowser(e)) e.sender.send('ndwin:now-playing', nowPlaying.id);
+  });
+
+  // ── Editing the server's playlists (the server checks ownership too) ──
+  handle('ndwin:playlist-create', async (name: unknown, src: unknown) => {
+    const c = await need();
+    const n = text(name, 'playlist name', 200);
+    return c.createPlaylist(n, src === undefined || src === null ? [] : await sourceSongIds(c, src));
+  });
+  handle('ndwin:playlist-update', async (id: unknown, change: unknown) => {
+    if (!isNdId(id) || !change || typeof change !== 'object') throw new Error('bad playlist');
+    const ch = change as { name?: unknown; comment?: unknown; public?: unknown };
+    await (await need()).updatePlaylist(id, {
+      name: ch.name === undefined ? undefined : text(ch.name, 'playlist name', 200),
+      comment: ch.comment === undefined ? undefined : text(ch.comment, 'comment', 2000, true),
+      public: typeof ch.public === 'boolean' ? ch.public : undefined,
+    });
+  });
+  handle('ndwin:playlist-delete', async (id: unknown) => {
+    if (!isNdId(id)) throw new Error('bad playlist');
+    await (await need()).deletePlaylist(id);
+  });
+  handle('ndwin:playlist-add', async (id: unknown, src: unknown) => {
+    if (!isNdId(id)) throw new Error('bad playlist');
+    const c = await need();
+    const ids = await sourceSongIds(c, src);
+    if (ids.length) await c.updatePlaylist(id, { add: ids });
+    return ids.length;
+  });
+  handle('ndwin:playlist-remove', async (id: unknown, entries: unknown) => {
+    if (!isNdId(id) || !Array.isArray(entries) || !entries.length || entries.length > MAX_SONGS) throw new Error('bad entries');
+    const list = entries as NdPlaylistEntry[];
+    if (!list.every((x) => x && Number.isInteger(x.index) && x.index >= 0 && isNdId(x.songId))) throw new Error('bad entries');
+    const c = await need();
+    const now = await c.playlistSongIds(id);
+    if (!list.every((x) => now[x.index] === x.songId)) throw new Error(STALE);
+    await c.updatePlaylist(id, { remove: [...new Set(list.map((x) => x.index))] });
+  });
+  handle('ndwin:playlist-reorder', async (id: unknown, order: unknown) => {
+    if (!isNdId(id)) throw new Error('bad playlist');
+    const ids = idList(order);
+    const c = await need();
+    if (!sameSongs(await c.playlistSongIds(id), ids)) throw new Error(STALE);
+    await c.setPlaylistSongs(id, ids);
+  });
+
+  // ── Podcasts ──
+  handle('ndwin:podcasts', async () => (await need()).podcasts());
+  handle('ndwin:podcast', async (id: unknown) => (isNdId(id) ? (await need()).podcast(id) : Promise.reject(new Error('bad podcast'))));
+  handle('ndwin:podcast-create', async (url: unknown) => {
+    const u = typeof url === 'string' ? url.trim() : '';
+    let ok = false;
+    try {
+      const parsed = new URL(u);
+      ok = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && u.length <= 2000 && !parsed.username && !parsed.password;
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new Error("Enter the podcast's feed address (http or https)");
+    await (await need()).createPodcast(u);
+  });
+  handle('ndwin:podcast-delete', async (id: unknown) => {
+    if (!isNdId(id)) throw new Error('bad podcast');
+    await (await need()).deletePodcast(id);
+  });
+  handle('ndwin:podcast-refresh', async () => (await need()).refreshPodcasts());
+  handle('ndwin:podcast-download', async (id: unknown) => {
+    if (!isNdId(id)) throw new Error('bad episode');
+    await (await need()).downloadEpisode(id);
   });
 
   // ── The player (main window) ──

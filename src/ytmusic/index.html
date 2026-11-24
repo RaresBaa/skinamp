@@ -14,6 +14,7 @@
       <div class="brand"><span class="logo" aria-hidden="true"></span>YouTube Music</div>
       <button data-nav="home" class="nav on">Home</button>
       <button data-nav="search" class="nav">Search</button>
+      <button data-nav="lyrics" class="nav">Lyrics</button>
       <div id="libnav" hidden>
         <h3>Library</h3>
         <button data-nav="liked" class="nav">Liked songs</button>
@@ -49,6 +50,16 @@
     </div>
     <div id="adbar" role="status" hidden><span>YouTube Music is playing an ad</span><button id="skipad" class="btn" hidden>Skip ad</button></div>
     <div id="menu" role="menu" hidden></div>
+    <dialog id="ask">
+      <form method="dialog">
+        <label id="asktitle" for="askinput"></label>
+        <input id="askinput" maxlength="150" autocomplete="off" spellcheck="false" />
+        <div class="actions">
+          <button value="cancel" class="btn" formnovalidate>Cancel</button>
+          <button id="askok" value="ok" class="btn primary">OK</button>
+        </div>
+      </form>
+    </dialog>
     <div id="toast" role="status" aria-live="polite"></div>
     <script src="ytmusic.js"></script>
   </body>

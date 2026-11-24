@@ -44,6 +44,9 @@ const SHADE_H = 14;
 const EQ_H = 116;
 const PL_H = 232;
 const VID_H = 232;
+/** The Media Library window (YouTube Music, Alt+L): a gen.bmp window, as in Winamp 5. */
+const ML_W = 400;
+const ML_H = 319;
 /** 1, or 2 in double size (Ctrl+D). */
 let scale = 1;
 
@@ -260,6 +263,7 @@ const mainWin = el(app, 0, 0, W, MAIN_H, 'win');
 const eqWin = el(app, 0, MAIN_H, W, EQ_H, 'win');
 const plWin = el(app, 0, MAIN_H + EQ_H, W, PL_H, 'win');
 const vidWin = el(app, 0, 0, W, VID_H, 'win');
+const mlWin = el(app, 0, 0, ML_W, ML_H, 'win');
 app.style.transformOrigin = '0 0';
 
 let state: PlayerSnapshot | null = null;
@@ -267,6 +271,7 @@ let shaded = false;
 let eqOpen = has('eqmain');
 let plOpen = has('pledit');
 let vidOpen = false;
+let mlOpen = false;
 /** The playlist's own window shade: a 14-pixel bar with the current track. */
 let plShaded = false;
 /** Playlist size: 275 + 25·n wide, 116 + 29·n tall (dragged from its bottom-right corner). */
@@ -295,14 +300,14 @@ function clipTo(win: HTMLElement, section: string): void {
 // below / right of it along. Without skinamp.window.open (other hosts, the test harness) the
 // windows are stacked in the one skin window instead.
 
-type WinId = 'eq' | 'pl' | 'vid';
+type WinId = 'eq' | 'pl' | 'vid' | 'ml';
 type AnyWin = 'main' | WinId;
-const WIN_IDS: WinId[] = ['eq', 'pl', 'vid'];
+const WIN_IDS: WinId[] = ['eq', 'pl', 'vid', 'ml'];
 const ALL_WINS: AnyWin[] = ['main', ...WIN_IDS];
-const WIN_TITLES: Record<WinId, string> = { eq: 'Equalizer', pl: 'Playlist', vid: 'Video' };
+const WIN_TITLES: Record<WinId, string> = { eq: 'Equalizer', pl: 'Playlist', vid: 'Video', ml: 'Media Library' };
 const SNAP = 10;
 let separate = typeof sk.window.open === 'function';
-const winEls = (): Record<AnyWin, HTMLElement> => ({ main: mainWin, eq: eqWin, pl: plWin, vid: vidWin });
+const winEls = (): Record<AnyWin, HTMLElement> => ({ main: mainWin, eq: eqWin, pl: plWin, vid: vidWin, ml: mlWin });
 /** The open separate windows, and the #app element each one's window sits in. */
 const popups: Partial<Record<WinId, { win: Window; app: HTMLElement }>> = {};
 /** Top-left corners in screen pixels. Closed windows keep theirs, for when they reopen. */
@@ -313,11 +318,11 @@ const lastBounds: Partial<Record<WinId, string>> = {};
 /** What closing a window from outside (Alt+F4) does: each window's section sets its own. */
 const onClosed: Partial<Record<WinId, () => void>> = {};
 
-const isOpen = (id: AnyWin): boolean => (id === 'main' ? true : id === 'eq' ? eqOpen : id === 'pl' ? plOpen : vidOpen);
+const isOpen = (id: AnyWin): boolean => (id === 'main' ? true : id === 'eq' ? eqOpen : id === 'pl' ? plOpen : id === 'ml' ? mlOpen : vidOpen);
 /** Size in screen pixels (double size included). */
 function sizeOf(id: AnyWin): [number, number] {
   const [w, h] =
-    id === 'main' ? [W, shaded ? SHADE_H : MAIN_H] : id === 'eq' ? [W, EQ_H] : id === 'pl' ? [plW, plShaded ? SHADE_H : plH] : [W, VID_H];
+    id === 'main' ? [W, shaded ? SHADE_H : MAIN_H] : id === 'eq' ? [W, EQ_H] : id === 'pl' ? [plW, plShaded ? SHADE_H : plH] : id === 'ml' ? [ML_W, ML_H] : [W, VID_H];
   return [w * scale, h * scale];
 }
 type Rect = { l: number; t: number; r: number; b: number };
@@ -431,6 +436,7 @@ function defaultPos(id: WinId): [number, number] {
   };
   if (id === 'eq') return below('main');
   if (id === 'pl') return pos.eq && eqOpen ? below('eq') : below('main');
+  if (id === 'ml' && vidOpen && pos.vid) return below('vid');
   return [m[0] + W * scale, m[1]];
 }
 
@@ -579,6 +585,7 @@ function relayout(): void {
   plWin.style.width = `${plW}px`;
   plWin.style.height = `${plShaded ? SHADE_H : plH}px`;
   vidWin.style.display = vidOpen ? '' : 'none';
+  mlWin.style.display = mlOpen ? '' : 'none';
   if (separate && !layoutSeparate(mainH)) {
     // The player wouldn't open a window: stack them in this one from now on.
     separate = false;
@@ -598,7 +605,9 @@ function relayout(): void {
     if (plOpen) y += plShaded ? SHADE_H : plH;
     vidWin.style.top = `${y}px`;
     if (vidOpen) y += VID_H;
-    const width = plOpen ? Math.max(W, plW) : W;
+    mlWin.style.top = `${y}px`;
+    if (mlOpen) y += ML_H;
+    const width = Math.max(W, plOpen ? plW : W, mlOpen ? ML_W : W);
     app.style.width = `${width}px`;
     app.style.height = `${y}px`;
     app.style.transform = scale === 1 ? '' : `scale(${scale})`;
@@ -623,7 +632,7 @@ function saveLayout(): void {
   const at: Record<string, [number, number]> = {};
   const m = pos.main;
   if (m) for (const id of WIN_IDS) if (pos[id]) at[id] = [pos[id]![0] - m[0], pos[id]![1] - m[1]];
-  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode, at });
+  const s = JSON.stringify({ eq: eqOpen, pl: plOpen, ml: mlOpen, shade: shaded, plShade: plShaded, double: scale > 1, plW, plH, vis: visMode, at });
   if (s === layoutSaved) return;
   layoutSaved = s;
   sk.storage.set(LAYOUT_KEY, s);
@@ -642,6 +651,7 @@ function restoreLayout(): void {
     const flag = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
     eqOpen = has('eqmain') && flag(s.eq, eqOpen);
     plOpen = has('pledit') && flag(s.pl, plOpen);
+    mlOpen = flag(s.ml, mlOpen);
     shaded = flag(s.shade, shaded);
     plShaded = flag(s.plShade, plShaded);
     scale = flag(s.double, false) ? 2 : 1;
@@ -769,6 +779,7 @@ function toggleOptions(): void {
     ['Shuffle', 'S', !!s?.shuffle, () => sk.player.setShuffle(!s?.shuffle)],
     ['Equalizer', 'Alt+G', eqOpen, () => toggleWindow('eq')],
     ['Playlist editor', 'Alt+E', plOpen, () => toggleWindow('pl')],
+    ['Media Library', 'Alt+L', mlOpen, () => toggleMl()],
     [`Visualization: ${visMode === 'spectrum' ? 'spectrum' : visMode === 'scope' ? 'scope' : 'off'}`, 'click vis', null, () => cycleVis()],
     ...(eqAuto ? [['EQ Auto presets', 'EQ AUTO', eqAuto.on(), () => eqAuto?.set(!eqAuto.on())] as (typeof items)[number]] : []),
     ['Player menu…', 'right-click', null, () => sk.window.menu()],
@@ -1969,6 +1980,110 @@ if (has('pledit')) {
   });
 }
 
+// ═════════════ gen.bmp windows ═════════════
+// gen.bmp is Winamp's generic window: title bar tiles, side tiles, bottom pieces and a
+// variable-width alphabet (A–Z, 7 px tall) for the title.
+
+const genLetters = new Map<string, [number, number]>();
+/** The alphabet's letters: the selected row at y 88, each followed by a column of the background colour. */
+function readGenLetters(img: HTMLImageElement): void {
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  if (c.height < 95) return;
+  const row = g.getImageData(0, 88, c.width, 1).data;
+  const px = (x: number) => `${row[x * 4]},${row[x * 4 + 1]},${row[x * 4 + 2]}`;
+  const bg = px(0);
+  let x = 1;
+  for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+    let end = x;
+    while (end < c.width && px(end) !== bg) end++;
+    genLetters.set(ch, [x, end - x]);
+    x = end + 1;
+  }
+}
+
+/** Paints a gen.bmp frame of w × h with `title`, leaving the client area (11, 20)–(w−8, h−14) clear. */
+function paintGenFrame(frame: CanvasRenderingContext2D, w: number, h: number, title: string): void {
+  const img = images.get('gen');
+  if (!img?.naturalWidth) {
+    frame.fillStyle = '#000';
+    frame.fillRect(0, 0, w, h);
+    frame.clearRect(11, 20, w - 19, h - 34);
+    return;
+  }
+  if (!genLetters.size) readGenLetters(img);
+  const d = (sx: number, sy: number, sw: number, sh: number, x: number, y: number) => frame.drawImage(img, sx, sy, sw, sh, x, y, sw, sh);
+  frame.clearRect(0, 0, w, h);
+  // Title over centre tiles, between the left / right end pieces.
+  const textW = [...title].reduce((a, ch) => a + (ch === ' ' ? 4 : genLetters.get(ch)?.[1] ?? 5) + 1, -1);
+  const centreW = Math.ceil((textW + 4) / 25) * 25;
+  const cx = Math.round((w - centreW) / 2);
+  for (let x = 25; x < w - 25; x += 25) d(104, 0, 25, 20, x, 0);
+  d(26, 0, 25, 20, cx - 25, 0);
+  for (let x = cx; x < cx + centreW; x += 25) d(52, 0, 25, 20, x, 0);
+  d(78, 0, 25, 20, cx + centreW, 0);
+  d(0, 0, 25, 20, 0, 0);
+  d(130, 0, 25, 20, w - 25, 0);
+  let tx = cx + Math.round((centreW - textW) / 2);
+  for (const ch of title) {
+    const l = genLetters.get(ch);
+    if (l) d(l[0], 88, l[1], 7, tx, 4);
+    tx += (ch === ' ' ? 4 : l?.[1] ?? 5) + 1;
+  }
+  // Sides: tiles, with the bottom pieces just above the bottom bar.
+  for (let y = 20; y < h - 14 - 24; y += 29) {
+    d(127, 42, 11, 29, 0, y);
+    d(139, 42, 8, 29, w - 8, y);
+  }
+  d(158, 42, 11, 24, 0, h - 14 - 24);
+  d(170, 42, 8, 24, w - 8, h - 14 - 24);
+  for (let x = 125; x < w - 125; x += 25) d(127, 72, 25, 14, x, h - 14);
+  d(0, 42, 125, 14, 0, h - 14);
+  d(0, 57, 125, 14, w - 125, h - 14);
+  frame.clearRect(11, 20, w - 19, h - 34);
+}
+
+// ═════════════ media library (YouTube Music) ═════════════
+// Winamp 5's Media Library, here for YouTube Music: a gen.bmp window with the player's panel
+// in the playlist editor's colours and font (pledit.txt). Alt+L, the Options menu, Ctrl+B.
+
+function toggleMl(): void {
+  mlOpen = !mlOpen;
+  relayout();
+  if (mlOpen) setTimeout(() => mlPanel?.focusSearch(), 50);
+}
+let mlPanel: ReturnType<typeof sk.library.mount> | null = null;
+if (sk.library) {
+  sk.library.onToggle(() => toggleMl());
+  const frame = canvas(mlWin, 0, 0, ML_W, ML_H);
+  frame.canvas.dataset.drag = '';
+  const titleBar = el(mlWin, 0, 0, ML_W, 14);
+  titleBar.dataset.drag = '';
+  onClosed.ml = () => (mlOpen = false);
+  const close = button(mlWin, has('gen') ? 'gen' : '', ML_W - 11, 3, 9, 9, null, has('gen') ? [148, 42] : null, () => {
+    mlOpen = false;
+    relayout();
+  }, 'Close (Alt+L)');
+  if (!has('gen')) close.style.background = '#888';
+  const area = el(mlWin, 11, 20, ML_W - 19, ML_H - 34);
+  area.dataset.noDrag = '';
+  const p = cfg.pledit;
+  mlPanel = sk.library.mount(area, {
+    bg: p.normalBg,
+    fg: p.normal,
+    muted: `color-mix(in srgb, ${p.normal} 65%, ${p.normalBg})`,
+    selBg: p.selectedBg,
+    selFg: p.current,
+    line: `color-mix(in srgb, ${p.normal} 30%, ${p.normalBg})`,
+    font: `9px "${p.font.replace(/"/g, '')}", Arial, sans-serif`,
+  });
+  const paint = () => paintGenFrame(frame, ML_W, ML_H, 'MEDIA LIBRARY');
+  void imagesReady.then(paint);
+}
+
 // ═════════════ video ═════════════
 // Opens below the other windows while a video plays (closing it hides it until the next
 // video). The picture shows through the transparent [data-video] area; double-click it for
@@ -1995,67 +2110,7 @@ if (has('pledit')) {
   }, 'Close');
   if (!has('gen')) close.style.background = '#888';
 
-  // gen.bmp's letters (A–Z, 7 px tall, variable width): selected row at y 88, each followed by
-  // a column of the background colour.
-  const letters = new Map<string, [number, number]>();
-  const readLetters = (img: HTMLImageElement) => {
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    const g = c.getContext('2d', { willReadFrequently: true })!;
-    g.drawImage(img, 0, 0);
-    if (c.height < 95) return;
-    const row = g.getImageData(0, 88, c.width, 1).data;
-    const px = (x: number) => `${row[x * 4]},${row[x * 4 + 1]},${row[x * 4 + 2]}`;
-    const bg = px(0);
-    let x = 1;
-    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
-      let end = x;
-      while (end < c.width && px(end) !== bg) end++;
-      letters.set(ch, [x, end - x]);
-      x = end + 1;
-    }
-  };
-  const paint = () => {
-    const img = images.get('gen');
-    if (!img?.naturalWidth) {
-      frame.fillStyle = '#000';
-      frame.fillRect(0, 0, W, VID_H);
-      frame.clearRect(11, 20, W - 19, VID_H - 34);
-      return;
-    }
-    if (!letters.size) readLetters(img);
-    const d = (sx: number, sy: number, w: number, h: number, x: number, y: number) => frame.drawImage(img, sx, sy, w, h, x, y, w, h);
-    frame.clearRect(0, 0, W, VID_H);
-    // Title: "VIDEO" over centre tiles, between the left / right end pieces.
-    const title = 'VIDEO';
-    const textW = [...title].reduce((a, ch) => a + (letters.get(ch)?.[1] ?? 5) + 1, -1);
-    const centreW = Math.ceil((textW + 4) / 25) * 25;
-    const cx = Math.round((W - centreW) / 2);
-    for (let x = 25; x < W - 25; x += 25) d(104, 0, 25, 20, x, 0);
-    d(26, 0, 25, 20, cx - 25, 0);
-    for (let x = cx; x < cx + centreW; x += 25) d(52, 0, 25, 20, x, 0);
-    d(78, 0, 25, 20, cx + centreW, 0);
-    d(0, 0, 25, 20, 0, 0);
-    d(130, 0, 25, 20, W - 25, 0);
-    let tx = cx + Math.round((centreW - textW) / 2);
-    for (const ch of title) {
-      const l = letters.get(ch);
-      if (l) d(l[0], 88, l[1], 7, tx, 4);
-      tx += (l?.[1] ?? 5) + 1;
-    }
-    // Sides: tiles, with the bottom pieces just above the bottom bar.
-    for (let y = 20; y < VID_H - 14 - 24; y += 29) {
-      d(127, 42, 11, 29, 0, y);
-      d(139, 42, 8, 29, W - 8, y);
-    }
-    d(158, 42, 11, 24, 0, VID_H - 14 - 24);
-    d(170, 42, 8, 24, W - 8, VID_H - 14 - 24);
-    for (let x = 125; x < W - 125; x += 25) d(127, 72, 25, 14, x, VID_H - 14);
-    d(0, 42, 125, 14, 0, VID_H - 14);
-    d(0, 57, 125, 14, W - 125, VID_H - 14);
-    frame.clearRect(11, 20, W - 19, VID_H - 34);
-  };
+  const paint = () => paintGenFrame(frame, W, VID_H, 'VIDEO');
   void imagesReady.then(paint);
   onState(() => {
     const url = state?.track?.url ?? '';
@@ -2080,6 +2135,9 @@ onDocs('keydown', (e) => {
     if (k === 'g' || k === 'e') {
       e.preventDefault();
       toggleWindow(k === 'g' ? 'eq' : 'pl');
+    } else if (k === 'l') {
+      e.preventDefault();
+      toggleMl();
     }
     return;
   }
