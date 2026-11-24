@@ -202,10 +202,10 @@ export interface YtPlayerApi {
 
 /** A Ctrl+K quick search hit: an entry of the player's playlist, or a YouTube Music song. */
 export interface QuickResult {
-  source: 'playlist' | 'youtube';
+  source: 'playlist' | 'youtube' | 'navidrome';
   /** playlist: the entry's index. */
   index?: number;
-  /** youtube: the song as a playlist entry. */
+  /** youtube, navidrome: the song as a playlist entry. */
   track?: Track;
   title: string;
   subtitle: string;
@@ -218,6 +218,8 @@ export interface QuickSearchApi {
   services(): Promise<ServiceSettings>;
   playlist(query: string): Promise<QuickResult[]>;
   youtube(query: string): Promise<QuickResult[]>;
+  /** Songs on the Navidrome server (rejects when it isn't connected). */
+  navidrome(query: string): Promise<QuickResult[]>;
   /** Plays the pick (`queue`: Shift+Enter, queues it instead) and closes the box. */
   choose(r: QuickResult, queue: boolean): void;
   close(): void;
@@ -250,6 +252,8 @@ export interface NavidromeWindowApi {
   onPosition(cb: (songId: string, seconds: number) => void): void;
   onRated(cb: (id: string, rating: number) => void): void;
   onShowLyrics(cb: () => void): void;
+  /** The player asks to save its playlist (these songs) as a server playlist. */
+  onSaveQueue(cb: (songIds: string[]) => void): void;
   /** Resolves to the number of tracks added. */
   enqueue(req: NdEnqueueRequest): Promise<number>;
   /** Stars or unstars; resolves to the new status. */
@@ -294,6 +298,10 @@ export interface NdPlayerApi {
   /** The Navidrome window's lyrics page wants the position (on) or no longer does (off). */
   onWatchPosition(cb: (on: boolean) => void): void;
   position(songId: string, seconds: number): void;
+  /** Opens the Navidrome window to save these songs (the player's playlist) as a playlist on the server. */
+  saveQueue(songIds: string[]): void;
+  /** The in-skin library panel's calls for Navidrome (src/main/navidrome/panel.ts). */
+  lib(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
 export type ContextAction =
@@ -317,7 +325,8 @@ export type ContextAction =
   | 'fullscreen'
   | 'ytm-radio'
   | 'ytm-like'
-  | 'ytm-browse';
+  | 'ytm-browse'
+  | 'nd-save-queue';
 
 /** The online services and whether each is on. Off = no windows, no network, menus hidden. */
 export interface ServiceSettings {

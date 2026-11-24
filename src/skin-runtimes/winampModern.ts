@@ -13,19 +13,23 @@
 // scripts as System events (onPlay, onTitleChange, onVolumeChanged…). Behaviour follows Winamp's
 // skinning documentation and Webamp's modern-skin engine (MIT) where the documentation is thin.
 import type { WalNode } from './wal/config';
-import { addStyles, bool, cfg, dispatch, groupdefs, instances, num, preloadImages, scripts, sk, state, warnOnce, xuitags } from './wal/ctx';
+import { addStyles, bool, cfg, dispatch, groupdefs, instances, num, preloadImages, scripts, sk, state, uiHooks, warnOnce, xuitags } from './wal/ctx';
 import {
   AlbumArt, AnimatedLayer, Button, Edit, GEOMETRY_ATTRS, Grid, Group, GuiObj, Layer, Layout, LayoutStatus, NStatesButton, installHitTest,
-  MenuObj, Placeholder, ProgressGrid, Rect, Slider, Status, Text, ToggleButton, type Ctor,
+  MenuObj, Placeholder, ProgressGrid, Rect, Slider, Status, Text, ToggleButton, onFontsLoaded, type Ctor,
 } from './wal/gui';
-import { ColorThemeList, ComponentHolder, EqVis, FallbackFrame, PlaylistView, Vis, componentKind, isFallbackFrame, styleTextButton } from './wal/components';
+import {
+  ColorThemeList, ComponentBucket, ComponentHolder, EqVis, FallbackFrame, PlaylistView, Vis, buckets, componentKind, hintTexts, isFallbackFrame, styleTextButton,
+} from './wal/components';
 import { classChain, classDef, parseMaki, type MakiClassDef } from './wal/makiParser';
 import { ScriptInstance, type MakiHost } from './wal/makiVm';
 import {
-  Application, BitList, Config, FileObj, List, MakiMap, PlDir, PlEdit, PopupMenu, Region, SystemObj, Timer, WinampConfig,
+  Application, BitList, Config, FileObj, List, MakiMap, PlDir, PlEdit, PopupMenu, Region, SystemObj, Timer, WinampConfig, XmlDoc,
   cfgAttrib, configAttributes, eqToMaki, hooks, makiToEq, trackInput,
 } from './wal/system';
-import { Container, containers, docs, loadSaved, onEveryDoc, setLayoutShownHook, setMain } from './wal/windows';
+import { Container, containers, docs, loadSaved, onEveryDoc, setLayoutShownHook, setMain, setScale } from './wal/windows';
+import { openMenu } from './wal/menus';
+import { installKeys } from './wal/keys';
 import { currentTheme, selectTheme, setOnThemeApplied, setupColorThemes, themeNames } from './wal/gamma';
 import { findContainer, videoContainer } from './wal/actions';
 
@@ -60,7 +64,7 @@ const host: MakiHost = {
     const chain = classChain(cls).map((n) => n.toLowerCase());
     const make: Record<string, () => object> = {
       timer: () => new Timer(), list: () => new List(), bitlist: () => new BitList(), map: () => new MakiMap(),
-      popupmenu: () => new PopupMenu(), region: () => new Region(), file: () => new FileObj(), xmldoc: () => new FileObj(),
+      popupmenu: () => new PopupMenu(), region: () => new Region(), file: () => new FileObj(), xmldoc: () => new XmlDoc(),
       config: () => singleton('config')!, winampconfig: () => singleton('winampconfig')!, application: () => singleton('application')!,
       pledit: () => singleton('pledit')!, pldir: () => singleton('pldir')!,
     };
@@ -97,7 +101,7 @@ const TAGS: Record<string, Ctor> = {
   'wasabi:text': Text, menu: MenuObj,
 };
 const HOLDERS = new Set(['component', 'windowholder']);
-const GROUPISH = new Set(['componentbucket', 'groupxfade', 'frame', 'wasabi:frame', 'grouplist', 'cfggroup', 'tabsheet', 'wasabi:tabsheet', 'mousetrap']);
+const GROUPISH = new Set(['groupxfade', 'frame', 'wasabi:frame', 'grouplist', 'cfggroup', 'tabsheet', 'wasabi:tabsheet', 'mousetrap']);
 /** Elements that aren't objects in a layout. */
 const NOT_OBJECTS = new Set(['groupdef', 'gammaset', 'gammagroup', 'accelerators', 'accelerator', 'skininfo', 'container', 'syscmds', 'snappoint', 'elements', 'cursor', 'elementalias']);
 
@@ -151,6 +155,7 @@ function newObject(tag: string, node: WalNode, jobs: Job[]): GuiObj | null {
     return f;
   }
   if (HOLDERS.has(tag)) return new ComponentHolder();
+  if (tag === 'componentbucket') return new ComponentBucket(bucketGroup);
   if (tag === 'colorthemes:list') return new ColorThemeList(themeNames, currentTheme, selectTheme);
   if (tag === 'colorthemes:mgr') return new Placeholder();
   const C = TAGS[tag];
@@ -300,6 +305,40 @@ function runJobs(jobs: Job[]): void {
       console.error('[wal]', err);
     }
   }
+}
+
+/** An item of a component bucket: an instance of a groupdef, with its scripts running. */
+function bucketGroup(id: string): Group | null {
+  if (!groupdefs.has(id.toLowerCase())) return null;
+  const jobs: Job[] = [];
+  const g = new Group();
+  g.id = id;
+  fillGroup(g, id, jobs);
+  allObjects.add(g);
+  bindObject(g);
+  markLive(g);
+  queueMicrotask(() => runJobs(jobs));
+  return g;
+}
+
+/** Groupdef ids of a window type (a component bucket's wndtype), in the skin's order. */
+function groupdefsOfType(type: string): string[] {
+  const t = type.toLowerCase();
+  return [...groupdefs.entries()].filter(([, n]) => (n.a.windowtype ?? '').toLowerCase() === t).map(([id]) => n2id(id));
+}
+const n2id = (id: string) => groupdefs.get(id)?.a.id ?? id;
+
+/** CB_PREV / CB_NEXT…: the bucket the button names (cbtarget), else the one in its layout. */
+function bucketAction(action: string, from: GuiObj | null): void {
+  const lay = from?.layout();
+  const want = (from?.a.cbtarget ?? '').toLowerCase();
+  const inLay = buckets.filter((b) => b.layout() === lay);
+  const b = (want && buckets.find((x) => x.id.toLowerCase() === want)) || inLay[0] || buckets.find((x) => x.layout()?.container?.visible) || buckets[0];
+  if (!b) return;
+  if (action === 'CB_PREV') b.scrollBy(-1);
+  else if (action === 'CB_NEXT') b.scrollBy(1);
+  else if (action === 'CB_PREVPAGE') b.scrollPage(-1);
+  else b.scrollPage(1);
 }
 
 /** System.newGroup(id): a group not yet in a layout (its script calls init(parent) on it). */
@@ -499,6 +538,7 @@ async function start(): Promise<void> {
   addStyles();
   onEveryDoc(trackInput);
   onEveryDoc(installHitTest);
+  onEveryDoc(installKeys);
   await Promise.all([loadScripts(), preloadImages()]);
   // Stored values (scripts' private settings, window places) arrive with the first player state.
   await firstState();
@@ -506,7 +546,14 @@ async function start(): Promise<void> {
   registerDefs(cfg.root);
   setOnThemeApplied(() => allObjects.forEach((o) => o.draw()));
   setupColorThemes();
+  uiHooks.openMenu = openMenu;
+  uiHooks.setScale = setScale;
+  uiHooks.bucketAction = bucketAction;
+  hintTexts.add(() => {
+    for (const o of allObjects) if (o instanceof Text && (o.a.display ?? '').toLowerCase() === 'componentbucket') o.update();
+  });
   const jobs = buildContainers();
+  for (const b of buckets) b.fill(groupdefsOfType);
   const main = pickMain();
   setMain(main);
   if (!main) {
@@ -525,6 +572,8 @@ async function start(): Promise<void> {
   runJobs(jobs);
   updateObjects();
   for (const c of containers) c.start();
+  // Text sizes measured before the skin's fonts loaded are redone with them.
+  onFontsLoaded(() => allObjects.forEach((o) => o instanceof Text && o.draw()));
   // Ctrl+B (YouTube Music in the skin): the skin's Media Library window, when it has one.
   const ml = findContainer('ml');
   if (ml && sk.library?.onToggle) sk.library.onToggle(() => ml.toggle());

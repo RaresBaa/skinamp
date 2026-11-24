@@ -115,6 +115,8 @@ const api: PlayerApi = {
       ipcRenderer.on('nd:watch-position', (_e, on: boolean) => cb(on));
     },
     position: (songId, seconds) => ipcRenderer.send('nd:position', songId, seconds),
+    saveQueue: (songIds) => ipcRenderer.send('nd:save-queue', songIds),
+    lib: (method, ...args) => ipcRenderer.invoke('nd:lib', method, ...args),
   },
   ytm: {
     load: (videoId, autoplay) => ipcRenderer.send('ytm:load', videoId, autoplay),

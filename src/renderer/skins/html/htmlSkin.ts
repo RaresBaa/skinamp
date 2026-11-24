@@ -16,6 +16,12 @@ import { onServices } from '../../core/services';
 
 /** What skinamp.library may ask of the player (main/ytmusic/index.ts checks the arguments). */
 const LIB_METHODS = new Set(['account', 'home', 'search', 'browse', 'library', 'more', 'lyrics', 'enqueue']);
+/** "nd.home"…: the same calls for Navidrome. */
+const libMethod = (m: string): ['ytm' | 'nd', string] | null => {
+  const nd = m.startsWith('nd.');
+  const name = nd ? m.slice(3) : m;
+  return LIB_METHODS.has(name) ? [nd ? 'nd' : 'ytm', name] : null;
+};
 
 const SPECTRUM_BANDS = 64;
 const WAVE_SAMPLES = 256;
@@ -121,13 +127,15 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     });
   };
   let ytOn = false;
+  let ndOn = false;
   const offs = [
     core.onAny(pushState),
     core.on('video', placeVideo),
     core.on('fullscreen', placeVideo),
     onServices((s) => {
       ytOn = s.ytMusic;
-      if (skinReady) send({ type: 'services', ytMusic: ytOn });
+      ndOn = s.navidrome;
+      if (skinReady) send({ type: 'services', ytMusic: ytOn, navidrome: ndOn });
     }),
   ];
 
@@ -281,7 +289,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         coverSentFor = '';
         // Before the first state, so skins can read their storage from the first 'state' event.
         send({ type: 'storage', data: storage.all() });
-        send({ type: 'services', ytMusic: ytOn });
+        send({ type: 'services', ytMusic: ytOn, navidrome: ndOn });
         send({ type: 'state', state: snapshot() });
         clearTimeout(fallbackShow);
         show();
@@ -344,8 +352,9 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         const id = Number(m.id);
         const method = m.method;
         const args = Array.isArray(m.args) ? m.args.slice(0, 3) : [];
-        if (!Number.isInteger(id) || typeof method !== 'string' || !LIB_METHODS.has(method)) break;
-        void window.api.ytm.lib(method, ...args).then(
+        const route = typeof method === 'string' ? libMethod(method) : null;
+        if (!Number.isInteger(id) || !route) break;
+        void (route[0] === 'nd' ? window.api.nd.lib(route[1], ...args) : window.api.ytm.lib(route[1], ...args)).then(
           (value) => send({ type: 'lib-result', id, ok: true, value }),
           (err) => send({ type: 'lib-result', id, ok: false, error: String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }),
         );

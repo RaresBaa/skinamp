@@ -352,11 +352,15 @@ async function deletePlaylist(p: NdItem): Promise<void> {
 let editing: { id: string; songs: NdItem[] } | null = null;
 
 async function moveEntry(i: number, by: -1 | 1): Promise<void> {
+  await moveEntryTo(i, i + by);
+}
+
+/** Moves the entry at `i` so it ends up at position `j` (drag and drop, Alt+arrows). */
+async function moveEntryTo(i: number, j: number): Promise<void> {
   if (!editing) return;
   const ids = editing.songs.map((s) => s.id);
-  const j = i + by;
-  if (j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
+  if (i === j || i < 0 || j < 0 || i >= ids.length || j >= ids.length) return;
+  ids.splice(j, 0, ...ids.splice(i, 1));
   const id = editing.id;
   if (await edit(() => nd.reorderPlaylist(id, ids))) {
     await refresh();
@@ -509,6 +513,41 @@ function interactive(node: HTMLElement, it: NdItem, list: NdItem[] | null, at?: 
   };
 }
 
+/** Rows of an editable playlist can be dragged to a new place (a line shows where it lands). */
+const ENTRY_TYPE = 'application/x-nd-entry';
+function dragToReorder(r: HTMLElement, at: number): void {
+  r.draggable = true;
+  r.addEventListener('dragstart', (e) => {
+    e.dataTransfer?.setData(ENTRY_TYPE, String(at));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    r.classList.add('dragging');
+  });
+  r.addEventListener('dragend', () => {
+    r.classList.remove('dragging');
+    for (const x of pageEl.querySelectorAll('.drop-before, .drop-after')) x.classList.remove('drop-before', 'drop-after');
+  });
+  const below = (e: DragEvent) => e.clientY > r.getBoundingClientRect().top + r.offsetHeight / 2;
+  r.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes(ENTRY_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const after = below(e);
+    r.classList.toggle('drop-after', after);
+    r.classList.toggle('drop-before', !after);
+  });
+  r.addEventListener('dragleave', () => r.classList.remove('drop-before', 'drop-after'));
+  r.addEventListener('drop', (e) => {
+    const from = Number(e.dataTransfer?.getData(ENTRY_TYPE));
+    r.classList.remove('drop-before', 'drop-after');
+    if (!Number.isInteger(from)) return;
+    e.preventDefault();
+    // Where it goes, counted after it leaves its place.
+    let to = at + (below(e) ? 1 : 0);
+    if (from < to) to--;
+    void moveEntryTo(from, to);
+  });
+}
+
 /** A song row; on an album page it shows the track number instead of the cover. `at`: editable playlist position. */
 function row(it: NdItem, list: NdItem[] | null, numbered: boolean, at?: number): HTMLElement {
   const r = el('div', `row ${it.kind}${numbered ? ' numbered' : ''}${it.kind === 'episode' && !playable(it) ? ' unavailable' : ''}`);
@@ -531,6 +570,7 @@ function row(it: NdItem, list: NdItem[] | null, numbered: boolean, at?: number):
     acts.append(iconButton('⤓', 'Download on the server', () => void downloadEpisode(it)));
   }
   if (at !== undefined && editing) {
+    dragToReorder(r, at);
     const last = editing.songs.length - 1;
     const up = iconButton('↑', 'Move up (Alt+↑)', () => void moveEntry(at, -1));
     const down = iconButton('↓', 'Move down (Alt+↓)', () => void moveEntry(at, 1));
@@ -979,6 +1019,16 @@ nd.onRated(showRating);
 nd.onPosition(followLyrics);
 nd.onShowLyrics(() => {
   if (account.connected && current.kind !== 'lyrics') navigate({ kind: 'lyrics' });
+});
+// The player's "Save the playlist to the server…": a new playlist with its Navidrome songs.
+nd.onSaveQueue((ids) => {
+  const go = () => {
+    if (!account.connected) return toast('Connect to your server first, then save the playlist again from the player menu', true);
+    void newPlaylist({ songIds: ids }, `the player's ${ids.length === 1 ? 'song' : `${ids.length} songs`}`);
+  };
+  // Right after the window opened, the account is still being read.
+  if (account.connected) go();
+  else void refreshAccount().then(go);
 });
 nd.onNowPlaying((id) => {
   const changed = id !== nowPlaying;

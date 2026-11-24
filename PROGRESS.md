@@ -3,6 +3,92 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-24 (the known gaps: `.wal`, local gapless, Navidrome; window dragging; smaller package)
+
+### Done: dragging skins with the mouse
+
+- **WMP skins:** a press on a picture that is a disabled BUTTON (skins use those as plain images) or that
+  misses a button's pixels now drags the window (`ButtonBase.dragsWindow`, `runtime.ts`). Measured over
+  the test skins: 97–100 % of each skin's painted area drags; what's left are real controls.
+- **`.wal` skins:** only objects that are interactive (buttons, sliders, edits, components…) block a
+  move; a layer a script merely watches no longer does (CornerAmp Redux: 9 % → 75 % of its area).
+- **Drags that never ended:** Wasabi objects stop `mouseup` from bubbling, so a drag (window, slider,
+  playlist rows) could keep following the mouse after the button was released. Every drag now listens
+  in the capture phase (`wal/gui.ts`, `wal/windows.ts`, `wal/components.ts`, the SDK's `startDrag`).
+
+### Done: `.wal` gaps
+
+- **Winamp's own menus** (`wal/menus.ts`): File, Play, Options (colour themes, double size, EQ, …),
+  Windows, Help, and the playlist's File / Playlist / Selection / Sort menus, built from the player's
+  commands with their keys shown; the skin's menu-bar titles, SYSMENU and `MENUHOTKEY_*` open them.
+- **Accelerators** (`wal/keys.ts`): the skin's `<accelerators>` sections for the layout or its visible
+  groups, then Winamp's own keys (Z X C V B, L, Ctrl+D, Alt+G/E/L, R, S, arrows…).
+- **Regions** (`wal/region.ts`): `region=` on layers, `setRegion`, `setRegionFromMap`, and the Region
+  class (from a bitmap or a map, offset, stretch, add, subtract, rectangles, bounding box). Clicks
+  outside an object's region pass through; the picture is masked.
+- **Active / inactive alpha** of layouts follows window focus.
+- **Double size** (`scale`, Ctrl+D, `DOUBLESIZE` actions): every window scales, keeping its place
+  relative to the main window; remembered.
+- **Component bucket** (thinger): the skin's `wndtype` groupdefs, or icons for the playlist, Media
+  Library, video, AVS and EQ windows (the skin's `winamp.thinger.*` bitmaps); scrolling and the MAKI
+  methods; hover hints in the skin's hint text.
+- **Playlist:** drag rows to reorder (a selection moves together), Ctrl+A, select all / none / invert,
+  remove / crop selected, sort.
+- **`File` / `XmlDoc`:** the importer now packages the skin's `.xml` / `.txt` / `.ini` files (up to
+  2 MB), and scripts can read and parse them (`parser_*` callbacks).
+- **TrueType sizes:** measured from the font's own ascent + descent instead of a fixed 0.82 × factor,
+  and redrawn once web fonts finish loading.
+
+### Done: gapless local files
+
+- `PlayerCore` keeps a second, hidden `<audio>` for the next local or Navidrome track (`media://track`,
+  `media://nd`, `media://nd-ep`), wired into the same EQ / preamp chain. It starts 15 ms before the
+  current track ends; the main element then takes the song over at the same position (seeking until
+  they're within 12 ms) with an 8 ms crossfade, so effects, visualizers and skins keep using the one
+  element. Pause, stop, seek, a new load or an error cancel the handoff.
+
+### Done: Navidrome gaps
+
+- **Podcast episodes** play through `media://nd-ep/` and are no longer sent as songs for now-playing and
+  scrobbles; Ctrl+H on one explains that episodes can't be starred.
+- **Drag to reorder** on a playlist page (besides ↑ / ↓).
+- **Save the player's playlist to the server** (right-click → Navidrome → *Save the playlist to the
+  server…*): its Navidrome songs become a new server playlist.
+- **In-skin browsing** (Ctrl+B panel): a YT / ND switch with Starred, Playlists, Albums and Artists,
+  search, pages, lyrics (`main/navidrome/panel.ts` converts the server's pages).
+- **Ctrl+K** searches the server too (with covers).
+
+### Done: smaller package
+
+- `build.electronLanguages: ["en-US"]`: the packaged app ships one Chromium locale instead of 55
+  (`locales/` 49 MB → 0.5 MB).
+
+### Verified
+
+- `tsc`, `npm test` (new: playlist block moves, Region maths).
+- `electron-builder --dir`: `release/win-unpacked/locales` holds only `en-US.pak`. (The installer and
+  zip in `release/` weren't rebuilt.)
+- Earlier in the session, with scratch profiles: harness renders of the five `.wal` skins (menus,
+  keys, double size, bucket, regions); drag coverage measured over all WMP test skins and the `.wal`
+  skins; `tests/harness/local-gapless.mjs` (two sine WAVs, longest silence at the join, skew, the main
+  element taking over); a fake Subsonic server for the Navidrome changes (14 checks).
+- Real mouse (SetCursorPos / mouse_event): CornerAmp Redux and the tutorial skin dragged and stopped
+  following the mouse after release.
+
+### Not verified
+
+- One real-mouse grab of the tutorial skin near its bottom edge failed; that spot is solid in the
+  harness and in the app's frame, and the later runs of that test couldn't find the app's window at
+  all, so it looks like the test setup. Stopped there at the user's request (no more tests on their
+  desktop). The real-mouse WMP drag wasn't repeated.
+- The harness, gapless and Navidrome checks weren't re-run after the last edits.
+- TrueType sizes against real Winamp; Linux / macOS.
+
+### Known gaps
+
+- AVS presets are dropped: the AVS window shows the spectrum.
+- Layout `desktopalpha` (per-pixel transparency against the desktop) beyond what the window already does.
+
 ## 2026-11-24 (Winamp 3 / 5 modern skins: `.wal` importer, runtime and MAKI interpreter)
 
 ### Done

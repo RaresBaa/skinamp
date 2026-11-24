@@ -4,7 +4,8 @@
 // pixels, or with relatx / relaty / relatw / relath = 1 counted from the parent's right / bottom
 // edge (relat = 2: percent of the parent), and the computed box is kept in L / T / W / H.
 import type { WalNode } from './config';
-import { bitmap, bool, cssColor, dispatch, formatTime, handles, num, opaqueAt, paint, sk, state, warnOnce } from './ctx';
+import { bitmap, bool, cssColor, dispatch, formatTime, handles, num, opaqueAt, paint, sk, state, uiHooks, uiScale, warnOnce } from './ctx';
+import { Region } from './region';
 import type { Container } from './windows';
 import { runAction } from './actions';
 
@@ -96,8 +97,11 @@ export abstract class GuiObj {
         if (value) this.el.title = value;
         else this.el.removeAttribute('title');
         return true;
+      case 'activealpha': case 'inactivealpha':
+        this.applyAlpha();
+        return true;
       case 'minimum_w': case 'minimum_h': case 'maximum_w': case 'maximum_h':
-      case 'move': case 'resize': case 'sysregion': case 'activealpha': case 'inactivealpha':
+      case 'move': case 'resize': case 'sysregion':
       case 'instance_id': case 'instanceid':
         return true;
       default:
@@ -175,8 +179,40 @@ export abstract class GuiObj {
     if (changed && this.live) dispatch(this, 'onsetvisible', [on]);
   }
 
+  /** Whether this object's window has the focus (activealpha / inactivealpha pick the alpha). */
+  focused = true;
   applyAlpha(): void {
-    this.el.style.opacity = this.alpha >= 255 ? '' : String(this.alpha / 255);
+    const a = this.a;
+    const which = this.focused ? a.activealpha : a.inactivealpha;
+    const set = which != null && which !== '';
+    const alpha = set ? Math.max(0, Math.min(255, num(which, 255))) : this.alpha;
+    this.el.style.opacity = alpha >= 255 ? '' : String(alpha / 255);
+    // Invisible for the window's state: not there for the mouse either (Winamp's sysmenu
+    // buttons come in an active and an inactive copy, one above the other).
+    if (set && !this.ghost) this.el.style.pointerEvents = alpha <= 0 ? 'none' : '';
+  }
+  /** The window gained or lost the focus. */
+  setActive(on: boolean): void {
+    this.focused = on;
+    if (this.a.activealpha != null || this.a.inactivealpha != null) this.applyAlpha();
+    if (this instanceof Group) for (const c of this.children) c.setActive(on);
+  }
+
+  // ───── regions ─────
+
+  /** The shape this object is cut to (setRegion, a layer's region="…"), in its own coordinates. */
+  region: Region | null = null;
+  setRegion(r: Region | null): void {
+    this.region = r;
+    Region.apply(this.el, r);
+  }
+  /** Is a point (client coordinates) inside the region, if the object has one? */
+  inRegion(cx: number, cy: number): boolean {
+    if (!this.region) return true;
+    const r = this.el.getBoundingClientRect();
+    const sx = r.width / Math.max(1, this.W) || 1;
+    const sy = r.height / Math.max(1, this.H) || 1;
+    return this.region.contains((cx - r.left) / sx, (cy - r.top) / sy);
   }
 
   /** The layout this object is in. */
@@ -265,7 +301,7 @@ export abstract class GuiObj {
     const lay = this.layout();
     if (!lay) return [e.offsetX, e.offsetY];
     const r = lay.el.getBoundingClientRect();
-    return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)];
+    return [Math.round((e.clientX - r.left) / uiScale), Math.round((e.clientY - r.top) / uiScale)];
   }
 
   protected mouseDown(_e: MouseEvent, _x: number, _y: number): void {}
@@ -279,8 +315,10 @@ export abstract class GuiObj {
         if (!bool(m)) return;
         break;
       }
-      // Controls, and objects a script reacts to clicks on, never move the window.
-      if (o.interactive || handles(o, 'onleftbuttondown', 'onleftbuttonup', 'onleftbuttondblclk', 'onmousemove')) return;
+      // Controls never move the window. Objects a script reacts to clicks on still do, as in
+      // Wasabi: skins that don't want that say move="0" (CornerAmp's script watches its
+      // background layers' clicks to snap the moved window to a screen corner).
+      if (o.interactive) return;
       const rz = o.a.resize;
       if (rz && rz !== '0') {
         o.layout()?.container?.startResize(e, rz);
@@ -425,9 +463,11 @@ export abstract class GuiObj {
   m_ismouseoverrect() { return this.el.matches(':hover'); }
   m_ismouseover() { return this.el.matches(':hover'); }
   m_getinterface() { return null; }
-  m_setregion() {}
-  m_setregionfrommap() {}
-  m_getregion() { return null; }
+  m_setregion(r: Region | null) { this.setRegion(r instanceof Region ? r.copy() : null); }
+  m_setregionfrommap(map: { pixelData?: () => ImageData | null } | null, threshold: number, reversed: boolean) {
+    this.setRegion(new Region().fromValues(map?.pixelData?.() ?? null, Number(threshold) || 0, !!reversed));
+  }
+  m_getregion() { return this.region?.copy() ?? null; }
   m_isactive() { return true; }
   m_getmouseposx() { return 0; }
   m_getmouseposy() { return 0; }
@@ -593,8 +633,8 @@ export class Layout extends Group {
   m_setendmovenresize() {}
   m_setdesktopalpha() {}
   m_getdesktopalpha() { return true; }
-  m_getscale() { return 1; }
-  m_setscale() {}
+  m_getscale() { return uiScale; }
+  m_setscale(s: number) { uiHooks.setScale(Number(s) >= 1.5 ? 2 : 1); }
   m_settransparency(a: number) { this.m_setalpha(a); }
   m_gettransparency() { return this.alpha; }
   override m_resize(x: number, y: number, w: number, h: number) {
@@ -627,7 +667,11 @@ export class Layer extends GuiObj {
         this.tile = bool(value);
         this.draw();
         return true;
-      case 'inactiveimage': case 'region': case 'resize_cursor': case 'dblclickaction': case 'nativealpha':
+      case 'region':
+        this.a.region = value;
+        this.setRegion(value ? new Region().fromBitmap(value) : null);
+        return true;
+      case 'inactiveimage': case 'resize_cursor': case 'dblclickaction': case 'nativealpha':
         this.a[key] = value;
         return true;
     }
@@ -969,6 +1013,7 @@ export function displayText(display: string, o?: Text): string {
     case 'vol': case 'volume': return s ? `${Math.round(s.volume * 100)}%` : '';
     case 'componentname': case 'title': return o?.layout()?.container?.name ?? '';
     case 'lyrics': return '';
+    case 'componentbucket': return uiHooks.bucketHint;
     default: return '';
   }
 }
@@ -983,6 +1028,33 @@ export function songInfo(): string {
 
 let measurer: CanvasRenderingContext2D | null = null;
 const measureCtx = () => (measurer ??= document.createElement('canvas').getContext('2d')!);
+
+/**
+ * Wasabi's font sizes are cell heights (Windows' CreateFont with a positive height: ascent plus
+ * descent), not em sizes as in CSS. The CSS size that gives that cell, per font.
+ */
+const cellRatio = new Map<string, number>();
+export function cssFontSize(family: string, size: number): number {
+  let r = cellRatio.get(family);
+  if (r == null) {
+    const g = measureCtx();
+    g.font = `100px ${family}`;
+    const m = g.measureText('Hg');
+    const cell = (m.fontBoundingBoxAscent ?? 0) + (m.fontBoundingBoxDescent ?? 0);
+    r = cell > 0 ? 100 / cell : 0.87;
+    // A skin font that hasn't loaded yet measures as the fallback: ask again later.
+    const first = family.split(',')[0].trim();
+    if (!first.startsWith('wal-font-') || document.fonts.check(`100px ${first}`)) cellRatio.set(family, r);
+  }
+  return Math.round(size * r);
+}
+/** Skin fonts finishing loading: sizes measured with the fallback are measured again. */
+export function onFontsLoaded(fn: () => void): void {
+  void document.fonts.ready.then(() => {
+    cellRatio.clear();
+    fn();
+  });
+}
 
 export class Text extends GuiObj {
   static override makiClass = 'Text';
@@ -1074,9 +1146,8 @@ export class Text extends GuiObj {
     } else {
       const f = window.WAL.fonts[(a.font ?? '').toLowerCase()];
       const family = f?.kind === 'ttf' ? `${f.family}, Arial, sans-serif` : a.font ? `"${a.font}", Arial, sans-serif` : 'Arial, sans-serif';
-      // Wasabi's font sizes are pixel heights of the font, a bit larger than CSS px for most fonts.
       const size = num(a.fontsize, 12);
-      inner.style.font = `${bool(a.bold) ? 'bold ' : ''}${bool(a.italic) ? 'italic ' : ''}${Math.max(6, Math.round(size * 0.82))}px ${family}`;
+      inner.style.font = `${bool(a.bold) ? 'bold ' : ''}${bool(a.italic) ? 'italic ' : ''}${Math.max(6, cssFontSize(family, size))}px ${family}`;
       inner.style.color = cssColor(a.color, '#fff');
       const sc = cssColor(a.shadowcolor);
       inner.style.textShadow = sc ? `${num(a.shadowx, 1)}px ${num(a.shadowy, 1)}px 0 ${sc}` : '';
@@ -1224,16 +1295,23 @@ export class Slider extends GuiObj {
     Object.assign(this.thumb.style, { left: `${x}px`, top: `${y}px`, width: `${tb.w}px`, height: `${tb.h}px` });
     paint(this.thumb, tb);
   }
-  private valueAt(e: MouseEvent, grab: number): number {
+  /** The slider's box in its own units (the page draws it at uiScale). */
+  private box(): { left: number; top: number; width: number; height: number } {
     const r = this.el.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width / uiScale, height: r.height / uiScale };
+  }
+  private valueAt(e: MouseEvent, grab: number): number {
+    const r = this.box();
+    const cx = (e.clientX - r.left) / uiScale;
+    const cy = (e.clientY - r.top) / uiScale;
     const tb = bitmap(this.a.thumb);
     let f: number;
     if (this.vertical()) {
       const span = Math.max(1, r.height - (tb?.h ?? 0));
-      f = 1 - (e.clientY - r.top - grab) / span;
+      f = 1 - (cy - grab) / span;
     } else {
       const span = Math.max(1, r.width - (tb?.w ?? 0));
-      f = (e.clientX - r.left - grab) / span;
+      f = (cx - grab) / span;
     }
     f = Math.max(0, Math.min(1, f));
     return Math.round(this.low + f * (this.high - this.low));
@@ -1241,24 +1319,26 @@ export class Slider extends GuiObj {
   protected override mouseDown(e: MouseEvent): void {
     e.preventDefault();
     const tb = bitmap(this.a.thumb);
-    const r = this.el.getBoundingClientRect();
+    const r = this.box();
+    const cx = (e.clientX - r.left) / uiScale;
+    const cy = (e.clientY - r.top) / uiScale;
     // Grab the thumb where it was clicked; a click elsewhere centres it there.
     const f = Math.max(0, Math.min(1, this.frac()));
     const tx = this.vertical() ? (1 - f) * Math.max(0, r.height - (tb?.h ?? 0)) : f * Math.max(0, r.width - (tb?.w ?? 0));
-    const inThumb = this.vertical() ? e.clientY - r.top >= tx && e.clientY - r.top < tx + (tb?.h ?? 0) : e.clientX - r.left >= tx && e.clientX - r.left < tx + (tb?.w ?? 0);
-    const grab = inThumb ? (this.vertical() ? e.clientY - r.top - tx : e.clientX - r.left - tx) : (this.vertical() ? tb?.h ?? 0 : tb?.w ?? 0) / 2;
+    const inThumb = this.vertical() ? cy >= tx && cy < tx + (tb?.h ?? 0) : cx >= tx && cx < tx + (tb?.w ?? 0);
+    const grab = inThumb ? (this.vertical() ? cy - tx : cx - tx) : (this.vertical() ? tb?.h ?? 0 : tb?.w ?? 0) / 2;
     this.dragging = true;
     this.userSet(this.valueAt(e, grab), false);
     const doc = this.el.ownerDocument;
     const move = (ev: MouseEvent) => this.userSet(this.valueAt(ev, grab), false);
     const up = (ev: MouseEvent) => {
-      doc.removeEventListener('mousemove', move);
-      doc.removeEventListener('mouseup', up);
+      doc.removeEventListener('mousemove', move, true);
+      doc.removeEventListener('mouseup', up, true);
       this.dragging = false;
       this.userSet(this.valueAt(ev, grab), true);
     };
-    doc.addEventListener('mousemove', move);
-    doc.addEventListener('mouseup', up);
+    doc.addEventListener('mousemove', move, true);
+    doc.addEventListener('mouseup', up, true);
   }
   /** A position chosen by the user: events, then the slider's action. */
   userSet(v: number, final: boolean): void {
@@ -1420,16 +1500,23 @@ export class MenuObj extends GuiObj {
   }
   protected override mouseDown(e: MouseEvent): void {
     e.preventDefault();
-    this.show('down');
+    this.open();
   }
-  protected override click(): void {
-    this.show('hover');
-    sk.window.menu();
+  /** Winamp's menu named by menu="WA5:File"…, below this title (the player's menu otherwise). */
+  open(): void {
+    this.show('down');
+    const r = this.el.getBoundingClientRect();
+    const v = this.el.ownerDocument.defaultView ?? window;
+    const at: [number, number] = [Math.round(v.screenX + r.left), Math.round(v.screenY + r.bottom)];
+    if (!uiHooks.openMenu(this.a.menu ?? '', at, () => this.show(this.el.matches(':hover') ? 'hover' : 'normal'))) {
+      sk.window.menu();
+      this.show('normal');
+    }
   }
   m_getmenuid() { return this.a.menu ?? ''; }
   m_setmenu(id: string) { this.a.menu = String(id); }
   m_getmenu() { return this.a.menu ?? ''; }
-  m_spawnmenu() { sk.window.menu(); }
+  m_spawnmenu() { this.open(); }
   m_cancelmenu() {}
   m_setnormalid(id: string) { this.a.normal = String(id); }
   m_sethoverid(id: string) { this.a.hover = String(id); }
@@ -1473,7 +1560,7 @@ export class Edit extends GuiObj {
       this.a[key] = value;
       this.el.style.color = cssColor(this.a.color, '#fff');
       this.el.style.background = cssColor(this.a.bgcolor, '');
-      this.el.style.fontSize = `${num(this.a.fontsize, 12) * 0.82}px`;
+      this.el.style.fontSize = `${cssFontSize('Arial', num(this.a.fontsize, 12))}px`;
       return true;
     }
     return super.setXml(key, value);
@@ -1489,7 +1576,7 @@ export class Edit extends GuiObj {
 export class LayoutStatus extends GuiObj {
   static override makiClass = 'LayoutStatus';
   m_callme(cmd: string) {
-    if (String(cmd).toLowerCase() === '{system}') sk.window.menu();
+    if (String(cmd).toLowerCase() === '{system}' && !uiHooks.openMenu('WA5:Main', null)) sk.window.menu();
   }
 }
 
@@ -1511,6 +1598,7 @@ function pick(d: Document, x: number, y: number): HTMLElement | null {
   for (const el of d.elementsFromPoint(x, y)) {
     const o = (el as unknown as { walObj?: GuiObj }).walObj;
     if (!o) continue;
+    if (!o.inRegion(x, y)) continue;
     const solid = opaqueAt(el as HTMLElement, x, y);
     if (solid === true) return el as HTMLElement;
     if (solid === false) continue;

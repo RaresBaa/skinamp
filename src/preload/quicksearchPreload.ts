@@ -6,6 +6,7 @@ const api: QuickSearchApi = {
   services: () => ipcRenderer.invoke('qs:services'),
   playlist: (query) => ipcRenderer.invoke('qs:playlist', query),
   youtube: (query) => ipcRenderer.invoke('qs:youtube', query),
+  navidrome: (query) => ipcRenderer.invoke('qs:navidrome', query),
   choose: (r, queue) => ipcRenderer.send('qs:choose', r, queue),
   close: () => ipcRenderer.send('qs:close'),
   onReset: (cb) => {

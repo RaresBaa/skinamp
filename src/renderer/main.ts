@@ -6,7 +6,7 @@ import { installVideoFullscreen } from './core/videoFullscreen';
 import { YtRemote } from './core/ytRemote';
 import { currentServices } from './core/services';
 import { ytmVideoId } from '../shared/ytmusic';
-import { ndSongId } from '../shared/navidrome';
+import { isNdStream, ndEpisodeId, ndSongId } from '../shared/navidrome';
 import { installNdScrobbler } from './core/ndScrobble';
 import type { Track } from '../shared/api';
 import { getMainShell, initWindowShell, setInputDebug } from './shell/windowShell';
@@ -254,7 +254,7 @@ const ND_OFF = 'Navidrome is turned off (right-click → Settings)';
 /** A track of a turned-off service: why it can't play, or null. */
 function offReason(url: string): string | null {
   if (!services.ytMusic && ytmVideoId(url)) return YTM_OFF;
-  if (!services.navidrome && ndSongId(url)) return ND_OFF;
+  if (!services.navidrome && isNdStream(url)) return ND_OFF;
   return null;
 }
 
@@ -289,6 +289,7 @@ async function toggleLike(): Promise<void> {
     }
     return;
   }
+  if (t && ndEpisodeId(t.url)) return toast('Podcast episodes can\'t be starred (Subsonic stars songs, albums and artists)', 5000);
   const videoId = t ? ytmVideoId(t.url) : null;
   if (!t || !videoId) return toast('Only YouTube Music and Navidrome songs can be liked');
   if (!services.ytMusic) return toast(YTM_OFF, 5000);
@@ -390,6 +391,13 @@ async function boot(): Promise<void> {
         return void startRadio();
       case 'ytm-like':
         return void toggleLike();
+      case 'nd-save-queue': {
+        if (!services.navidrome) return toast(ND_OFF, 5000);
+        // Only songs are the server's to put in a playlist (not local files, stations or episodes).
+        const ids = player.playlist.map((t) => ndSongId(t.url)).filter((id): id is string => !!id);
+        if (!ids.length) return toast('The playlist has no Navidrome songs to save', 5000);
+        return window.api.nd.saveQueue(ids);
+      }
       case 'ytm-browse':
         if (!services.ytMusic) return toast(YTM_OFF, 5000);
         // The built-in skin has no look of its own to browse in: the YouTube Music window.

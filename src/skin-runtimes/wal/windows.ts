@@ -4,11 +4,12 @@
 // and to the screen edges, and the ones docked to the main window move with it, as in Winamp.
 // Visibility, current layout and position are remembered in skinamp.storage.
 import type { WalNode } from './config';
-import { bool, dispatch, num, sk } from './ctx';
+import { bool, dispatch, num, setUiScale, sk, uiScale } from './ctx';
 import type { Layout } from './gui';
 
 const SNAP = 10;
 const STORE_KEY = 'wal:windows';
+const SCALE_KEY = 'wal:scale';
 
 interface Saved {
   v?: boolean;
@@ -23,6 +24,24 @@ export function loadSaved(): void {
   } catch {
     saved = {};
   }
+  const sc = Number(sk.storage.get(SCALE_KEY));
+  if (sc === 2) setUiScale(2);
+}
+
+/** Double size (Ctrl+D): every window at twice its size, the docked ones kept docked. */
+export function setScale(s: number): void {
+  const old = uiScale;
+  if (s === old || !(s > 0)) return;
+  syncMain();
+  const m = mainContainer?.pos ?? [window.screenX, window.screenY];
+  setUiScale(s);
+  for (const c of containers) {
+    if (c === mainContainer || !c.pos) continue;
+    c.pos = [Math.round(m[0] + ((c.pos[0] - m[0]) * s) / old), Math.round(m[1] + ((c.pos[1] - m[1]) * s) / old)];
+  }
+  for (const c of containers) c.rescale();
+  sk.storage.set(SCALE_KEY, String(s));
+  save();
 }
 let saveTimer = 0;
 function save(): void {
@@ -156,6 +175,7 @@ export class Container {
   }
 
   private mountIn(l: Layout): void {
+    applyScale(l);
     if (this.isMain || !canPopup) {
       this.host = document.body;
       if (l.el.parentElement !== document.body) {
@@ -163,7 +183,7 @@ export class Container {
         document.body.appendChild(l.el);
       }
       if (this.isMain) {
-        sk.window.setSize(l.W, l.H);
+        sk.window.setSize(...scaled(l));
         this.pos = [window.screenX, window.screenY];
       } else {
         // No separate windows (other hosts, the test harness): drawn where they would be.
@@ -175,17 +195,19 @@ export class Container {
     this.pos ??= defaultPos(this, l);
     if (!this.popup || this.popup.closed) {
       const [x, y] = this.pos;
-      const win = sk.window.open(this.winName(), { x, y, width: l.W, height: l.H }, `${window.WAL.name} - ${this.name}`);
+      const [width, height] = scaled(l);
+      const win = sk.window.open(this.winName(), { x, y, width, height }, `${window.WAL.name} - ${this.name}`);
       if (!win) {
         this.visible = false;
         return;
       }
       this.popup = win;
-      this.placed = `${x},${y},${l.W},${l.H}`;
+      this.placed = `${x},${y},${width},${height}`;
       const d = win.document;
       d.body.style.margin = '0';
       docs.add(d);
       docHooks.forEach((fn) => fn(d));
+      this.watchFocus(win);
       win.addEventListener('pagehide', () => {
         if (this.popup !== win) return;
         this.popup = null;
@@ -214,8 +236,31 @@ export class Container {
   /** The current layout changed size: resize its window. */
   layoutResized(l: Layout): void {
     if (l !== this.cur || !this.visible || !this.host) return;
-    if (this.isMain) sk.window.setSize(l.W, l.H);
+    if (this.isMain) sk.window.setSize(...scaled(l));
     else this.place();
+  }
+
+  /** The scale changed: redraw the layout at it and resize the window. */
+  rescale(): void {
+    for (const l of this.layouts) applyScale(l);
+    const l = this.cur;
+    if (!l || !this.visible || !this.host) return;
+    if (this.isMain) sk.window.setSize(...scaled(l));
+    this.place();
+  }
+
+  /** Whether this window has the focus (objects with activealpha / inactivealpha change). */
+  active = false;
+  setActive(on: boolean): void {
+    if (on === this.active) return;
+    this.active = on;
+    for (const l of this.layouts) l.setActive(on);
+  }
+  /** Follows the focus of the window this container lives in. */
+  watchFocus(win: Window): void {
+    win.addEventListener('focus', () => this.setActive(true));
+    win.addEventListener('blur', () => this.setActive(false));
+    this.setActive(win.document.hasFocus());
   }
 
   /** Moves / resizes this container's window to `pos` and the layout's size. */
@@ -238,10 +283,11 @@ export class Container {
       return;
     }
     if (!this.popup) return;
-    const key = `${x},${y},${l.W},${l.H}`;
+    const [w, h] = scaled(l);
+    const key = `${x},${y},${w},${h}`;
     if (key === this.placed) return;
     this.placed = key;
-    sk.window.setBounds(this.winName(), x, y, l.W, l.H);
+    sk.window.setBounds(this.winName(), x, y, w, h);
   }
 
   screenPos(): [number, number] {
@@ -255,8 +301,9 @@ export class Container {
     save();
   }
 
+  /** The window's size on the screen (double size included). */
   size(): [number, number] {
-    return this.cur ? [this.cur.W, this.cur.H] : [0, 0];
+    return this.cur ? scaled(this.cur) : [0, 0];
   }
 
   /** Drags the window (the main one brings the windows docked to it along). */
@@ -278,11 +325,11 @@ export class Container {
     });
     const doc = (e.target as Node | null)?.ownerDocument ?? document;
     const up = () => {
-      doc.removeEventListener('mouseup', up);
+      doc.removeEventListener('mouseup', up, true);
       for (const g of group) if (g.cur) dispatch(g.cur, 'onmove');
       save();
     };
-    doc.addEventListener('mouseup', up);
+    doc.addEventListener('mouseup', up, true);
   }
 
   /** Resizes the layout from a resize="…" handle. */
@@ -298,8 +345,9 @@ export class Container {
     const [x0, y0] = this.pos ?? this.screenPos();
     const doc = (e.target as Node | null)?.ownerDocument ?? document;
     const move = (ev: MouseEvent) => {
-      const dx = ev.screenX - sx;
-      const dy = ev.screenY - sy;
+      // Layout units: the window is drawn at uiScale.
+      const dx = (ev.screenX - sx) / uiScale;
+      const dy = (ev.screenY - sy) / uiScale;
       let w = w0;
       let h = h0;
       let x = x0;
@@ -327,19 +375,22 @@ export class Container {
       l.w = w;
       l.h = h;
       l.relayout();
+      // The window's corner moves in screen pixels.
+      x = Math.round(x0 + (x - x0) * uiScale);
+      y = Math.round(y0 + (y - y0) * uiScale);
       if (x !== this.screenPos()[0] || y !== this.screenPos()[1]) {
         this.pos = [x, y];
         this.place();
       }
     };
     const up = () => {
-      doc.removeEventListener('mousemove', move);
-      doc.removeEventListener('mouseup', up);
+      doc.removeEventListener('mousemove', move, true);
+      doc.removeEventListener('mouseup', up, true);
       dispatch(l, 'onuserresize', [l.L, l.T, l.W, l.H]);
       save();
     };
-    doc.addEventListener('mousemove', move);
-    doc.addEventListener('mouseup', up);
+    doc.addEventListener('mousemove', move, true);
+    doc.addEventListener('mouseup', up, true);
   }
 
   // ───── MAKI: Container ─────
@@ -367,6 +418,13 @@ export class Container {
 
 export function setMain(c: Container | null): void {
   mainContainer = c;
+  c?.watchFocus(window);
+}
+
+const scaled = (l: Layout): [number, number] => [Math.round(l.W * uiScale), Math.round(l.H * uiScale)];
+function applyScale(l: Layout): void {
+  l.el.style.transformOrigin = '0 0';
+  l.el.style.transform = uiScale === 1 ? '' : `scale(${uiScale})`;
 }
 
 function syncMain(): void {

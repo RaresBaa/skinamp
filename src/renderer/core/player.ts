@@ -240,10 +240,16 @@ export class PlayerCore {
     });
     m.addEventListener('waiting', () => !this.remoteOn && this.setState('buffering'));
     m.addEventListener('ended', () => {
-      if (!this.fixingDuration && !this.remoteOn) this.onEnded();
+      if (this.fixingDuration || this.remoteOn) return;
+      // The standby already started (just before the end): now the main element follows it.
+      if (this.overlapping) return this.followStandby();
+      if (this.handingOff) return;
+      if (!this.gaplessNext(false)) this.onEnded();
     });
     m.addEventListener('timeupdate', () => {
-      if (!this.fixingDuration && !this.remoteOn) this.emit('time');
+      if (this.fixingDuration || this.remoteOn) return;
+      this.armGapless();
+      this.emit('time');
     });
     m.addEventListener('durationchange', () => {
       if (this.remoteOn) return;
@@ -255,6 +261,10 @@ export class PlayerCore {
     });
     m.addEventListener('volumechange', () => {
       if (this.remoteOn) this.remote?.setVolume(m.volume, m.muted);
+      if (this.standby) {
+        this.standby.volume = m.volume;
+        this.standby.muted = m.muted;
+      }
       this.emit('volume');
     });
     m.addEventListener('loadedmetadata', () => {
@@ -269,13 +279,14 @@ export class PlayerCore {
     m.addEventListener('emptied', () => this.updateVideoSize());
     m.addEventListener('error', () => {
       if (this.remoteOn) return;
+      this.endHandoff();
       this.switching = false;
       this.fixingDuration = false;
       // A Navidrome song Chromium can't decode although its suffix looked fine (ALAC in .m4a):
       // ask the server for MP3 instead, and keep asking for this entry (saved playlists too).
       // (Only when the server does serve the file: an error answer is not a format problem.)
       const t = this.current;
-      if (t && !this.streaming && /^media:\/\/nd\/[^?]+$/.test(t.url) && m.getAttribute('src') === t.url) {
+      if (t && !this.streaming && /^media:\/\/nd(-ep)?\/[^?]+$/.test(t.url) && m.getAttribute('src') === t.url) {
         const token = this.loadToken;
         void fetch(t.url, { headers: { Range: 'bytes=0-1' } })
           .then((r) => (void r.body?.cancel(), r.ok), () => false)
@@ -462,6 +473,7 @@ export class PlayerCore {
 
   load(index: number, autoplay = true): void {
     if (index < 0 || index >= this.playlist.length) return;
+    if (!this.handingOff) this.endHandoff();
     this.index = index;
     this.lastError = '';
     const token = ++this.loadToken;
@@ -820,6 +832,7 @@ export class PlayerCore {
 
   pause(): void {
     this.wantPlay = false;
+    this.endHandoff();
     if (this.remoteOn) {
       this.remotePos = this.position;
       this.remoteAt = performance.now();
@@ -838,6 +851,7 @@ export class PlayerCore {
   stop(): void {
     this.setState('stopped');
     this.wantPlay = false;
+    this.endHandoff();
     if (this.remoteOn) {
       if (!this.remoteCued) {
         this.remote!.pause();
@@ -886,18 +900,188 @@ export class PlayerCore {
     return this.repeat ? 0 : -1;
   }
 
-  /** Gapless: once the current track has played a while, the remote engine gets the next one ready. */
+  /**
+   * Gapless: once the current track has played a while, the next one is made ready: by the
+   * remote engine (YouTube Music), or for local files and Navidrome songs in the standby element.
+   */
   private maybePreload(): void {
-    if (!this.remote?.preload || this.state !== 'playing') return;
+    if (this.state !== 'playing') return;
     const pos = this.position;
     const d = this.duration;
     if (pos < Math.min(10, d ? d / 2 : 10)) return;
-    const next = this.playlist[this.upcomingIndex];
-    if (!next || !this.remote.handles(next.url)) return;
+    const idx = this.upcomingIndex;
+    const next = this.playlist[idx];
+    if (!next) return;
+    if (!this.remoteOn && !this.streaming && GAPLESS_URL.test(next.url) && !(this.remote?.handles(next.url) ?? false)) {
+      this.preloadStandby(idx);
+      return;
+    }
+    if (!this.remote?.preload || !this.remote.handles(next.url)) return;
     const key = `${this.index}|${next.url}`;
     if (key === this.preloaded) return;
     this.preloaded = key;
     this.remote.preload(next.url);
+  }
+
+  // ───── gapless local playback ─────
+  // The next track (an audio file) loads in a hidden standby element wired into the same audio
+  // graph. When the current one ends the standby starts at once; meanwhile the main element loads
+  // the track silently and catches up with it, then a short crossfade hands the sound back. The
+  // main element stays the one everything else watches (position, video, events).
+
+  private standby?: HTMLAudioElement;
+  private standbySrc?: MediaElementAudioSourceNode;
+  private standbyGain?: GainNode;
+  private mainGain?: GainNode;
+  private standbyUrl = '';
+  private standbyFor = -1;
+  /** The standby is playing the current track while the main element catches up. */
+  private handingOff = false;
+  private handoffTimer = 0;
+  /** How far ahead of the standby the main element was when the last handoff swapped (s; tests). */
+  handoffSkew = 0;
+  /** Starts the standby just before the current track runs out (see armGapless). */
+  private armTimer = 0;
+
+  /**
+   * The 'ended' event comes only after the element's sound has run out, too late for a seamless
+   * join: in the track's last half second, a timer starts the standby a few ms before the end.
+   */
+  private armGapless(): void {
+    const m = this.media;
+    if (this.armTimer || this.handingOff || !this.standby || m.paused || this.repeatOne) return;
+    const left = (m.duration - m.currentTime) / (m.playbackRate || 1);
+    if (!(left > 0 && left < 0.6) || this.upcomingIndex !== this.standbyFor) return;
+    const token = this.loadToken;
+    this.armTimer = window.setTimeout(() => {
+      this.armTimer = 0;
+      if (token === this.loadToken && !m.paused && !this.handingOff) this.gaplessNext(true);
+    }, Math.max(0, left * 1000 - 15));
+  }
+
+  private preloadStandby(idx: number): void {
+    const t = this.playlist[idx];
+    if (!this.audioCtx || !this.mainGain || !t || this.handingOff) return;
+    if (this.standbyUrl === t.url && this.standbyFor === idx) return;
+    if (!this.standby) {
+      const a = (this.standby = new Audio());
+      a.crossOrigin = 'anonymous';
+      a.preload = 'auto';
+      try {
+        this.standbySrc = this.audioCtx.createMediaElementSource(a);
+        this.standbyGain = this.audioCtx.createGain();
+        this.standbyGain.gain.value = 0;
+        this.standbySrc.connect(this.standbyGain);
+        this.standbyGain.connect(this.preampNode!);
+      } catch {
+        this.standby = undefined;
+        return;
+      }
+      // Something it can't play: no gapless for that track (the normal switch takes over).
+      a.addEventListener('error', () => (this.standbyUrl = ''));
+    }
+    this.standbyUrl = t.url;
+    this.standbyFor = idx;
+    this.standby.src = t.url;
+    this.standby.load();
+  }
+
+  /** The current track ended: starts the next one from the standby. False if it isn't ready. */
+  /**
+   * Starts the next track in the standby. `early`: a few ms before the current one ends, which
+   * plays out under it (a few ms of overlap, no gap); the main element follows at its 'ended'.
+   */
+  private gaplessNext(early: boolean): boolean {
+    const a = this.standby;
+    const idx = this.upcomingIndex;
+    if (!a || this.handingOff || this.repeatOne || idx < 0 || idx !== this.standbyFor || this.playlist[idx]?.url !== this.standbyUrl) return false;
+    // Ready to play through, and only sound (a video has to be seen in the main element).
+    if (a.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || a.error || (a as unknown as HTMLVideoElement).videoWidth) return false;
+    a.volume = this.media.volume;
+    a.muted = this.media.muted;
+    a.playbackRate = this._rate;
+    a.currentTime = 0;
+    this.standbyGain!.gain.cancelScheduledValues(0);
+    this.standbyGain!.gain.value = 1;
+    void a.play().catch(() => this.endHandoff());
+    this.handingOff = true;
+    this.standbyUrl = '';
+    this.pendingIdx = idx;
+    if (early) {
+      this.overlapping = true;
+      // In case 'ended' never comes (it should within a few ms).
+      this.handoffTimer = window.setTimeout(() => this.overlapping && this.followStandby(), 1000);
+    } else this.followStandby();
+    return true;
+  }
+
+  /** The standby started early and the current track is still playing out under it. */
+  private overlapping = false;
+  private pendingIdx = -1;
+  /** The main element loads the new track silently and catches up with the standby. */
+  private followStandby(): void {
+    const a = this.standby!;
+    this.overlapping = false;
+    clearTimeout(this.handoffTimer);
+    if (!this.handingOff) return;
+    this.mainGain!.gain.cancelScheduledValues(0);
+    this.mainGain!.gain.value = 0;
+    this.shuffleFor = -1;
+    this.load(this.pendingIdx, true);
+    // The main element catches up: seek it to where the standby is, check how far apart they
+    // play (a seek takes a moment), correct, and crossfade once they're within 12 ms.
+    const m = this.media;
+    const token = this.loadToken;
+    const live = () => this.handingOff && token === this.loadToken;
+    let lead = 0;
+    let tries = 0;
+    const swap = () => {
+      if (!live()) return;
+      clearTimeout(this.handoffTimer);
+      const t = this.audioCtx!.currentTime;
+      this.mainGain!.gain.setTargetAtTime(1, t, 0.008);
+      this.standbyGain!.gain.setTargetAtTime(0, t, 0.008);
+      this.handoffTimer = window.setTimeout(() => this.endHandoff(), 100);
+    };
+    const measure = () => {
+      if (!live()) return;
+      // Both clocks move in steps: let them run a little before comparing.
+      window.setTimeout(() => {
+        if (!live()) return;
+        const skew = m.currentTime - a.currentTime;
+        this.handoffSkew = skew;
+        if (Math.abs(skew) < 0.012 || ++tries >= 4) return swap();
+        lead -= skew;
+        seekTo();
+      }, 60);
+    };
+    const seekTo = () => {
+      if (!live()) return;
+      m.addEventListener('seeked', () => {
+        if (!live()) return;
+        if (!m.paused && m.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) measure();
+        else m.addEventListener('playing', measure, { once: true });
+      }, { once: true });
+      m.currentTime = Math.max(0, a.currentTime + lead);
+    };
+    if (m.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) seekTo();
+    else m.addEventListener('canplay', seekTo, { once: true });
+    // Never stay on the standby: if the main element doesn't catch up in time, hand over anyway.
+    this.handoffTimer = window.setTimeout(() => this.endHandoff(), 4000);
+  }
+
+  /** Back to the main element alone (the handoff finished, or something interrupted it). */
+  private endHandoff(): void {
+    clearTimeout(this.handoffTimer);
+    clearTimeout(this.armTimer);
+    this.armTimer = 0;
+    if (!this.handingOff) return;
+    this.handingOff = false;
+    this.overlapping = false;
+    const t = this.audioCtx?.currentTime ?? 0;
+    this.mainGain?.gain.setTargetAtTime(1, t, 0.01);
+    this.standbyGain?.gain.setTargetAtTime(0, t, 0.01);
+    this.standby?.pause();
   }
 
   previous(): void {
@@ -913,6 +1097,7 @@ export class PlayerCore {
 
   seek(seconds: number): void {
     if (!this.media.src && !this.remoteOn) return;
+    this.endHandoff();
     const d = this.duration;
     const to = Math.max(0, d ? Math.min(seconds, d - 0.05) : seconds);
     if (this.remoteOn) {
@@ -1078,9 +1263,11 @@ export class PlayerCore {
       this.analyser.smoothingTimeConstant = 0.75;
       this.preampNode = ctx.createGain();
       this.panner = ctx.createStereoPanner();
-      // source → preamp → EQ bands → balance → analyser → speakers
+      // The main element's own gain: gapless handoffs fade it against the standby element's.
+      this.mainGain = ctx.createGain();
+      // source → (gain) → preamp → EQ bands → balance → analyser → speakers
       let node: AudioNode = src;
-      for (const f of [this.preampNode, ...this.filters, this.panner]) {
+      for (const f of [this.mainGain, this.preampNode, ...this.filters, this.panner]) {
         node.connect(f);
         node = f;
       }
@@ -1104,6 +1291,9 @@ export class PlayerCore {
     }
   }
 }
+
+/** Tracks the standby element can preload for gapless playback: local files, Navidrome songs. */
+const GAPLESS_URL = /^media:\/\/(track|nd|nd-ep)\//;
 
 function channelName(n: number): string {
   return n === 1 ? 'mono' : n === 2 ? 'stereo' : n === 6 ? '5.1' : n === 8 ? '7.1' : `${n}ch`;

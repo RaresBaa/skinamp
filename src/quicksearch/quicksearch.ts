@@ -1,4 +1,4 @@
-// The Ctrl+K quick search box: the player's playlist and YouTube Music, searched as you type.
+// The Ctrl+K quick search box: the player's playlist, YouTube Music and Navidrome, searched as you type.
 // Enter plays the selected hit, Shift+Enter queues it, Esc closes. Results are set as text.
 import type { QuickResult, QuickSearchApi, ServiceSettings } from '../shared/api';
 
@@ -16,12 +16,15 @@ let services: ServiceSettings = { ytMusic: true, navidrome: true };
 let local: QuickResult[] = [];
 let remote: QuickResult[] = [];
 let remoteState: 'idle' | 'loading' | 'error' = 'idle';
+let server: QuickResult[] = [];
+let serverState: 'idle' | 'loading' | 'error' = 'idle';
+let serverError = '';
 let sel = 0;
 let token = 0;
 let timer = 0;
 
 const fmt = (sec: number) => (sec ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}` : '');
-const hits = () => [...local, ...remote];
+const hits = () => [...local, ...remote, ...server];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -42,7 +45,7 @@ function hitRow(r: QuickResult, i: number): HTMLLIElement {
     img.referrerPolicy = 'no-referrer';
     art = img;
   } else {
-    art = el('div', 'art', r.source === 'playlist' ? '♪' : '▶');
+    art = el('div', 'art', r.source === 'youtube' ? '▶' : '♪');
   }
   const text = el('div', 'text');
   text.append(el('div', 't', r.title), el('div', 's', r.subtitle));
@@ -58,7 +61,7 @@ function draw(): void {
   const q = input.value.trim();
   const out: HTMLElement[] = [];
   if (!q) {
-    out.push(el('li', 'note', services.ytMusic ? 'Type to search the playlist and YouTube Music.' : 'Type to search the playlist.'));
+    out.push(el('li', 'note', `Type to search ${places()}.`));
     list.replaceChildren(...out);
     return;
   }
@@ -71,11 +74,23 @@ function draw(): void {
     out.push(el('h3', '', 'YouTube Music'));
     if (remote.length) for (const r of remote) out.push(hitRow(r, i++));
     else out.push(el('li', 'note', remoteState === 'loading' ? 'Searching…' : remoteState === 'error' ? 'Could not reach YouTube Music' : 'No songs found'));
-  } else if (!local.length) {
+  }
+  if (services.navidrome) {
+    out.push(el('h3', '', 'Navidrome'));
+    if (server.length) for (const r of server) out.push(hitRow(r, i++));
+    else out.push(el('li', 'note', serverState === 'loading' ? 'Searching…' : serverState === 'error' ? serverError || 'Could not reach the server' : 'No songs found'));
+  }
+  if (!services.ytMusic && !services.navidrome && !local.length) {
     out.push(el('li', 'note', 'Nothing in the playlist matches'));
   }
   list.replaceChildren(...out);
   list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+/** "the playlist, YouTube Music and Navidrome". */
+function places(): string {
+  const p = ['the playlist', ...(services.ytMusic ? ['YouTube Music'] : []), ...(services.navidrome ? ['Navidrome'] : [])];
+  return p.length > 1 ? `${p.slice(0, -1).join(', ')} and ${p[p.length - 1]}` : p[0];
 }
 
 function select(i: number): void {
@@ -90,29 +105,52 @@ async function search(): Promise<void> {
   const my = ++token;
   sel = 0;
   remote = [];
+  server = [];
   if (!q) {
     local = [];
-    remoteState = 'idle';
+    remoteState = serverState = 'idle';
     return draw();
   }
   local = await qs.playlist(q).catch(() => []);
   if (my !== token) return;
   remoteState = services.ytMusic ? 'loading' : 'idle';
+  serverState = services.navidrome ? 'loading' : 'idle';
   draw();
-  if (!services.ytMusic) return;
-  // A little later: YouTube Music is asked once typing pauses.
+  if (!services.ytMusic && !services.navidrome) return;
+  // A little later: the services are asked once typing pauses.
   clearTimeout(timer);
-  timer = window.setTimeout(async () => {
-    try {
-      const r = await qs.youtube(q);
-      if (my !== token) return;
-      remote = r;
-      remoteState = 'idle';
-    } catch {
-      if (my !== token) return;
-      remoteState = 'error';
+  timer = window.setTimeout(() => {
+    if (services.ytMusic) {
+      qs.youtube(q).then(
+        (r) => {
+          if (my !== token) return;
+          remote = r;
+          remoteState = 'idle';
+          draw();
+        },
+        () => {
+          if (my !== token) return;
+          remoteState = 'error';
+          draw();
+        },
+      );
     }
-    draw();
+    if (services.navidrome) {
+      qs.navidrome(q).then(
+        (r) => {
+          if (my !== token) return;
+          server = r;
+          serverState = 'idle';
+          draw();
+        },
+        (err) => {
+          if (my !== token) return;
+          serverState = 'error';
+          serverError = String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+          draw();
+        },
+      );
+    }
   }, 250);
 }
 
@@ -138,12 +176,12 @@ input.addEventListener('keydown', (e) => {
 
 function reset(): void {
   input.value = '';
-  local = remote = [];
+  local = remote = server = [];
   sel = 0;
   token++;
   void qs.services().then((s) => {
     if (s) services = s;
-    input.placeholder = services.ytMusic ? 'Search the playlist and YouTube Music' : 'Search the playlist';
+    input.placeholder = `Search ${places()}`;
     draw();
   });
   input.focus();

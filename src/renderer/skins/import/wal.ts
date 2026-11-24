@@ -280,6 +280,17 @@ export async function importWal(fileName: string, bytes: Uint8Array): Promise<Im
   });
   strip(config.root);
 
+  // The skin's own text files, for scripts' File / XmlDoc (capped: they're usually a few kB).
+  let textBytes = 0;
+  let textN = 0;
+  for (const [path, data] of files) {
+    if (!path.startsWith(base) || !/\.(xml|txt|ini)$/i.test(path) || textBytes + data.length > 2 << 20) continue;
+    const url = `files/t${textN++}.${path.split('.').pop()!.toLowerCase()}`;
+    out.set(`html/${url}`, data);
+    (config.files ??= {})[path.slice(base.length).toLowerCase()] = url;
+    textBytes += data.length;
+  }
+
   const name = infoText(xmlText, 'name') || fileName.replace(/\.(wal|zip)$/i, '');
   const author = infoText(xmlText, 'author');
   config.name = name;

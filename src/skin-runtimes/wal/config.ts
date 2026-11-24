@@ -42,4 +42,6 @@ export interface WalConfig {
   scripts: Record<string, string>;
   /** The skin's top-level XML after <include>s are expanded, without <elements>. */
   root: WalNode[];
+  /** The skin's XML / text files (path in the skin, lower-cased → packaged file), for File / XmlDoc. */
+  files?: Record<string, string>;
 }

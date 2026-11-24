@@ -1,6 +1,7 @@
-// YouTube Music browsing inside a skin: a compact, text-only panel (search, home, the library,
-// album / artist / playlist pages, lyrics) that takes the skin's colours and font. Used by the
-// SDK in native skins ([data-library], or a window of the skin's own) and by the WMP runtime.
+// YouTube Music (and Navidrome) browsing inside a skin: a compact, text-only panel (search, home,
+// the library, album / artist / playlist pages, lyrics) that takes the skin's colours and font.
+// Used by the SDK in native skins ([data-library], or a window of the skin's own) and by the WMP
+// runtime. Navidrome answers the same calls ("nd." in front) in YouTube Music's shapes.
 // It builds everything with DOM calls and sets text as text; it only touches `root`.
 import type { YtEnqueueRequest } from '../shared/api';
 import type { YtAccount, YtItem, YtLyrics, YtMore, YtPage, YtQueueMode, YtSearchFilter, YtSection } from '../shared/ytmusic';
@@ -15,11 +16,15 @@ export interface LibrarySource {
   call(method: 'more', token: string): Promise<YtMore>;
   call(method: 'enqueue', req: YtEnqueueRequest): Promise<number>;
   call(method: 'lyrics', videoId: string): Promise<YtLyrics | null>;
-  /** The YouTube Music song playing (for the lyrics page), and where in it. */
+  /** The YouTube Music (or, as "nd:<id>", Navidrome) song playing, and where in it. */
   nowPlaying(): { videoId: string; position: number } | null;
   /** YouTube Music is turned on. */
   enabled(): boolean;
+  /** Navidrome is turned on (the panel can switch to it). */
+  ndEnabled?(): boolean;
 }
+
+type Source = 'yt' | 'nd';
 
 /** Colours (any CSS colour) and font. Missing ones come from the root element's CSS variables. */
 export interface LibraryTheme {
@@ -88,10 +93,17 @@ const LIBRARY_TABS: [string, string][] = [
   ['albums', 'Albums'],
   ['artists', 'Artists'],
 ];
+const ND_TABS: [string, string][] = [
+  ['starred', 'Starred'],
+  ['playlists', 'Playlists'],
+  ['albums', 'Albums'],
+  ['artists', 'Artists'],
+];
+const NAMES: Record<Source, string> = { yt: 'YouTube Music', nd: 'Navidrome' };
 const fmt = (sec: number) => (sec ? `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}` : '');
 const errText = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const playlistOf = (it: YtItem) => it.playlistId ?? (it.browseId?.startsWith('VL') ? it.browseId.slice(2) : undefined);
-const isCollection = (r: Route) => (r.kind === 'browse' && /^(MPRE|VL|OLAK)/.test(r.id)) || (r.kind === 'library' && r.which === 'liked');
+const isCollection = (r: Route) => (r.kind === 'browse' && /^(MPRE|VL|OLAK|ndal:|ndpl:)/.test(r.id)) || (r.kind === 'library' && r.which === 'liked');
 
 export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: LibraryTheme = {}): LibraryPanel {
   const doc = root.ownerDocument;
@@ -120,7 +132,9 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
   input.type = 'search';
   input.placeholder = 'Search YouTube Music';
   input.spellcheck = false;
-  top.append(back, input);
+  // YouTube Music or Navidrome, when both are on.
+  const which = button('', 'Switch between YouTube Music and Navidrome', () => setSource(source === 'yt' ? 'nd' : 'yt'));
+  top.append(back, input, which);
   const tabs = el('div', 'skl-tabs');
   const body = el('div', 'skl-body');
   body.tabIndex = 0;
@@ -133,6 +147,11 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
   if (getComputedStyle(root).position === 'static') root.style.position = 'relative';
 
   let account: YtAccount = { signedIn: false };
+  let source: Source = !src.enabled() && src.ndEnabled?.() ? 'nd' : 'yt';
+  const on = (s: Source) => (s === 'nd' ? !!src.ndEnabled?.() : src.enabled());
+  /** The selected service's call ("nd.home" for Navidrome). */
+  const call = ((method: string, ...args: unknown[]) =>
+    (src.call as (m: string, ...a: unknown[]) => Promise<unknown>)(source === 'nd' ? `nd.${method}` : method, ...args)) as LibrarySource['call'];
   let route: Route = { kind: 'home' };
   const history: Route[] = [];
   let token = 0;
@@ -158,10 +177,37 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
 
   const note = (text: string) => body.replaceChildren(el('div', 'skl-note', text));
 
+  function setSource(s: Source): void {
+    if (s === source || !on(s)) return;
+    source = s;
+    history.length = 0;
+    route = { kind: 'home' };
+    account = { signedIn: false };
+    loadAccount();
+    void render();
+  }
+  function loadAccount(): void {
+    const from = source;
+    void call('account').then(
+      (a) => {
+        if (from !== source) return;
+        account = a;
+        drawTabs();
+      },
+      () => undefined,
+    );
+  }
+
   function drawTabs(): void {
+    // Switched off meanwhile: the other one, if it's on.
+    if (!on(source) && on(source === 'yt' ? 'nd' : 'yt')) source = source === 'yt' ? 'nd' : 'yt';
+    which.hidden = !(src.enabled() && src.ndEnabled?.());
+    which.textContent = source === 'yt' ? 'YT' : 'ND';
+    which.title = `${NAMES[source]} (click for ${NAMES[source === 'yt' ? 'nd' : 'yt']})`;
+    input.placeholder = `Search ${NAMES[source]}`;
     const all: [string, string, Route][] = [
       ['home', 'Home', { kind: 'home' }],
-      ...(account.signedIn ? LIBRARY_TABS.map(([w, l]): [string, string, Route] => [w, l, { kind: 'library', which: w }]) : []),
+      ...(account.signedIn ? (source === 'nd' ? ND_TABS : LIBRARY_TABS).map(([w, l]): [string, string, Route] => [w, l, { kind: 'library', which: w }]) : []),
       ['lyrics', 'Lyrics', { kind: 'lyrics' }],
     ];
     tabs.replaceChildren(
@@ -176,7 +222,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
 
   async function enqueue(req: YtEnqueueRequest): Promise<void> {
     try {
-      const n = await src.call('enqueue', req);
+      const n = await call('enqueue', req);
       if (!n) flash('Nothing playable there');
     } catch (err) {
       flash(errText(err));
@@ -201,7 +247,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
     const pl = playlistOf(it);
     if (pl) return void enqueue({ mode, playlistId: pl });
     if (it.kind === 'artist' && it.browseId) {
-      void src.call('browse', it.browseId).then((p) => (p.radio ? enqueue({ mode, queue: p.radio }) : flash('No mix for this artist')), (err) => flash(errText(err)));
+      void call('browse', it.browseId).then((p) => (p.radio ? enqueue({ mode, queue: p.radio }) : flash('No mix for this artist')), (err) => flash(errText(err)));
     }
   }
   function open(it: YtItem, list: YtItem[] | null): void {
@@ -220,7 +266,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
     if (it.videoId || playlistOf(it) || it.kind === 'artist') {
       entries.push(['Play', () => act(it, 'play', list)], ['Play next', () => act(it, 'next', list)], ['Add to playlist', () => act(it, 'queue', list)]);
     }
-    if (it.videoId) entries.push(['Start radio', () => void enqueue({ mode: 'play', radio: it.videoId })]);
+    if (it.videoId && source === 'yt') entries.push(['Start radio', () => void enqueue({ mode: 'play', radio: it.videoId })]);
     for (const a of it.artists) if (a.id) entries.push([`Go to ${a.name}`, () => navigate({ kind: 'browse', id: a.id! })]);
     if (it.album?.id) entries.push(['Go to album', () => navigate({ kind: 'browse', id: it.album!.id! })]);
     if (!entries.length) return;
@@ -284,7 +330,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
         if (!next) return;
         more.disabled = true;
         try {
-          const m = await src.call('more', next);
+          const m = await call('more', next);
           s.items.push(...m.items);
           holder.append(...m.items.map((it) => row(it, list ? s.items : null)));
           next = m.continuation;
@@ -330,17 +376,20 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
 
   async function renderLyrics(my: number): Promise<void> {
     const now = src.nowPlaying();
-    if (!now) return note('Play a song from YouTube Music to see its lyrics here.');
+    if (!now) return note('Play a song from YouTube Music or Navidrome to see its lyrics here.');
+    // The playing song's service answers, whichever one the panel shows.
+    const fromNd = now.videoId.startsWith('nd:');
+    if (!on(fromNd ? 'nd' : 'yt')) return note(`${NAMES[fromNd ? 'nd' : 'yt']} is turned off (right-click → Settings).`);
     note('Loading…');
     let ly: YtLyrics | null;
     try {
-      ly = await src.call('lyrics', now.videoId);
+      ly = await (src.call as (m: string, ...a: unknown[]) => Promise<YtLyrics | null>)(fromNd ? 'nd.lyrics' : 'lyrics', now.videoId);
     } catch (err) {
       if (my === token) note(`Could not load the lyrics: ${errText(err)}`);
       return;
     }
     if (my !== token) return;
-    if (!ly || !ly.lines.some((l) => l.text.trim())) return note('YouTube Music has no lyrics for this song.');
+    if (!ly || !ly.lines.some((l) => l.text.trim())) return note(`${NAMES[fromNd ? 'nd' : 'yt']} has no lyrics for this song.`);
     const box = el('div', `skl-lyrics${ly.synced ? ' synced' : ''}`);
     for (const l of ly.lines) {
       const p = el('p', '', l.text || ' ');
@@ -375,7 +424,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
     sel = -1;
     back.disabled = !history.length;
     drawTabs();
-    if (!src.enabled()) return note('YouTube Music is turned off (right-click → Settings).');
+    if (!on(source)) return note(`${NAMES[source]} is turned off (right-click → Settings).`);
     if (route.kind === 'lyrics') return renderLyrics(my);
     note('Loading…');
     let p: YtPage;
@@ -383,12 +432,12 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
       const r = route;
       p =
         r.kind === 'home'
-          ? await src.call('home')
+          ? await call('home')
           : r.kind === 'search'
-            ? await src.call('search', r.query, 'all')
+            ? await call('search', r.query, 'all')
             : r.kind === 'library'
-              ? await src.call('library', r.which)
-              : await src.call('browse', r.id, r.params);
+              ? await call('library', r.which)
+              : await call('browse', r.id, r.params);
     } catch (err) {
       if (my === token) note(`Could not load this page: ${errText(err)}`);
       return;
@@ -444,13 +493,7 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
     if (menu && !menu.contains(e.target as Node)) hideMenu();
   });
 
-  void src.call('account').then(
-    (a) => {
-      account = a;
-      drawTabs();
-    },
-    () => undefined,
-  );
+  loadAccount();
   void render();
 
   return {
@@ -460,7 +503,8 @@ export function mountLibraryPanel(root: HTMLElement, src: LibrarySource, theme: 
     },
     setTheme,
     refresh: () => {
-      void src.call('account').then(
+      if (!on(source) && on(source === 'yt' ? 'nd' : 'yt')) source = source === 'yt' ? 'nd' : 'yt';
+      void call('account').then(
         (a) => {
           account = a;
           void render();

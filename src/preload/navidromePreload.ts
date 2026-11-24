@@ -24,6 +24,9 @@ const api: NavidromeWindowApi = {
   onRated: (cb) => {
     ipcRenderer.on('ndwin:rated', (_e, id: string, rating: number) => cb(id, rating));
   },
+  onSaveQueue: (cb) => {
+    ipcRenderer.on('ndwin:save-queue', (_e, songIds: string[]) => cb(songIds));
+  },
   onShowLyrics: (cb) => {
     ipcRenderer.on('ndwin:show-lyrics', () => cb());
   },

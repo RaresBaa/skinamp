@@ -1,5 +1,5 @@
-// Ctrl+K: a small search box over the player that finds songs in the player's playlist and on
-// YouTube Music at once. Enter plays the pick, Shift+Enter queues it (see src/quicksearch/).
+// Ctrl+K: a small search box over the player that finds songs in the player's playlist, on
+// YouTube Music and on the Navidrome server at once. Enter plays the pick, Shift+Enter queues it (see src/quicksearch/).
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
 import type { QuickResult, Track } from '../shared/api';
@@ -8,6 +8,8 @@ import { matchPlaylist } from '../shared/quickSearch';
 import { playerPlaylist } from './playerQuery';
 import { services } from './settings';
 import { innerTube } from './ytmusic/session';
+import { ndQuickSearch } from './navidrome';
+import { ndSongId } from '../shared/navidrome';
 
 export interface QuickSearchHost {
   mainWindow(): BrowserWindow | null;
@@ -76,6 +78,10 @@ export function registerQuickSearch(h: QuickSearchHost): void {
       return { source: 'youtube', track, title: it.title, subtitle: it.artists.map((a) => a.name).join(', ') + (it.album ? ` • ${it.album.name}` : ''), duration: it.duration, thumbnail: it.thumbnail };
     });
   });
+  ipcMain.handle('qs:navidrome', async (e, query: unknown) => {
+    if (!fromWin(e) || typeof query !== 'string' || !query.trim() || query.length > 200 || !services().navidrome) return [];
+    return ndQuickSearch(query.trim());
+  });
   // The pick goes to the player; the box closes.
   ipcMain.on('qs:choose', (e, r: unknown, queue: unknown) => {
     if (!fromWin(e) || !r || typeof r !== 'object') return;
@@ -88,6 +94,14 @@ export function registerQuickSearch(h: QuickSearchHost): void {
       const t = res.track;
       const clean: Track = { url: t.url, title: String(t.title).slice(0, 300), artist: String(t.artist).slice(0, 300), album: String(t.album).slice(0, 300), duration: Number(t.duration) || 0, fileName: String(t.fileName).slice(0, 300) };
       if (typeof t.art === 'string' && /^https:\/\//.test(t.art)) clean.art = t.art;
+      main.webContents.send('qs:play-tracks', [clean], queue === true);
+    } else if (res.source === 'navidrome' && res.track && typeof res.track.url === 'string' && ndSongId(res.track.url) && services().navidrome) {
+      const t = res.track;
+      // Only the server's own song address (and its ?mp3 transcode), as the main process made it.
+      const url = /^media:\/\/nd\/[^/?#]+(\?mp3)?$/.test(t.url) ? t.url : '';
+      if (!url) return;
+      const clean: Track = { url, title: String(t.title).slice(0, 300), artist: String(t.artist).slice(0, 300), album: String(t.album).slice(0, 300), duration: Number(t.duration) || 0, fileName: String(t.fileName).slice(0, 300) };
+      if (typeof t.art === 'string' && /^media:\/\/nd-art\/[^/?#]+(\?size=\d+)?$/.test(t.art)) clean.art = t.art;
       main.webContents.send('qs:play-tracks', [clean], queue === true);
     }
   });

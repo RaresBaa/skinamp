@@ -3,9 +3,10 @@
 // player's <audio> element plays them like local files and no renderer sees the credentials.
 import { BrowserWindow, ipcMain, net, safeStorage } from 'electron';
 import { join } from 'node:path';
-import type { Track } from '../../shared/api';
+import type { QuickResult, Track, YtEnqueueRequest } from '../../shared/api';
+import { parsePanelId, toNdRequest, toPanelLyrics, toPanelPage } from './panel';
 import {
-  ND_ALBUM_LISTS, ND_ART_HOST, ND_HOST, ND_RADIO_HOST, isNdId, ndArtUrl, ndPlayable, ndRadioUrl, ndSongId, ndUrl,
+  ND_ALBUM_LISTS, ND_ART_HOST, ND_EPISODE_HOST, ND_HOST, ND_RADIO_HOST, isNdId, ndArtUrl, ndEpisodeId, ndEpisodeUrl, ndPlayable, ndRadioUrl, ndSongId, ndUrl,
   type NdAccount, type NdAlbumList, type NdEnqueueRequest, type NdItem, type NdPlaylistEntry, type NdQueueMode, type NdSongSource,
 } from '../../shared/navidrome';
 import { NATIVE_EXTENSIONS, serveMediaHost } from '../mediaProtocol';
@@ -116,7 +117,7 @@ export function ndTrack(s: NdItem): Track | null {
     if (!ndPlayable(s) || !isNdId(s.streamId)) return null;
     const ext = s.suffix ?? '';
     return {
-      url: ndUrl(s.streamId, !!ext && !NATIVE.has(ext)),
+      url: ndEpisodeUrl(s.streamId, !!ext && !NATIVE.has(ext)),
       title: s.title,
       artist: s.artist ?? '',
       album: s.album ?? '',
@@ -162,12 +163,28 @@ async function resolve(req: NdEnqueueRequest): Promise<{ tracks: Track[]; start:
   return { tracks, start: startTrack };
 }
 
+/** Ctrl+K: songs on the server matching the query (with small covers). */
+export async function ndQuickSearch(query: string): Promise<QuickResult[]> {
+  const c = enabled() ? await api() : null;
+  if (!c) throw new Error('Not connected to a Navidrome server');
+  const page = await c.search(query);
+  const out: QuickResult[] = [];
+  for (const s of page.sections.flatMap((x) => x.items)) {
+    if (s.kind !== 'song' || out.length >= 12) continue;
+    const track = ndTrack(s);
+    if (!track) continue;
+    out.push({ source: 'navidrome', track, title: s.title, subtitle: s.subtitle, duration: s.duration ?? 0, thumbnail: s.coverArt && isNdId(s.coverArt) ? ndArtUrl(s.coverArt, 80) : undefined });
+  }
+  return out;
+}
+
 /** For playlists: the location written for a Navidrome track (no credentials), and back. */
 export async function ndPlaylistLocation(url: string): Promise<string | null> {
-  const id = ndSongId(url);
+  const ep = ndEpisodeId(url);
+  const id = ndSongId(url) ?? ep;
   const c = id ? await api() : null;
   if (!id || !c) return null;
-  return `${c.login.server}/rest/stream?id=${encodeURIComponent(id)}${url.endsWith('?mp3') ? '&format=mp3' : ''}`;
+  return `${c.login.server}/rest/stream?id=${encodeURIComponent(id)}${url.endsWith('?mp3') ? '&format=mp3' : ''}${ep ? '&episode=1' : ''}`;
 }
 
 export async function ndTrackFromLocation(location: string, title: string, artist: string, duration: number): Promise<Track | null> {
@@ -182,8 +199,9 @@ export async function ndTrackFromLocation(location: string, title: string, artis
   }
   const id = u.searchParams.get('id');
   if (!isNdId(id)) return null;
+  const mp3 = u.searchParams.get('format') === 'mp3';
   return {
-    url: ndUrl(id, u.searchParams.get('format') === 'mp3'),
+    url: u.searchParams.has('episode') ? ndEpisodeUrl(id, mp3) : ndUrl(id, mp3),
     title: title || id,
     artist,
     album: '',
@@ -271,13 +289,16 @@ function idOf(url: URL): string | null {
 }
 
 function serveMedia(): void {
-  serveMediaHost(ND_HOST, async (request, url) => {
-    if (!enabled()) return new Response(ND_OFF, { status: 503 });
-    const id = idOf(url);
-    const c = await api();
-    if (!id || !c) return new Response('not found', { status: 404 });
-    return proxy(c.streamUrl(id, url.search === '?mp3'), request);
-  });
+  // Songs, and podcast episodes (by their stream id): the same stream call.
+  for (const host of [ND_HOST, ND_EPISODE_HOST]) {
+    serveMediaHost(host, async (request, url) => {
+      if (!enabled()) return new Response(ND_OFF, { status: 503 });
+      const id = idOf(url);
+      const c = await api();
+      if (!id || !c) return new Response('not found', { status: 404 });
+      return proxy(c.streamUrl(id, url.search === '?mp3'), request);
+    });
+  }
   // Stations: the address is the server's (looked up again after a while, in case it changes).
   const stations = new Map<string, { url: string | null; at: number }>();
   serveMediaHost(ND_RADIO_HOST, async (request, url) => {
@@ -309,14 +330,23 @@ function serveMedia(): void {
 
 // ───────── the Navidrome window ─────────
 
+/** Songs the player asked to save as a server playlist, until the window takes them. */
+let pendingSave: string[] | null = null;
+function sendPendingSave(): void {
+  if (!pendingSave || !browser || browser.isDestroyed()) return;
+  browser.webContents.send('ndwin:save-queue', pendingSave);
+  pendingSave = null;
+}
+
 /** Opens (or focuses) the Navidrome window, optionally on its search box or lyrics page. */
-export function openNavidromeWindow(page?: 'search' | 'lyrics'): void {
+export function openNavidromeWindow(page?: 'search' | 'lyrics' | 'save-queue'): void {
   if (!enabled()) return;
   const channel = page === 'search' ? 'ndwin:focus-search' : page === 'lyrics' ? 'ndwin:show-lyrics' : '';
   if (browser && !browser.isDestroyed()) {
     if (browser.isMinimized()) browser.restore();
     browser.focus();
     if (channel) browser.webContents.send(channel);
+    if (page === 'save-queue' && !browser.webContents.isLoading()) sendPendingSave();
     return;
   }
   browser = new BrowserWindow({
@@ -340,6 +370,7 @@ export function openNavidromeWindow(page?: 'search' | 'lyrics'): void {
   browser.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   browser.once('ready-to-show', () => browser?.show());
   if (channel) browser.webContents.once('did-finish-load', () => browser?.webContents.send(channel));
+  browser.webContents.once('did-finish-load', sendPendingSave);
   browser.on('closed', () => {
     browser = null;
     watchPosition(false);
@@ -520,6 +551,66 @@ export function registerNavidrome(host: NavidromeHost): void {
   // ── The player (main window) ──
   const fromMain = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => e.sender === host.mainWindow()?.webContents;
   ipcMain.on('nd:open-window', (e) => fromMain(e) && openNavidromeWindow());
+  // The library panel inside skins (src/skin-sdk/libraryPanel.ts), in YouTube Music's shapes.
+  const panelCalls: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+    account: async () => {
+      const c = enabled() ? await api() : null;
+      return { signedIn: !!c, name: c?.login.user };
+    },
+    home: async () => {
+      const c = await need();
+      const [added, played] = await Promise.all([c.albumList('newest'), c.albumList('frequent').catch(() => null)]);
+      const page = toPanelPage({ sections: [{ ...added.sections[0], title: 'Recently added' }, ...(played?.sections[0] ? [{ ...played.sections[0], title: 'Most played' }] : [])] });
+      return page;
+    },
+    search: async (q) => {
+      if (typeof q !== 'string' || !q.trim() || q.length > 300) throw new Error('bad query');
+      return toPanelPage(await (await need()).search(q.trim()));
+    },
+    browse: async (id) => {
+      const p = parsePanelId(id);
+      const c = await need();
+      if (p?.[0] === 'album') return toPanelPage(await c.album(p[1]), id as string);
+      if (p?.[0] === 'artist') return toPanelPage(await c.artist(p[1]), id as string);
+      if (p?.[0] === 'playlist') return toPanelPage(await c.playlist(p[1]), id as string);
+      throw new Error('bad page');
+    },
+    library: async (which) => {
+      const c = await need();
+      if (which === 'starred') return toPanelPage(await c.starred());
+      if (which === 'playlists') return toPanelPage(await c.playlists());
+      if (which === 'albums') return toPanelPage(await c.albumList('alphabeticalByName'));
+      if (which === 'artists') return toPanelPage(await c.artists());
+      throw new Error('bad page');
+    },
+    more: async () => ({ items: [] }),
+    lyrics: async (id) => {
+      const p = parsePanelId(id);
+      if (p?.[0] !== 'song') throw new Error('bad song');
+      return toPanelLyrics(await (await need()).lyrics(p[1]), p[1]);
+    },
+    enqueue: async (req) => {
+      const r = toNdRequest(req as YtEnqueueRequest);
+      const main = host.mainWindow();
+      if (!r || !main) return 0;
+      const { tracks, start } = await resolve(r);
+      if (tracks.length) main.webContents.send('nd:queue', tracks, r.mode, start);
+      return tracks.length;
+    },
+  };
+  ipcMain.handle('nd:lib', (e, method: unknown, ...args: unknown[]) => {
+    if (!fromMain(e)) throw new Error('not allowed');
+    if (!enabled()) throw new Error(ND_OFF);
+    const fn = typeof method === 'string' && Object.hasOwn(panelCalls, method) ? panelCalls[method] : undefined;
+    if (!fn) throw new Error('bad call');
+    return fn(...args.slice(0, 3));
+  });
+  // "Save the playlist to the server": the window asks for a name, then creates it.
+  ipcMain.on('nd:save-queue', (e, ids: unknown) => {
+    if (!fromMain(e) || !Array.isArray(ids) || !ids.length || ids.length > 5000 || !ids.every(isNdId)) return;
+    pendingSave = ids as string[];
+    openNavidromeWindow('save-queue');
+  });
   // While the lyrics page is open: the playing song's position, for synced lyrics.
   ipcMain.on('nd:position', (e, id: unknown, pos: unknown) => {
     if (!fromMain(e) || !watchingPosition || !isNdId(id) || typeof pos !== 'number') return;

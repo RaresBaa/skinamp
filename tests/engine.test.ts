@@ -699,6 +699,33 @@ check('playlist names', isPlaylistName('a.M3U8') && isPlaylistName('b.pls') && !
   check('maki: events on other objects are ignored', inst.dispatch({}, 'onscriptloaded', []) === undefined && calls.length === 2);
 }
 
+// ---- modern skins: playlist moves, regions ----
+{
+  const { moveBlock } = await import('../src/skin-runtimes/wal/order');
+  check('wal: moving one row down one place', moveBlock(3, new Set([0]), 1).join() === '1,0,2');
+  check('wal: moving a split selection up keeps the others in order', moveBlock(5, new Set([2, 4]), -1).join() === '0,2,1,4,3');
+  // The region module reads the runtime's config through ctx: a stub window is enough.
+  (globalThis as unknown as { window: unknown }).window = { WAL: { bitmaps: {}, fonts: {}, colors: {}, scripts: {}, root: [], name: '', about: '' }, skinamp: {} };
+  const { Region } = await import('../src/skin-runtimes/wal/region');
+  const r = new Region();
+  r.m_addrect(0, 0, 10, 10);
+  r.m_subrect(2, 2, 8, 8);
+  check('wal region: a rectangle minus its middle', r.contains(1, 1) && !r.contains(5, 5) && r.contains(9, 9) && !r.contains(10, 10));
+  r.m_offset(5, 0);
+  check('wal region: offset', r.contains(6, 1) && !r.contains(1, 1) && r.m_getboundingboxx() === 5 && r.m_getboundingboxw() === 10);
+  const add = new Region();
+  add.m_addrect(20, 0, 22, 2);
+  r.m_add(add);
+  check('wal region: union reaches both, bounding box spans them', r.contains(21, 1) && r.m_getboundingboxw() === 17);
+  const s = new Region();
+  s.m_addrect(0, 0, 2, 2);
+  s.m_stretch(2);
+  check('wal region: stretch', s.contains(3, 3) && !s.contains(4, 4) && s.m_getboundingboxh() === 4);
+  const img = { width: 2, height: 1, data: new Uint8ClampedArray([200, 0, 0, 255, 10, 10, 10, 255]) } as unknown as ImageData;
+  const v = new Region().fromValues(img, 100, false);
+  const rev = new Region().fromValues(img, 100, true);
+  check('wal region: from a map (bright pixels; reversed: dark ones)', v.contains(0, 0) && !v.contains(1, 0) && !rev.contains(0, 0) && rev.contains(1, 0));
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

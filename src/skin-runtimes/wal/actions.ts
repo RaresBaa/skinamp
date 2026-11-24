@@ -1,6 +1,6 @@
 // The actions XML can attach to buttons (action="PLAY", param="…"), and the player commands
 // behind them and behind sliders (action="SEEK" / "VOLUME" / "EQ_BAND"…).
-import { sk, state, warnOnce } from './ctx';
+import { sk, state, uiHooks, uiScale, warnOnce } from './ctx';
 import type { GuiObj } from './gui';
 import { containers } from './windows';
 
@@ -89,16 +89,23 @@ export function runAction(action: string, param: string, target: string, from: G
     case 'TOGGLE_ML': findContainer('ml')?.toggle(); break;
     case 'TOGGLE_VIDEO': findContainer('video')?.toggle(); break;
     case 'TOGGLE_EQWND': findContainer('eq')?.toggle(); break;
-    case 'MENU': case 'SYSMENU': case 'CONTROLMENU': case 'MAIN_MENU': case 'WA5_MENU': case 'PREFS': case 'OPTIONS':
-    case 'WA5:PREFS': case 'TRACKMENU': case 'TRACKINFO': case 'PE_MISC': case 'PE_LIST': case 'PE_LISTOFLISTS': case 'PE_SEL':
-    case 'VIS_MENU': case 'VID_MISC':
+    case 'MENU': case 'SYSMENU': case 'CONTROLMENU': case 'MAIN_MENU': case 'WA5_MENU':
+      menu('main');
+      break;
+    case 'PE_MISC': menu('pe_sort'); break;
+    case 'PE_LIST': case 'PE_LISTOFLISTS': menu('pe_file'); break;
+    case 'PE_SEL': menu('pe_sel'); break;
+    case 'PREFS': case 'OPTIONS': case 'WA5:PREFS': case 'TRACKMENU': case 'TRACKINFO': case 'VIS_MENU': case 'VID_MISC':
       sk.window.menu();
       break;
+    case 'DOUBLESIZE': case 'DOUBLE_SIZE': case 'TOGGLE_DOUBLESIZE': uiHooks.setScale(uiScale === 1 ? 2 : 1); break;
     case 'PE_ADD': p.openFiles(); break;
     case 'PE_REM': break;
     case 'VID_FS': case 'VIS_FS': sk.video.setFullscreen(!st?.fullscreen); break;
-    case 'VID_1X': case 'VID_2X': case 'VID_TV': case 'VIS_NEXT': case 'VIS_PREV': case 'VIS_CFG':
-    case 'CB_PREV': case 'CB_NEXT': case 'CB_PREVPAGE': case 'CB_NEXTPAGE': case 'SWITCHTO':
+    case 'CB_PREV': case 'CB_NEXT': case 'CB_PREVPAGE': case 'CB_NEXTPAGE':
+      uiHooks.bucketAction(a, from);
+      break;
+    case 'VID_1X': case 'VID_2X': case 'VID_TV': case 'VIS_NEXT': case 'VIS_PREV': case 'VIS_CFG': case 'SWITCHTO':
       break;
     case 'PL_ADD': case 'PL_ADDFILES': p.openFiles(); break;
     case 'PL_ADDDIR': sk.playlist.addFolder(); break;
@@ -109,10 +116,37 @@ export function runAction(action: string, param: string, target: string, from: G
     case 'ABOUT': alertAbout(); break;
     case 'NONE': case '': break;
     default:
-      if (/MENUHOTKEY_/.test(a)) sk.window.menu();
+      // Alt+F…: the menu title of that name in the window, else the menu at the mouse.
+      if (/MENUHOTKEY_/.test(a)) menuHotkey(a, from);
       else if (/^COLORTHEMES_/.test(a)) colorThemeAction(a, param);
       else warnOnce(`action ${action} is not supported`);
   }
+}
+
+function menu(name: string): void {
+  if (!uiHooks.openMenu(name, null)) sk.window.menu();
+}
+
+/** MENUHOTKEY_FILE → WA5:File, PL_MENUHOTKEY_SORT → WA5:PE_Sort, ML_MENUHOTKEY_VIEW → WA5:ML_View. */
+function menuHotkey(a: string, from: GuiObj | null): void {
+  const m = /^(PL_|ML_)?MENUHOTKEY_(\w+)$/.exec(a);
+  if (!m) return menu('main');
+  const name = `${m[1] === 'PL_' ? 'PE_' : m[1] === 'ML_' ? 'ML_' : ''}${m[2]}`.toLowerCase();
+  const want = (m[2] === 'VIEW' && !m[1] ? ['windows', 'view'] : [name]).map((n) => `wa5:${n}`);
+  // A <menu> title for it in the same window: open it there, as if clicked.
+  const lay = from?.layout();
+  const title = lay ? findMenuTitle(lay, want) : null;
+  if (title) title.m_spawnmenu();
+  else menu(name);
+}
+function findMenuTitle(o: GuiObj, want: string[]): (GuiObj & { m_spawnmenu(): void }) | null {
+  const t = o as GuiObj & { m_spawnmenu?: () => void; children?: GuiObj[] };
+  if (t.m_spawnmenu && want.includes((o.a.menu ?? '').toLowerCase()) && o.visible) return t as GuiObj & { m_spawnmenu(): void };
+  for (const c of t.children ?? []) {
+    const f = findMenuTitle(c, want);
+    if (f) return f;
+  }
+  return null;
 }
 
 /** Set by the colour-theme module (COLORTHEMES_NEXT / _PREVIOUS / _SWITCH). */

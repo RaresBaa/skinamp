@@ -64,6 +64,9 @@
       "!**/*.map",
       "package.json"
     ],
+    "electronLanguages": [
+      "en-US"
+    ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**"
     ],

@@ -17,6 +17,7 @@ let solid = true;
 let stored: Record<string, string> = Object.create(null);
 /** YouTube Music is turned on (the player says so after 'ready', and when it changes). */
 let ytMusicOn = false;
+let navidromeOn = false;
 /** skinamp.library calls waiting for the player's answer. */
 const libPending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 let libSeq = 0;
@@ -69,8 +70,10 @@ window.addEventListener('message', (e) => {
     }
   } else if (m.type === 'services') {
     const on = (m as { ytMusic?: unknown }).ytMusic === true;
-    if (on !== ytMusicOn) {
+    const nd = (m as { navidrome?: unknown }).navidrome === true;
+    if (on !== ytMusicOn || nd !== navidromeOn) {
       ytMusicOn = on;
+      navidromeOn = nd;
       panels.forEach((p) => p.refresh());
     }
   } else if (m.type === 'lib-result') {
@@ -191,12 +194,14 @@ function startDrag(e: MouseEvent, move?: (x: number, y: number) => void): void {
   const onMove = (ev: MouseEvent) => post({ type: 'drag-move', screenX: ev.screenX, screenY: ev.screenY });
   const up = () => {
     dragging = false;
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', up);
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('mouseup', up, true);
     post({ type: 'drag-end' });
   };
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', up);
+  // Captured: a skin that stops mouseups from bubbling (its own controls) mustn't leave the
+  // window following the mouse after the button is released.
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('mouseup', up, true);
 }
 function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number) => void): void {
   const own = view === window;
@@ -220,15 +225,15 @@ function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number)
   }
   const mv = (ev: MouseEvent) => to(ev.screenX - offX, ev.screenY - offY);
   const up = () => {
-    doc.removeEventListener('mousemove', mv);
-    doc.removeEventListener('mouseup', up);
+    doc.removeEventListener('mousemove', mv, true);
+    doc.removeEventListener('mouseup', up, true);
     if (own) {
       dragging = false;
       post({ type: 'drag-end' });
     }
   };
-  doc.addEventListener('mousemove', mv);
-  doc.addEventListener('mouseup', up);
+  doc.addEventListener('mousemove', mv, true);
+  doc.addEventListener('mouseup', up, true);
 }
 
 // ── the skin's own windows (skinamp.window.open) ──
@@ -360,10 +365,15 @@ function libCall(method: string, ...args: unknown[]): Promise<any> {
 const librarySource: LibrarySource = {
   call: libCall as LibrarySource['call'],
   nowPlaying: () => {
-    const m = /^ytm:([\w-]{6,20})$/.exec(state?.track?.url ?? '');
-    return m ? { videoId: m[1], position: state!.position } : null;
+    const url = state?.track?.url ?? '';
+    const m = /^ytm:([\w-]{6,20})$/.exec(url);
+    if (m) return { videoId: m[1], position: state!.position };
+    // Navidrome songs: the panel's id for them.
+    const n = /^media:\/\/nd\/([^/?#]+)/.exec(url);
+    return n ? { videoId: `nd:${decodeURIComponent(n[1])}`, position: state!.position } : null;
   },
   enabled: () => ytMusicOn,
+  ndEnabled: () => navidromeOn,
 };
 
 const panels = new Set<LibraryPanel>();

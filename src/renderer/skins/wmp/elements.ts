@@ -740,8 +740,9 @@ abstract class ButtonBase extends WElement {
     this.fire('onclick', e);
   }
 
+  /** A press reaches the view only when it missed the button's pixels or the button is disabled. */
   override get dragsWindow() {
-    return false;
+    return true;
   }
 }
 
@@ -832,9 +833,9 @@ export class ButtonElement extends ButtonBase {
       }
     });
     d.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || !this.inside(e)) return;
+      // Transparent pixels and disabled buttons let the press through: it drags the window.
+      if (e.button !== 0 || !this.inside(e) || !this._enabled) return;
       e.stopPropagation();
-      if (!this._enabled) return;
       this.pressing = true;
       this.fire('onmousedown', e);
       this.invalidate();
@@ -1032,9 +1033,8 @@ export class ButtonGroupElement extends WElement {
     });
     d.addEventListener('mousedown', (e) => {
       const b = this.buttonAt(e);
-      if (!b || e.button !== 0) return; // falls through to window dragging
+      if (!b || !b.enabled || e.button !== 0) return; // falls through to window dragging
       e.stopPropagation();
-      if (!b.enabled) return;
       b.setPressing(true);
       b.fire('onmousedown', e);
       const up = (ev: MouseEvent) => {

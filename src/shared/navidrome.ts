@@ -129,11 +129,26 @@ export const isNdId = (s: unknown): s is string => typeof s === 'string' && s.le
 export const ndUrl = (id: string, transcode = false) => `media://${ND_HOST}/${encodeURIComponent(id)}${transcode ? '?mp3' : ''}`;
 
 export const ndRadioUrl = (id: string) => `media://${ND_RADIO_HOST}/${encodeURIComponent(id)}`;
+
+/**
+ * Podcast episodes: `media://nd-ep/<streamId>`, streamed like songs but not songs to the server
+ * (no scrobbles, no stars), so they have a host of their own.
+ */
+export const ND_EPISODE_HOST = 'nd-ep';
+export const ndEpisodeUrl = (streamId: string, transcode = false) => `media://${ND_EPISODE_HOST}/${encodeURIComponent(streamId)}${transcode ? '?mp3' : ''}`;
 export const isNdRadioUrl = (url: string) => url.startsWith(`media://${ND_RADIO_HOST}/`);
 
 /** The song id of a `media://nd/…` URL, or null. */
 export function ndSongId(url: string): string | null {
-  const m = /^media:\/\/nd\/([^/?#]+)/.exec(url);
+  return idIn(/^media:\/\/nd\/([^/?#]+)/.exec(url));
+}
+/** The stream id of a podcast episode's `media://nd-ep/…` URL, or null. */
+export function ndEpisodeId(url: string): string | null {
+  return idIn(/^media:\/\/nd-ep\/([^/?#]+)/.exec(url));
+}
+/** Anything streamed from the server: a song or an episode (stations aren't the server's files). */
+export const isNdStream = (url: string) => !!(ndSongId(url) ?? ndEpisodeId(url));
+function idIn(m: RegExpExecArray | null): string | null {
   if (!m) return null;
   try {
     const id = decodeURIComponent(m[1]);

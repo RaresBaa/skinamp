@@ -117,8 +117,14 @@ try {
     // type:some text (into the focused element)   key:Enter / key:Escape / key:Tab
     else if (kind === 'type') await send('Input.insertText', { text: n.join(':') });
     else if (kind === 'key') {
-      const codes = { Enter: 13, Escape: 27, Tab: 9, Delete: 46 };
-      const base = { key: n[0], code: n[0], windowsVirtualKeyCode: codes[n[0]] ?? 0 };
+      // key:Enter, key:x, key:Ctrl+d, key:Alt+Shift+f (modifiers before the key, joined by +).
+      const parts = n[0].split('+');
+      const k = parts.pop();
+      const bits = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
+      const modifiers = parts.reduce((m, p) => m | (bits[p] ?? 0), 0);
+      const codes = { Enter: 13, Escape: 27, Tab: 9, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+      const letter = /^[a-z]$/i.test(k);
+      const base = { key: k, code: letter ? `Key${k.toUpperCase()}` : k, modifiers, windowsVirtualKeyCode: codes[k] ?? (letter ? k.toUpperCase().charCodeAt(0) : 0) };
       await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: n[0] === 'Enter' ? '\r' : undefined });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     }

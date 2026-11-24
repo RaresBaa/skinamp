@@ -408,7 +408,9 @@ class ViewRuntime {
     this.listen(this.rootDom, 'mousedown', (e) => {
       if (e.button !== 0) return;
       const el = ownerElement(e.target);
-      if (!el || el.dragsWindow) host.shell.startDrag(e);
+      // Disabled elements take no input, so they drag like the background: skins use disabled
+      // BUTTONs as pictures (Combat Flight Simulator 3's whole face, the US forces' shields).
+      if (!el || !el.enabled || el.dragsWindow) host.shell.startDrag(e);
     });
     this.listen(host.win, 'keydown', (e) => {
       // WMP's onkeypress also sees non-character keys (arrows…), so both fire on keydown.

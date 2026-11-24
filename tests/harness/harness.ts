@@ -105,6 +105,8 @@ const api: PlayerApi = {
     position: () => {},
     onQueue: () => {},
     openWindow: () => {},
+    saveQueue: () => {},
+    lib: async () => null,
   },
   devOptions: () => ({ screenshot: false, autoplay: params.has('file') && params.has('track') }),
   services: { get: async () => ({ ytMusic: true, navidrome: true }), onChanged: () => {} },
@@ -155,6 +157,28 @@ function toneWav(): string {
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
+// For probes (drag scans): every window's hit test (win.__hit), its drag count (win.__drags)
+// and the windows skins open.
+{
+  const { WindowShell } = await import('../../src/renderer/shell/windowShell');
+  const set = WindowShell.prototype.setHitTest;
+  WindowShell.prototype.setHitTest = function (fn) {
+    (this.win as unknown as { __hit: unknown }).__hit = fn;
+    return set.call(this, fn);
+  };
+  const drag = WindowShell.prototype.startDrag;
+  WindowShell.prototype.startDrag = function (e) {
+    (this.win as unknown as { __drags: number }).__drags = ((this.win as unknown as { __drags?: number }).__drags ?? 0) + 1;
+    return drag.call(this, e);
+  };
+  const opened: Window[] = ((window as unknown as { __opened: Window[] }).__opened = []);
+  const open = window.open.bind(window);
+  window.open = (...a: Parameters<typeof window.open>) => {
+    const w = open(...a);
+    if (w) opened.push(w);
+    return w;
+  };
+}
 await import('../../src/renderer/main');
 if (params.has('track')) {
   // Start playback the way a user click would.
@@ -172,3 +196,4 @@ if (params.has('track')) {
     target.dispatchEvent(new MouseEvent('mouseup', opts));
   }, 300);
 }
+

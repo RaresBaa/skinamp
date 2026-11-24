@@ -1,6 +1,7 @@
 // The non-visual MAKI classes: System (one per running script), Timer, List, Map, PopupMenu,
 // Region, and the configuration objects. Method names are `m_<lower-case MAKI name>`.
-import { bitmap, dispatch, formatTime, num, pixels, sk, state, warnOnce } from './ctx';
+import { bitmap, dispatch, formatTime, num, pixels, sk, state, uiHooks, warnOnce } from './ctx';
+import { Region } from './region';
 import type { Group } from './gui';
 import { songInfo } from './gui';
 import { findContainer, runAction } from './actions';
@@ -268,8 +269,8 @@ export class SystemObj {
   m_navigateurl() {}
   m_navigateurlbrowser() {}
   m_ddesend() {}
-  m_systemmenu() { sk.window.menu(); }
-  m_windowmenu() { sk.window.menu(); }
+  m_systemmenu() { if (!uiHooks.openMenu('main', null)) sk.window.menu(); }
+  m_windowmenu() { if (!uiHooks.openMenu('windows', null)) sk.window.menu(); }
   m_triggeraction(o: Group | null, action: string, param: string) { runAction(String(action), String(param), '', o); }
   m_showwindow(guid: string) {
     const c = findContainer(guid);
@@ -342,6 +343,11 @@ export class BitList {
 export class MakiMap {
   private bmpId = '';
   m_loadmap(id: string) { this.bmpId = String(id); }
+  /** The map's pixels (for regions). */
+  pixelData(): ImageData | null {
+    const b = bitmap(this.bmpId);
+    return b ? pixels(b) : null;
+  }
   private px(x: number, y: number): [number, number, number, number] | null {
     const b = bitmap(this.bmpId);
     if (!b) return null;
@@ -365,25 +371,11 @@ export class MakiMap {
   }
   m_getwidth() { return bitmap(this.bmpId)?.w ?? 0; }
   m_getheight() { return bitmap(this.bmpId)?.h ?? 0; }
-  m_getregion() { return new Region(); }
+  m_getregion() { return new Region().fromValues(this.pixelData(), 0, false); }
   m_getclassname() { return 'Map'; }
 }
 
-export class Region {
-  m_loadfrommap() {}
-  m_loadfrombitmap() {}
-  m_offset() {}
-  m_stretch() {}
-  m_add() {}
-  m_sub() {}
-  m_addrect() {}
-  m_subrect() {}
-  m_getboundingboxx() { return 0; }
-  m_getboundingboxy() { return 0; }
-  m_getboundingboxw() { return 0; }
-  m_getboundingboxh() { return 0; }
-  m_getclassname() { return 'Region'; }
-}
+export { Region };
 
 // ───── PopupMenu ─────
 
@@ -409,7 +401,7 @@ export class PopupMenu {
 }
 
 /** Shows a menu where the mouse is (or at screen x, y); resolves with the chosen id, or -1. */
-function showMenu(menu: PopupMenu, at: [number, number] | null): Promise<number> {
+export function showMenu(menu: PopupMenu, at: [number, number] | null): Promise<number> {
   return typeof sk.window.open === 'function' ? showMenuWindows(menu, at ?? [mouseX, mouseY]) : showMenuInPage(menu, at);
 }
 
@@ -422,7 +414,7 @@ function fillMenu(d: Document, box: HTMLElement, m: PopupMenu, pick: (id: number
       continue;
     }
     const row = d.createElement('div');
-    row.textContent = it.text.replace(/&(.)/g, '$1') + (it.kind === 'sub' ? '  ▸' : '');
+    menuLabel(d, row, it.text, it.kind === 'sub');
     if (it.kind === 'cmd') {
       if (it.checked) row.classList.add('checked');
       if (it.disabled) row.classList.add('disabled');
@@ -430,6 +422,18 @@ function fillMenu(d: Document, box: HTMLElement, m: PopupMenu, pick: (id: number
       row.addEventListener('mouseenter', leave);
     } else row.addEventListener('mouseenter', () => sub(it.menu, row));
     box.appendChild(row);
+  }
+}
+
+/** A menu row's text ("&Play" marks the access key) and its shortcut after a tab, on the right. */
+function menuLabel(d: Document, row: HTMLElement, text: string, sub: boolean): void {
+  const [label, key] = text.replace(/&(.)/g, '$1').split('\t');
+  row.textContent = label + (sub ? '  ▸' : '');
+  if (key) {
+    const k = d.createElement('span');
+    k.className = 'key';
+    k.textContent = key;
+    row.appendChild(k);
   }
 }
 
@@ -524,7 +528,7 @@ function showMenuInPage(menu: PopupMenu, at: [number, number] | null): Promise<n
           continue;
         }
         const row = doc.createElement('div');
-        row.textContent = it.text.replace(/&(.)/g, '$1') + (it.kind === 'sub' ? '  ▸' : '');
+        menuLabel(doc, row, it.text, it.kind === 'sub');
         if (it.kind === 'cmd') {
           if (it.checked) row.classList.add('checked');
           if (it.disabled) row.classList.add('disabled');
@@ -734,13 +738,86 @@ export class PlDir {
   m_getclassname() { return 'PlDir'; }
 }
 
-/** File and XmlDoc read files from disk; skins can't, so they find nothing. */
+// ───── File / XmlDoc: the skin's own text files ─────
+// Skins can't reach the disk; they can read their own XML / text files, which the importer
+// packages (window.WAL.files). A path is matched by its tail, whatever folder the skin
+// thinks it lives in (@SKINPATH@, Winamp's install folder…).
+
+/** The packaged file a skin path stands for. */
+function skinFile(path: string): string | null {
+  const files = window.WAL.files ?? {};
+  const parts = String(path).replace(/\\/g, '/').toLowerCase().split('/').filter((x) => x && x !== '.');
+  for (let i = 0; i < parts.length; i++) {
+    const url = files[parts.slice(i).join('/')];
+    if (url) return url;
+  }
+  return null;
+}
+function readText(url: string): string | null {
+  try {
+    const x = new XMLHttpRequest();
+    x.open('GET', url, false);
+    x.send();
+    return x.status === 200 || x.status === 0 ? x.responseText : null;
+  } catch {
+    return null;
+  }
+}
+
 export class FileObj {
-  m_load() {}
+  protected path = '';
+  protected text: string | null = null;
+  m_setfile(path: string) {
+    this.path = String(path);
+    this.text = null;
+  }
+  m_load() {
+    const url = skinFile(this.path);
+    this.text = url ? readText(url) : null;
+  }
   m_save() {}
-  m_exists() { return false; }
-  m_getsize() { return 0; }
+  m_exists() { return skinFile(this.path) ? 1 : 0; }
+  m_getsize() {
+    if (this.text == null) this.m_load();
+    return this.text ? new TextEncoder().encode(this.text).length : 0;
+  }
   m_getclassname() { return 'File'; }
+}
+
+/** XmlDoc: reads an XML file, calling the script back for the paths it asked for. */
+export class XmlDoc extends FileObj {
+  private callbacks: string[] = [];
+  m_parser_addcallback(path: string) { this.callbacks.push(String(path).toLowerCase()); }
+  m_parser_destroy() { this.callbacks = []; }
+  m_parser_start() {
+    if (this.text == null) this.m_load();
+    if (this.text == null) {
+      dispatch(this, 'parser_onerror', [this.path, 0, '', 1, 'file not found']);
+      return;
+    }
+    const doc = new DOMParser().parseFromString(this.text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) {
+      dispatch(this, 'parser_onerror', [this.path, 0, '', 2, 'not well-formed']);
+      return;
+    }
+    const wants = (p: string) => this.callbacks.some((c) => c === '*' || c === p || (c.endsWith('/*') && p.startsWith(c.slice(0, -1))));
+    const walk = (el: Element, parent: string) => {
+      const path = parent ? `${parent}/${el.tagName.toLowerCase()}` : el.tagName.toLowerCase();
+      if (wants(path)) {
+        const names = new List();
+        const values = new List();
+        for (const a of el.attributes) {
+          names.m_additem(a.name);
+          values.m_additem(a.value);
+        }
+        dispatch(this, 'parser_oncallback', [path, el.tagName, names, values]);
+      }
+      for (const c of el.children) walk(c, path);
+      if (wants(path)) dispatch(this, 'parser_onclosecallback', [path, el.tagName]);
+    };
+    if (doc.documentElement) walk(doc.documentElement, '');
+  }
+  override m_getclassname() { return 'XmlDoc'; }
 }
 
 export function numParam(v: unknown, d = 0): number {

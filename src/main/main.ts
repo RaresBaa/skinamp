@@ -701,6 +701,7 @@ function registerIpc(): void {
           { label: 'Open Navidrome…', ...keys('nd-open'), click: () => openNavidromeWindow() },
           { label: 'Search…', ...keys('nd-search'), click: () => openNavidromeWindow('search') },
           { label: 'Lyrics…', enabled: !!star.id, click: () => openNavidromeWindow('lyrics') },
+          { label: 'Save the playlist to the server…', click: send('nd-save-queue') },
           { type: 'separator' },
           {
             label: 'Star this song',

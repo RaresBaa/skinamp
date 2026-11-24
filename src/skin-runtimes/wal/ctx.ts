@@ -5,6 +5,7 @@ import type {} from '../../skin-sdk/sdk';
 import type { WalBitmap, WalConfig, WalNode } from './config';
 import type { MakiScript } from './makiParser';
 import type { ScriptInstance } from './makiVm';
+import type { GuiObj } from './gui';
 import { fallbackBitmap } from './fallbackArt';
 
 declare global {
@@ -50,6 +51,27 @@ export const handles = (obj: object, ...events: string[]) => instances.some((i) 
 export const listened = (event: string) => instances.some((i) => i.listens(event));
 
 export const state = (): PlayerSnapshot | null => sk.state;
+
+/**
+ * Double size: every layout is drawn at this scale (a CSS transform) in a window that much
+ * bigger. Objects keep their own coordinates, so mouse positions are divided by it.
+ */
+export let uiScale = 1;
+export function setUiScale(s: number): void {
+  uiScale = s;
+}
+
+/** Filled in by the modules that provide them (kept here to avoid import cycles). */
+export const uiHooks: {
+  /** Opens one of Winamp's own menus (menu="WA5:File"…) at screen x, y; false: no such menu. */
+  openMenu: (name: string, at: [number, number] | null, closed?: () => void) => boolean;
+  /** Double size on / off. */
+  setScale: (s: number) => void;
+  /** What display="componentbucket" texts show (the thinger item under the mouse). */
+  bucketHint: string;
+  /** CB_PREV / CB_NEXT / CB_PREVPAGE / CB_NEXTPAGE from a button. */
+  bucketAction: (action: string, from: GuiObj | null) => void;
+} = { openMenu: () => false, setScale: () => {}, bucketHint: '', bucketAction: () => {} };
 
 export function bitmap(id: string | undefined): WalBitmap | undefined {
   if (!id) return undefined;
@@ -151,12 +173,17 @@ export function paint(el: HTMLElement, b: WalBitmap | undefined, w?: number, h?:
 }
 
 const images = new Map<string, Promise<HTMLImageElement>>();
+/** Images that have finished loading (for work that can't wait: pixels, regions). */
+const loaded = new Map<string, HTMLImageElement>();
 export function loadImage(url: string): Promise<HTMLImageElement> {
   let p = images.get(url);
   if (!p) {
     p = new Promise((resolve, reject) => {
       const img = new Image();
-      img.onload = () => resolve(img);
+      img.onload = () => {
+        loaded.set(url, img);
+        resolve(img);
+      };
       img.onerror = () => reject(new Error(`could not load ${url}`));
       img.src = url;
     });
@@ -186,16 +213,25 @@ function cutOut(b: WalBitmap): Promise<string> {
 const pixelCache = new Map<string, ImageData | null>();
 export function pixels(b: WalBitmap): ImageData | null {
   const key = `${b.url}#${b.x},${b.y},${b.w},${b.h}`;
-  if (pixelCache.has(key)) return pixelCache.get(key)!;
-  pixelCache.set(key, null);
-  void loadImage(b.url).then((img) => {
+  const known = pixelCache.get(key);
+  if (known) return known;
+  const read = (img: HTMLImageElement) => {
     const c = document.createElement('canvas');
     c.width = Math.max(1, b.w);
     c.height = Math.max(1, b.h);
     const g = c.getContext('2d', { willReadFrequently: true })!;
     g.drawImage(img, -b.x, -b.y);
-    pixelCache.set(key, g.getImageData(0, 0, c.width, c.height));
-  });
+    const d = g.getImageData(0, 0, c.width, c.height);
+    pixelCache.set(key, d);
+    return d;
+  };
+  // Images are preloaded at start, so this is nearly always at once.
+  const img = loaded.get(b.url);
+  if (img) return read(img);
+  if (!pixelCache.has(key)) {
+    pixelCache.set(key, null);
+    void loadImage(b.url).then(read);
+  }
   return null;
 }
 
@@ -229,6 +265,7 @@ body { user-select: none; -webkit-user-select: none; cursor: default; }
 .wal-menu > div.disabled { color: #999; }
 .wal-menu > div:not(.disabled):hover { background: #3a6ea5; color: #fff; }
 .wal-menu > hr { border: 0; border-top: 1px solid #bbb; margin: 2px 0; }
+.wal-menu > div > .key { float: right; padding-left: 28px; }
 .wal-list { overflow: hidden; }
 .wal-list > div { white-space: pre; overflow: hidden; text-overflow: ellipsis; padding: 0 3px; }
 `;
