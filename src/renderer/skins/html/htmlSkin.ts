@@ -252,7 +252,31 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     }
   };
 
-  let drag: { offX: number; offY: number; release: () => void } | null = null;
+  /**
+   * A drag the skin started. A fast drag can leave the window before the skin's frame sees a
+   * mousemove, and then the frame gets no more mouse events (the mouseup comes here). So while
+   * it runs the main process polls the cursor: we move the window from that, or (`self`: the
+   * skin places its windows) hand it to the skin, and pass the mouseup on.
+   */
+  let drag: { offX: number; offY: number; self: boolean; release: () => void } | null = null;
+  const endDrag = () => {
+    if (!drag) return;
+    drag.release();
+    drag = null;
+    window.api.window.trackDrag(false);
+    window.removeEventListener('mouseup', dragUp, true);
+  };
+  const dragUp = () => {
+    send({ type: 'drag-up' });
+    endDrag();
+  };
+  offs.push(
+    window.api.onDragPointer((x, y) => {
+      if (!drag) return;
+      if (drag.self) send({ type: 'drag-pointer', screenX: x, screenY: y });
+      else window.api.window.setPosition(x - drag.offX, y - drag.offY);
+    }),
+  );
   let shown = false;
   const show = () => {
     if (shown) return;
@@ -352,8 +376,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         window.api.showContextMenu();
         break;
       case 'drag-start':
-        drag?.release();
-        drag = { offX: Number(m.clientX) || 0, offY: Number(m.clientY) || 0, release: shell.capture() };
+        endDrag();
+        drag = { offX: Number(m.clientX) || 0, offY: Number(m.clientY) || 0, self: m.self === true, release: shell.capture() };
+        window.api.window.trackDrag(true);
+        window.addEventListener('mouseup', dragUp, true);
         break;
       case 'drag-move':
         if (drag && Number.isFinite(m.screenX) && Number.isFinite(m.screenY)) {
@@ -361,8 +387,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         }
         break;
       case 'drag-end':
-        drag?.release();
-        drag = null;
+        endDrag();
         break;
       case 'video-rect': {
         const r = m.rect as Record<string, unknown> | null;
@@ -460,7 +485,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       stopFrames();
       stopMilkdrop();
       window.api.window.closeSkinWindows(mount);
-      drag?.release();
+      endDrag();
       offs.forEach((off) => off());
       if (core.fullscreen) core.requestFullscreen(false);
       unplaceVideo();

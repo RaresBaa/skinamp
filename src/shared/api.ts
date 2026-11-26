@@ -112,6 +112,7 @@ export interface LibraryBrowserApi {
   apply(path: string | null): void;
   /** Asks for confirmation, then moves the package to the trash. */
   remove(path: string): Promise<boolean>;
+  /** The import dialog. Dropping skin files on the window imports them too (libraryPreload.ts). */
   importSkins(): void;
   openFolder(): void;
   onChanged(cb: () => void): void;
@@ -371,8 +372,12 @@ export interface PlayerApi {
   onQuickPick(entry: (index: number, queue: boolean) => void, tracks: (tracks: Track[], queue: boolean) => void): void;
   /** While a window is click-through: the pointer position over it (window coords). */
   onPointer(cb: (target: string | null, x: number, y: number) => void): void;
+  /** While trackDrag(true): the cursor in screen coordinates. Returns an unsubscribe function. */
+  onDragPointer(cb: (x: number, y: number) => void): () => void;
   /** Called when the user drops a skin (.skinamp, .wmz, .wsz) on a window. */
   onSkinDropped(cb: (skin: SkinFile) => void): void;
+  /** Skins dropped on the Skin Library window, to convert into the library. */
+  onImportSkins(cb: (files: SkinFile[]) => void): void;
   /** Called when a context-menu entry is chosen (renderer-handled actions). */
   onMenuAction(cb: (action: ContextAction) => void): void;
   showContextMenu(target?: string): void;
@@ -413,6 +418,11 @@ export interface PlayerApi {
     closeSkinWindows(mount: string): void;
     /** true = clicks pass through to whatever is behind the window. */
     setClickThrough(ignore: boolean, target?: string): void;
+    /**
+     * During a skin's window drag: the main process polls the cursor and reports it through
+     * onDragPointer (a fast drag leaves the window, and then no mousemoves arrive).
+     */
+    trackDrag(on: boolean): void;
     setSkipTaskbar(skip: boolean, target?: string): void;
     /** After filling a view window's document: lets its file drops work again (viewPreload.ts). */
     armDrops(target: string): void;

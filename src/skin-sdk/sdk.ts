@@ -85,6 +85,12 @@ window.addEventListener('message', (e) => {
     else p.reject(new Error(typeof r.error === 'string' ? r.error : 'YouTube Music did not answer'));
   } else if (m.type === 'library-toggle') {
     toggleLibrary();
+  } else if (m.type === 'drag-pointer') {
+    // The cursor during a drag, polled by the player (see activeDrag).
+    const p = m as unknown as { screenX: unknown; screenY: unknown };
+    if (typeof p.screenX === 'number' && typeof p.screenY === 'number') activeDrag?.move(p.screenX, p.screenY);
+  } else if (m.type === 'drag-up') {
+    activeDrag?.end();
   } else if (m.type === 'probe') {
     // The window is click-through and polling the pointer: is it over something painted?
     const p = m as unknown as { x: number; y: number };
@@ -193,22 +199,34 @@ document.addEventListener('mousemove', (e) => {
 function startDrag(e: MouseEvent, move?: (x: number, y: number) => void): void {
   if (e.button !== 0) return;
   e.preventDefault();
+  activeDrag?.end();
   const view = (e.view as Window | null) ?? window;
   if (view !== window || move) return startOwnDrag(e, view, move);
   dragging = true;
-  post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY });
+  // The player moves the window itself, from these and from the cursor it polls.
+  post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY, self: false });
   const onMove = (ev: MouseEvent) => post({ type: 'drag-move', screenX: ev.screenX, screenY: ev.screenY });
   const up = () => {
+    if (activeDrag !== drag) return;
+    activeDrag = null;
     dragging = false;
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('mouseup', up, true);
     post({ type: 'drag-end' });
   };
+  const drag = { move: () => {}, end: up };
+  activeDrag = drag;
   // Captured: a skin that stops mouseups from bubbling (its own controls) mustn't leave the
   // window following the mouse after the button is released.
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('mouseup', up, true);
 }
+/**
+ * The drag in progress. A fast drag can leave the window before its mousemoves arrive, and
+ * after that this frame gets no mouse events at all (not even the mouseup). So the player also
+ * polls the cursor during a drag ('drag-pointer') and passes on the mouseup ('drag-up').
+ */
+let activeDrag: { move: (screenX: number, screenY: number) => void; end: () => void } | null = null;
 function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number) => void): void {
   const own = view === window;
   const name = own ? '' : popupName(view);
@@ -225,19 +243,27 @@ function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number)
   const offY = e.screenY - vy;
   const doc = view.document;
   // The main window must stay clickable while its drag runs (the player keeps it solid).
-  if (own) {
-    dragging = true;
-    post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY });
-  }
-  const mv = (ev: MouseEvent) => to(ev.screenX - offX, ev.screenY - offY);
+  if (own) dragging = true;
+  // The skin places its windows itself: the player only feeds it the polled cursor.
+  post({ type: 'drag-start', clientX: e.clientX, clientY: e.clientY, self: true });
+  let last = '';
+  const at = (sx: number, sy: number) => {
+    const key = `${sx},${sy}`;
+    if (key === last) return;
+    last = key;
+    to(sx - offX, sy - offY);
+  };
+  const mv = (ev: MouseEvent) => at(ev.screenX, ev.screenY);
   const up = () => {
+    if (activeDrag !== drag) return;
+    activeDrag = null;
     doc.removeEventListener('mousemove', mv, true);
     doc.removeEventListener('mouseup', up, true);
-    if (own) {
-      dragging = false;
-      post({ type: 'drag-end' });
-    }
+    if (own) dragging = false;
+    post({ type: 'drag-end' });
   };
+  const drag = { move: at, end: up };
+  activeDrag = drag;
   doc.addEventListener('mousemove', mv, true);
   doc.addEventListener('mouseup', up, true);
 }

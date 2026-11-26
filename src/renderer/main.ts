@@ -139,7 +139,11 @@ async function addToLibrary(file: SkinFile, remember: boolean): Promise<boolean>
 }
 
 async function importMany(): Promise<void> {
-  const files = await window.api.pickSkinsToImport();
+  await importSkinFiles(await window.api.pickSkinsToImport());
+}
+
+/** Converts skins into the library (from the import dialog, or dropped on the Skin Library). */
+async function importSkinFiles(files: SkinFile[]): Promise<void> {
   if (!files.length) return;
   let ok = 0;
   for (const [i, f] of files.entries()) {
@@ -361,6 +365,7 @@ async function boot(): Promise<void> {
     if (why || player.lastError) toast(why || player.lastError, 5000);
   });
   window.api.onSkinDropped((file) => void useSkin(file));
+  window.api.onImportSkins((files) => void importSkinFiles(files));
   window.api.onLibrarySkinChosen(async (path) => {
     const file = await window.api.loadLibrarySkin(path);
     if (file) await useSkin(file, false);

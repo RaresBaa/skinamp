@@ -510,7 +510,14 @@ function registerIpc(): void {
     return skin;
   });
   ipcMain.handle('library:open-folder', () => shell.openPath(libraryDir()));
-  registerLibraryBrowser({ mainWindow: () => win, libraryDir, listLibrary, isInLibrary });
+  registerLibraryBrowser({
+    mainWindow: () => win,
+    libraryDir,
+    listLibrary,
+    isInLibrary,
+    saveToLibrary,
+    readSkinFile: (p) => (isSkinPath(p) || extname(p).toLowerCase() === '.zip' ? readSkin(p) : Promise.resolve(null)),
+  });
   registerPlayerQuery(() => win);
   registerQuickSearch({ mainWindow: () => win });
   registerYtMusic({ mainWindow: () => win, playerPlaylist });
@@ -603,6 +610,27 @@ function registerIpc(): void {
     bw.setIgnoreMouseEvents(ignore === true);
     if (ignore === true) startPointerProbe(bw, e.sender, typeof target === 'string' ? target : undefined);
     else stopPointerProbe(bw);
+  });
+
+  // A skin's window drag: once a fast drag leaves the window the page gets no more mousemoves,
+  // so poll the cursor for it until the drag ends (the renderer still gets the mouseup).
+  let dragPoll: NodeJS.Timeout | undefined;
+  ipcMain.on('win:drag-track', (e, on: unknown) => {
+    clearInterval(dragPoll);
+    dragPoll = undefined;
+    const owner = e.sender;
+    if (on !== true || sender(e) !== win) return;
+    let last = '';
+    const started = Date.now();
+    dragPoll = setInterval(() => {
+      // A mouseup that never arrives mustn't leave the window following the mouse for good.
+      if (owner.isDestroyed() || Date.now() - started > 10 * 60_000) return void clearInterval(dragPoll);
+      const c = screen.getCursorScreenPoint();
+      const key = `${c.x},${c.y}`;
+      if (key === last) return;
+      last = key;
+      owner.send('win:drag-pointer', c.x, c.y);
+    }, 8);
   });
 
   // Fullscreen video. Native fullscreen is unreliable for frameless transparent windows,

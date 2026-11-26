@@ -23,7 +23,7 @@ window.addEventListener('drop', (e) => {
 ipcRenderer.on('drop:paths', (_e, paths: string[]) => void handleDrop(paths));
 
 async function handleDrop(paths: string[]): Promise<void> {
-  const isSkin = (p: string) => /\.(wmz|wsz|kjofol|vlt|skinamp)$/i.test(p);
+  const isSkin = (p: string) => /\.(wmz|wsz|wal|kjofol|vlt|skinamp)$/i.test(p);
   const skinPath = paths.find(isSkin);
   if (skinPath) {
     const skin = (await ipcRenderer.invoke('skin:dropped', skinPath)) as SkinFile | null;
@@ -69,8 +69,16 @@ const api: PlayerApi = {
     ipcRenderer.on('player:playlist-request', (_e, id: number) => ipcRenderer.send('player:playlist', id, cb()));
   },
   onSkinDropped: (cb) => void skinListeners.push(cb),
+  onImportSkins: (cb) => {
+    ipcRenderer.on('skin:import-files', (_e, files: SkinFile[]) => cb(files));
+  },
   onPointer: (cb) => {
     ipcRenderer.on('win:pointer', (_e, target: string | null, x: number, y: number) => cb(target, x, y));
+  },
+  onDragPointer: (cb) => {
+    const fn = (_e: unknown, x: number, y: number) => cb(x, y);
+    ipcRenderer.on('win:drag-pointer', fn);
+    return () => void ipcRenderer.removeListener('win:drag-pointer', fn);
   },
   onMenuAction: (cb) => {
     ipcRenderer.on('menu:action', (_e, action: ContextAction) => cb(action));
@@ -97,6 +105,7 @@ const api: PlayerApi = {
     setBounds: (x, y, w, h, target) => ipcRenderer.send('win:set-bounds', x, y, w, h, target),
     closeSkinWindows: (mount) => ipcRenderer.send('win:close-skin-windows', mount),
     setClickThrough: (ignore, target) => ipcRenderer.send('win:click-through', ignore, target),
+    trackDrag: (on) => ipcRenderer.send('win:drag-track', on),
     setSkipTaskbar: (skip, target) => ipcRenderer.send('win:skip-taskbar', skip, target),
     armDrops: (target) => ipcRenderer.send('view:arm', target),
     minimize: (target) => ipcRenderer.send('win:minimize', target),

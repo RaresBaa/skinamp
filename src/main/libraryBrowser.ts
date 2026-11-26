@@ -4,10 +4,10 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
-import type { LibraryEntry } from '../shared/api';
-import { MANIFEST_FILE, validateManifest } from '../shared/skinFormat';
+import type { LibraryEntry, SkinFile } from '../shared/api';
+import { MANIFEST_FILE, SKIN_EXTENSION, validateManifest } from '../shared/skinFormat';
 import { loadSettings, onSettingsChanged } from './settings';
 
 export interface LibraryHost {
@@ -15,6 +15,10 @@ export interface LibraryHost {
   libraryDir(): string;
   listLibrary(): { name: string; path: string }[];
   isInLibrary(path: string): boolean;
+  /** Reads a skin file if its extension is one the player imports (a .skinamp too). */
+  readSkinFile(path: string): Promise<SkinFile | null>;
+  /** Writes a .skinamp package into the library; returns its path. */
+  saveToLibrary(fileName: string, bytes: Uint8Array): Promise<string>;
 }
 
 const PREVIEW_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
@@ -143,6 +147,44 @@ export function registerLibraryBrowser(host: LibraryHost): void {
   ipcMain.on('libwin:import', (e) => {
     const main = host.mainWindow();
     if (fromBrowser(e) && main) main.webContents.send('menu:action', 'import-skins');
+  });
+
+  // Files dropped on the window: .skinamp packages are copied in as they are, everything else
+  // goes to the player, which converts it like the import dialog does.
+  ipcMain.on('libwin:drop', async (e, paths: unknown) => {
+    const main = host.mainWindow();
+    if (!fromBrowser(e) || !main || !Array.isArray(paths)) return;
+    const convert: SkinFile[] = [];
+    const bad: string[] = [];
+    let copied = 0;
+    for (const p of paths.slice(0, 500)) {
+      if (typeof p !== 'string') continue;
+      const file = await host.readSkinFile(p);
+      if (!file) {
+        bad.push(p);
+        continue;
+      }
+      if (extname(p).toLowerCase() !== `.${SKIN_EXTENSION}`) {
+        convert.push(file);
+        continue;
+      }
+      try {
+        validateManifest(JSON.parse(strFromU8(unzipSync(file.bytes, { filter: (f) => f.name === MANIFEST_FILE })[MANIFEST_FILE])));
+        await host.saveToLibrary(file.name, file.bytes);
+        copied++;
+      } catch {
+        bad.push(p);
+      }
+    }
+    if (copied) notifyLibraryChanged();
+    if (convert.length && !main.isDestroyed()) main.webContents.send('skin:import-files', convert);
+    if (bad.length && browser && !browser.isDestroyed()) {
+      await dialog.showMessageBox(browser, {
+        type: 'warning',
+        message: bad.length === 1 ? 'That file is not a skin the player can import' : `${bad.length} files are not skins the player can import`,
+        detail: `${bad.slice(0, 10).join('\n')}\n\nSkins: .skinamp, .wmz, .wsz, .wal, .vlt, .kjofol (or a K-Jöfol .zip).`,
+      });
+    }
   });
 
   ipcMain.on('libwin:open-folder', (e) => {

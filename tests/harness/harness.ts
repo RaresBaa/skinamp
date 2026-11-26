@@ -53,6 +53,8 @@ const api: PlayerApi = {
   onQuickPick: () => {},
   onSkinDropped: () => {},
   onPointer: () => {},
+  onDragPointer: () => () => {},
+  onImportSkins: () => {},
   onMenuAction: () => {},
   showContextMenu: () => {},
   media: {
@@ -77,6 +79,7 @@ const api: PlayerApi = {
     setBounds: () => {},
     closeSkinWindows: () => {},
     setClickThrough: (ignore) => document.body.classList.toggle('click-through', ignore),
+    trackDrag: () => {},
     setSkipTaskbar: () => {},
     armDrops: () => {},
     minimize: () => {},

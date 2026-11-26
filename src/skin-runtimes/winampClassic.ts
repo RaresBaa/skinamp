@@ -770,6 +770,8 @@ clutterButton(33, 7, 336, 'Visualization mode', () => cycleVis());
 let optionsMenu: HTMLDivElement | null = null;
 /** Set by the equalizer (when the skin has one): EQ Auto's state, for the Options menu. */
 let eqAuto: { on: () => boolean; set: (on: boolean) => void } | null = null;
+/** Shows or hides the video window (Alt+V); set by the video window's section. */
+let toggleVid: () => void = () => {};
 const closeOptions = () => {
   optionsMenu?.remove();
   optionsMenu = null;
@@ -787,6 +789,7 @@ function toggleOptions(): void {
     ['Shuffle', 'S', !!s?.shuffle, () => sk.player.setShuffle(!s?.shuffle)],
     ['Equalizer', 'Alt+G', eqOpen, () => toggleWindow('eq')],
     ['Playlist editor', 'Alt+E', plOpen, () => toggleWindow('pl')],
+    ['Video window', 'Alt+V', vidOpen, () => toggleVid()],
     ['Media Library', 'Alt+L', mlOpen, () => toggleMl()],
     ['MilkDrop', 'Ctrl+Shift+K', mdOpen, () => toggleMd()],
     [`Visualization: ${visMode === 'spectrum' ? 'spectrum' : visMode === 'scope' ? 'scope' : 'off'}`, 'click vis', null, () => cycleVis()],
@@ -2118,6 +2121,17 @@ if (sk.library) {
     relayout();
   }, 'Close');
   if (!has('gen')) close.style.background = '#888';
+  // Closed, it stays closed until the next track: this brings it back for the current one.
+  toggleVid = () => {
+    if (vidOpen) {
+      closedFor = state?.track?.url ?? '';
+      vidOpen = false;
+    } else if (state?.video) {
+      closedFor = '';
+      vidOpen = true;
+    } else return flash('No video playing');
+    relayout();
+  };
 
   const paint = () => paintGenFrame(frame, W, VID_H, 'VIDEO');
   void imagesReady.then(paint);
@@ -2178,6 +2192,9 @@ onDocs('keydown', (e) => {
     } else if (k === 'l') {
       e.preventDefault();
       toggleMl();
+    } else if (k === 'v') {
+      e.preventDefault();
+      toggleVid();
     }
     return;
   }
