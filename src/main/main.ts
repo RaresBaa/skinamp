@@ -198,8 +198,11 @@ function createWindow(): void {
   });
 
   // The main window owns the player and all view scripts: when it goes, everything goes.
+  // destroy(), not close(): a page that asks before unloading (YouTube Music does while a song
+  // plays) would otherwise cancel the close, and with it the quit, and keep playing unseen.
   win.on('closed', () => {
     win = null;
+    for (const bw of BrowserWindow.getAllWindows()) if (!bw.isDestroyed()) bw.destroy();
     app.quit();
   });
 
@@ -889,6 +892,11 @@ app.whenReady().then(() => {
 const appIcon = join(__dirname, '../icon.png');
 app.on('browser-window-created', (_e, bw) => {
   if (process.platform !== 'darwin') bw.setIcon(appIcon);
+});
+
+// No page may hold up closing its window or quitting ("leave this page?"), whatever it is.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-prevent-unload', (e) => e.preventDefault());
 });
 
 app.on('window-all-closed', () => app.quit());

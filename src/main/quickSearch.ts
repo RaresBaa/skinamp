@@ -71,11 +71,17 @@ export function registerQuickSearch(h: QuickSearchHost): void {
   });
   ipcMain.handle('qs:youtube', async (e, query: unknown) => {
     if (!fromWin(e) || typeof query !== 'string' || !query.trim() || query.length > 200 || !services().ytMusic) return [];
-    const page = await innerTube().search(query.trim(), 'songs');
-    const items: YtItem[] = page.sections.flatMap((s) => s.items).filter((i) => i.videoId);
+    // Unfiltered, like YouTube Music's own search box: songs and music videos, in its order
+    // (the Songs filter only has album tracks, which are audio only).
+    const page = await innerTube().search(query.trim(), 'all');
+    const seen = new Set<string>();
+    const items: YtItem[] = page.sections
+      .flatMap((s) => s.items)
+      .filter((i) => i.videoId && !seen.has(i.videoId) && !!seen.add(i.videoId));
     return items.slice(0, 12).map((it): QuickResult => {
       const track = itemToTrack(it)!;
-      return { source: 'youtube', track, title: it.title, subtitle: it.artists.map((a) => a.name).join(', ') + (it.album ? ` • ${it.album.name}` : ''), duration: it.duration, thumbnail: it.thumbnail };
+      const by = it.artists.map((a) => a.name).join(', ') + (it.album ? ` • ${it.album.name}` : '');
+      return { source: 'youtube', track, title: it.title, subtitle: it.picture || it.kind === 'video' ? `Video • ${by}` : by, duration: it.duration, thumbnail: it.thumbnail };
     });
   });
   ipcMain.handle('qs:navidrome', async (e, query: unknown) => {

@@ -21,6 +21,8 @@ export interface YtItem {
   thumbnail?: string;
   /** Playable: songs and videos. */
   videoId?: string;
+  /** Playable: plays with a picture (a music video or an upload), not an audio-only track. Undefined when YouTube doesn't say. */
+  picture?: boolean;
   /** A playlist the item plays (album / playlist play buttons, or the song's own context). */
   playlistId?: string;
   /** Page to open: album (MPRE…), artist (UC…), playlist (VL…). */

@@ -95,6 +95,11 @@ function videoKind(watch: J): YtItemKind {
   // ATV = audio track, OMV = official music video of a song: both are songs. UGC = an upload.
   return t === 'MUSIC_VIDEO_TYPE_UGC' || t === 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE' ? 'video' : 'song';
 }
+/** Whether it plays with a picture: anything but an audio track (ATV) when YouTube says the type. */
+function hasPicture(watch: J): boolean | undefined {
+  const t = watch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+  return typeof t === 'string' && t ? t !== 'MUSIC_VIDEO_TYPE_ATV' : undefined;
+}
 
 /** A likeButtonRenderer's status under `o` ("LIKE", "DISLIKE", "INDIFFERENT") → liked or not; undefined if absent. */
 export function likeStatus(o: J): boolean | undefined {
@@ -140,6 +145,7 @@ export function parseListItem(r: J): YtItem | null {
     subtitle: subtitleOf([text({ runs: subRuns }), fixed && !subRuns.some((x) => x?.text === fixed) ? fixed : '']),
     thumbnail: thumbnail(r.thumbnail),
     videoId,
+    picture: videoId ? hasPicture(watch) : undefined,
     playlistId: playlistWatch?.playlistId ?? watch?.playlistId,
     browseId: videoId ? undefined : browse?.browseId,
     browseParams: videoId ? undefined : browse?.params,
@@ -170,6 +176,7 @@ export function parseTwoRow(r: J): YtItem | null {
     subtitle: text(r.subtitle),
     thumbnail: thumbnail(r.thumbnailRenderer ?? r.thumbnail, 160),
     videoId: watch?.videoId,
+    picture: watch?.videoId ? hasPicture(watch) : undefined,
     playlistId: play?.playlistId ?? watch?.playlistId,
     browseId: watch?.videoId ? undefined : browse?.browseId,
     browseParams: watch?.videoId ? undefined : browse?.params,
@@ -193,6 +200,7 @@ export function parsePanelVideo(r: J): YtItem | null {
     subtitle: text({ runs }),
     thumbnail: thumbnail(r.thumbnail),
     videoId: r.videoId,
+    picture: hasPicture(watch),
     playlistId: watch?.playlistId,
     artists: artists.length ? artists : plainArtists(runs),
     album,
@@ -281,6 +289,7 @@ function parseShelf(key: string, s: J): YtSection | null {
         subtitle: text(s.subtitle),
         thumbnail: thumbnail(s.thumbnail),
         videoId: watch?.videoId,
+        picture: watch?.videoId ? hasPicture(watch) : undefined,
         playlistId: watch?.playlistId,
         browseId: watch?.videoId ? undefined : browse?.browseId,
         browseParams: watch?.videoId ? undefined : browse?.params,
