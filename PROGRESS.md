@@ -3,6 +3,16 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-26 (skin sweep over test-skins/)
+
+- `tests/sweep/sweep.mjs` (resumable; `report.mjs` makes a gallery): every skin in the real app,
+  window sheets, errors, MilkDrop, and a controls test that presses pause / play with real mouse
+  events. Findings and what's next: `tests/sweep/FINDINGS.md` (52 of 393 skins so far).
+- Fixes from it: WMP magenta default key for buttongroups/buttons, WMP `passThrough`,
+  `network.bandWidth`; .wal dynamic containers stay closed at startup, `<Wasabi:TitleBox>`;
+  no blocked `<base>` in native-skin popups. Debug-only hooks (`SKINAMP_LOG=1`):
+  `skinampMenu`, `skinampHitTest`, `skinampSkin.debugControls()`, `__skinampDebug` in skin frames.
+
 ## 2026-11-26 (right-click Video window / MilkDrop in every skin)
 
 ### Done

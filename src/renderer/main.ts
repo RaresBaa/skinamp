@@ -1,5 +1,5 @@
 import { addFolder, loadPlaylistFile, savePlaylistFile } from './core/playlistIo';
-import type { ServiceSettings, SkinFile } from '../shared/api';
+import type { ContextAction, ServiceSettings, SkinFile } from '../shared/api';
 import { isSkinPackage, readSkinPackage } from '../shared/skinPackage';
 import { PlayerCore } from './core/player';
 import { installVideoFullscreen } from './core/videoFullscreen';
@@ -392,7 +392,7 @@ async function boot(): Promise<void> {
     const file = await window.api.loadLibrarySkin(path);
     if (file) await useSkin(file, false);
   });
-  window.api.onMenuAction(async (action) => {
+  const menuAction = async (action: ContextAction): Promise<unknown> => {
     // Playback shortcuts (src/shared/shortcuts.ts).
     switch (action) {
       case 'play-pause': return player.current ? player.toggle() : player.playlist.length ? player.load(0, true) : undefined;
@@ -463,7 +463,10 @@ async function boot(): Promise<void> {
       await window.api.forgetSkin();
       useDefaultSkin();
     }
-  });
+  };
+  window.api.onMenuAction(menuAction);
+  // Debug runs: the menu's actions, as the skin sweep (tests/sweep) uses them.
+  if (dev.logInput) (window as unknown as { skinampMenu: typeof menuAction }).skinampMenu = menuAction;
 
   // Space = play/pause in the built-in skin (other skins bring their own hotkeys).
   window.addEventListener('keydown', (e) => {

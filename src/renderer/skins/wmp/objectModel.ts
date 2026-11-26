@@ -255,7 +255,12 @@ export function createPlayerObject(core: PlayerCore) {
     mediaCollection: emptyCollection,
     playlistCollection: emptyCollection,
     get error() { return com({ errorCount: core.lastError ? 1 : 0, clearErrorQueue: () => (core.lastError = ''), item: () => com({ errorDescription: core.lastError }) }); },
-    get network() { return com({ bufferingProgress: 100, downloadProgress: 100, bitRate: 0, receptionQuality: 100, bufferingCount: 0, bufferingTime: 0, lostPackets: 0, receivedPackets: 0, recoveredPackets: 0, sourceProtocol: 'file', bandWidth: 0, frameRate: 0, framesSkipped: 0 }); },
+    get network() {
+      // WMP reports the clip's encoded bitrate (bits/s) as both, for local files too.
+      const bps = Math.round((core.current?.bitrate ?? 0) * 1000);
+      const protocol = /^https?:/i.test(core.current?.url ?? '') ? 'http' : 'file';
+      return com({ bufferingProgress: 100, downloadProgress: 100, bitRate: bps, receptionQuality: 100, bufferingCount: 0, bufferingTime: 0, lostPackets: 0, receivedPackets: 0, recoveredPackets: 0, sourceProtocol: protocol, bandWidth: bps, maxBitRate: bps, maxBandwidth: bps, frameRate: 0, framesSkipped: 0 });
+    },
     // Captions: WMP's SAMI API mapped onto the player's subtitle tracks.
     get closedCaption() {
       return com({

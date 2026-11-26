@@ -891,7 +891,10 @@ export class Button extends GuiObj {
       case 'downimage': this.down = value; break;
       case 'hoverimage': this.hover = value; break;
       case 'activeimage': this.active = value; break;
-      case 'action': case 'param': case 'action_target': case 'cbtarget': case 'borders': case 'retcode': case 'text': case 'style':
+      case 'action':
+        this.el.dataset.action = value; // (read by debug runs: tests/sweep)
+        break;
+      case 'param': case 'action_target': case 'cbtarget': case 'borders': case 'retcode': case 'text': case 'style':
         break;
       case 'activated':
         this.activated = bool(value);

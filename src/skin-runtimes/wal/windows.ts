@@ -122,7 +122,9 @@ export class Container {
     const want = s?.l ? this.layouts.find((l) => l.id.toLowerCase() === s.l!.toLowerCase()) : undefined;
     this.cur = want ?? this.layouts[0] ?? null;
     if (s?.x != null && s?.y != null) this.pos = [s.x, s.y];
-    const vis = this.isMain || (s?.v ?? bool(this.node.a.default_visible, true));
+    // A dynamic container is a template Winamp instantiates for a component that needs a frame
+    // (hold="@all@", name=":componenttitle"); it never opens by itself at startup.
+    const vis = this.isMain || (!this.dynamic && (s?.v ?? bool(this.node.a.default_visible, true)));
     if (vis) this.show();
   }
 

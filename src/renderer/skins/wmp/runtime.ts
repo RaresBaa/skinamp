@@ -138,6 +138,23 @@ class WmpSkin implements WmpSkinInstance {
     this.show(this.views[0], this.mainHost);
   }
 
+  /** Debug runs (tests/sweep): where the play / pause / stop controls are on screen, per window. */
+  debugControls(): { action: string; target: string | null; x: number; y: number }[] {
+    const out: { action: string; target: string | null; x: number; y: number }[] = [];
+    for (const rt of this.open.values()) {
+      for (const el of rt.elements) {
+        const tag = el.tag.toLowerCase();
+        const action =
+          /^(play|pause|stop)(element|button)$/.exec(tag)?.[1] ??
+          /controls\.(play|pause|stop)\s*\(/i.exec(el.handlers.onclick ?? '')?.[1]?.toLowerCase();
+        if (!action) continue;
+        const p = el.controlPoint();
+        if (p) out.push({ action, target: rt.host.target ?? null, x: p[0], y: p[1] });
+      }
+    }
+    return out;
+  }
+
   private show(node: WmsNode, host: ViewHost): ViewRuntime | undefined {
     if (this.destroyed) return undefined;
     try {

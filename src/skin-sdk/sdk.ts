@@ -289,9 +289,8 @@ function livePopups(): [string, Window][] {
 function setupPopup(w: Window, title: string): void {
   const d = w.document;
   d.title = title;
-  const base = d.createElement('base');
-  base.href = location.href;
-  d.head.appendChild(base);
+  // (No <base>: the skin CSP has base-uri 'none', and an about:blank window already resolves
+  // relative URLs against the skin page that opened it.)
   // The skin's stylesheets, so its classes look the same there.
   for (const n of document.querySelectorAll('style, link[rel~="stylesheet"]')) d.head.appendChild(d.importNode(n, true));
   d.addEventListener('contextmenu', (e) => {
@@ -876,3 +875,30 @@ const ready = () => {
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(ready));
 else requestAnimationFrame(ready);
+
+// Debug runs (tests/sweep): where the play / pause / stop controls are (each with the title of
+// the window it's in, '' for the main one) and whether a press there reaches the skin.
+// Elements say what they are with data-action="play|pause|stop" (or a title of just that word);
+// runtimes whose controls aren't elements (drawn on a canvas) add a list as __skinampControlsExtra.
+type DebugControl = { action: string; window: string; x: number; y: number };
+const CONTROL = /^(?:vlc\.)?(play|pause|stop)(?:\(\))?$/i;
+Object.defineProperty(window, '__skinampDebug', {
+  value: Object.freeze({
+    controls(): DebugControl[] {
+      const out: DebugControl[] = [];
+      const docs: [string, Document][] = [['', document], ...livePopups().map(([, w]): [string, Document] => [w.document.title, w.document])];
+      for (const [win, d] of docs) {
+        for (const el of d.querySelectorAll<HTMLElement>('[data-action], [title]')) {
+          const m = CONTROL.exec((el.dataset.action ?? el.title ?? '').trim());
+          if (!m) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1 || !el.checkVisibility({ visibilityProperty: true })) continue;
+          out.push({ action: m[1].toLowerCase(), window: win, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        }
+      }
+      const extra = (window as unknown as { __skinampControlsExtra?: () => DebugControl[] }).__skinampControlsExtra;
+      return out.concat(extra?.() ?? []);
+    },
+    solidAt: (x: number, y: number) => isSolidAt(x, y),
+  }),
+});

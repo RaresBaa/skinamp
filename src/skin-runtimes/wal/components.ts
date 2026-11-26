@@ -455,6 +455,28 @@ export class FallbackFrame extends Group {
   }
 }
 
+/**
+ * <Wasabi:TitleBox title="…" content="groupid">: a group under a caption. Winamp draws its frame
+ * from the default skin's wasabi.titlebox bitmaps; here a thin outline and the caption.
+ */
+export class TitleBox extends Group {
+  static override makiClass = 'Group';
+  private content: GuiObj | null = null;
+  constructor(readonly caption: GuiObj) {
+    super();
+    this.el.style.boxShadow = 'inset 0 0 0 1px rgba(128,128,128,.45)';
+    this.el.style.borderRadius = '2px';
+    for (const [k, v] of Object.entries({ x: '6', y: '1', w: '-12', h: '14', relatw: '1' })) caption.setXml(k, v);
+    this.add(caption);
+  }
+  setContent(g: GuiObj): void {
+    this.content?.parent?.remove(this.content);
+    this.content = g;
+    for (const [k, v] of Object.entries({ x: '3', y: '16', w: '-6', h: '-19', relatw: '1', relath: '1' })) g.setXml(k, v);
+    this.add(g);
+  }
+}
+
 /** A text button drawn without images (<Wasabi:Button text="…" action="…">). */
 export function styleTextButton(o: GuiObj, label: string): void {
   const s = o.el.style;

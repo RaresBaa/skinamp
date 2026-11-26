@@ -131,7 +131,13 @@ export class WElement {
     // Script may make an element a tab stop after load.
     if (!this.ctx.initializing) this.wireKeys();
   }
-  passThrough = false;
+  private _passThrough = false;
+  /** passThrough="true": presses go to whatever is under the element (its children still take them). */
+  get passThrough(): boolean { return this._passThrough; }
+  set passThrough(v: unknown) {
+    this._passThrough = bool(v);
+    this.dom?.classList.toggle('wmp-passthrough', this._passThrough);
+  }
 
   constructor(readonly ctx: ViewContext, readonly node: WmsNode, readonly parentEl?: WElement) {
     this.tag = node.tag;
@@ -307,6 +313,14 @@ export class WElement {
     } finally {
       this.fromUser = false;
     }
+  }
+
+  /** A point (page px) inside the element as shown, or null when it isn't on screen. */
+  controlPoint(): [number, number] | null {
+    if (!this.visible || !this.dom.isConnected) return null;
+    const r = this.dom.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || !this.dom.checkVisibility?.({ visibilityProperty: true })) return null;
+    return [r.left + r.width / 2, r.top + r.height / 2];
   }
 
   hasHandler(...names: string[]): boolean {
@@ -781,7 +795,9 @@ export class ButtonElement extends ButtonBase {
 
   override render(): void {
     const name = this.imageFor(this.state);
-    const keys = [parseColor(this.transparencyColor), parseColor(this.clippingColor), ...this.inheritedKeys()];
+    // No transparencyColor: magenta is see-through all the same (see ButtonGroupElement.render).
+    const key = this.transparencyColor ? parseColor(this.transparencyColor) : ([255, 0, 255] as RGB);
+    const keys = [key, parseColor(this.clippingColor), ...this.inheritedKeys()];
     const bmp = this.ctx.res.keyed(name, keys);
     if (bmp) {
       this.fallback?.remove();
@@ -881,6 +897,9 @@ export class GroupButtonElement extends ButtonBase {
   override invalidate(): void {
     this.group?.invalidate();
   }
+  override controlPoint(): [number, number] | null {
+    return this.visible && this.group?.visible ? this.group.pointOf(this) : null;
+  }
   // The group handles hover/press and calls these.
   setHover(h: boolean, e?: MouseEvent): void {
     if (h === this.hovering) return;
@@ -932,6 +951,19 @@ export class ButtonGroupElement extends WElement {
     this.invalidate();
   }
 
+  /** A pixel (page px) of a button's region, near its middle; null when the group is off screen. */
+  pointOf(b: GroupButtonElement): [number, number] | null {
+    const base = super.controlPoint();
+    const mapping = this.ctx.res.image(this.mappingImage);
+    if (!base || !mapping) return null;
+    this.regions ??= this.computeRegions();
+    const px = this.regions.get(b);
+    if (!px?.length) return null;
+    const p = px[px.length >> 1];
+    const r = this.dom.getBoundingClientRect();
+    return [r.left + (((p % mapping.width) + 0.5) * r.width) / Math.max(1, Math.round(this.width)), r.top + ((Math.floor(p / mapping.width) + 0.5) * r.height) / Math.max(1, Math.round(this.height))];
+  }
+
   private computeRegions(): Map<GroupButtonElement, Int32Array> {
     const map = new Map<GroupButtonElement, Int32Array>();
     const mapping = this.ctx.res.image(this.mappingImage);
@@ -972,7 +1004,11 @@ export class ButtonGroupElement extends WElement {
     if (!w || !h) return;
     this.regions ??= this.computeRegions();
     const res = this.ctx.res;
-    const keys = [parseColor(this.transparencyColor), parseColor(this.clippingColor), ...this.inheritedKeys()];
+    // Without a transparencyColor, magenta is still see-through: the SDK lists no default, but
+    // published skins (Age of Mythology, Darkling, Back to the Future…) ship button-group images
+    // on a #FF00FF background with no key and look right in WMP.
+    const key = this.transparencyColor ? parseColor(this.transparencyColor) : ([255, 0, 255] as RGB);
+    const keys = [key, parseColor(this.clippingColor), ...this.inheritedKeys()];
     const out = new ImageData(w, h);
     const base = res.keyed(this.image, keys);
     if (base) blit(out, base);

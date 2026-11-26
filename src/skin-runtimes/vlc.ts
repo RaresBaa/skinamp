@@ -1326,3 +1326,26 @@ void Promise.all([loadImages(), gotState]).then(() => {
   compose();
   if (cfg.about) console.info(`[vlc skin] ${cfg.about.replace(/\n/g, ' · ')}`);
 });
+
+// Debug runs (tests/sweep): the play / pause / stop buttons, with a point each that hits them.
+(window as unknown as { __skinampControlsExtra: () => { action: string; window: string; x: number; y: number }[] }).__skinampControlsExtra = () => {
+  const out: { action: string; window: string; x: number; y: number }[] = [];
+  const r = root.getBoundingClientRect();
+  for (const { ctl, win } of visibleControls()) {
+    const m = /vlc\.(play|pause|stop)\(\)/i.exec(ctl.a.action ?? '');
+    if (!m) continue;
+    const { left, top, width, height } = ctl.rect;
+    // The middle when it hits, else the first point on a coarse grid that does.
+    let p: [number, number] | null = null;
+    for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]]) {
+      const x = left + width * fx;
+      const y = top + height * fy;
+      if (ctl.hit(x, y)) {
+        p = [x, y];
+        break;
+      }
+    }
+    if (p) out.push({ action: m[1].toLowerCase(), window: '', x: r.left + win.left + p[0], y: r.top + win.top + p[1] });
+  }
+  return out;
+};

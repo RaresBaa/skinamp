@@ -8,6 +8,8 @@ export type HitTest = (x: number, y: number) => boolean;
 let debugInput = false;
 export function setInputDebug(on: boolean): void {
   debugInput = on;
+  // Debug runs: the skin sweep (tests/sweep) asks each window where it takes clicks.
+  if (on) (window as unknown as { skinampHitTest: (target: string | null, x: number, y: number) => boolean | null }).skinampHitTest = (target, x, y) => shells.get(target)?.hitTestAt(x, y) ?? null;
 }
 
 export class WindowShell {
@@ -45,6 +47,11 @@ export class WindowShell {
       e.preventDefault();
       window.api.showContextMenu(this.target);
     });
+  }
+
+  /** Whether a press at (x, y) would reach the skin rather than fall through the window. */
+  hitTestAt(x: number, y: number): boolean {
+    return this.hitTest(x, y);
   }
 
   setHitTest(fn: HitTest): void {

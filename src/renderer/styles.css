@@ -516,6 +516,12 @@ body {
 .wmp-el > canvas.wmp-surface {
   z-index: -2147483647;
 }
+.wmp-el.wmp-passthrough {
+  pointer-events: none;
+}
+.wmp-el.wmp-passthrough > .wmp-el {
+  pointer-events: auto;
+}
 .wmp-view {
   overflow: hidden;
 }

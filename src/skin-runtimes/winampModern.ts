@@ -19,7 +19,7 @@ import {
   MenuObj, Placeholder, ProgressGrid, Rect, Slider, Status, Text, ToggleButton, onFontsLoaded, type Ctor,
 } from './wal/gui';
 import {
-  ColorThemeList, ComponentBucket, ComponentHolder, EqVis, FallbackFrame, PlaylistView, Vis, buckets, componentKind, hintTexts, isFallbackFrame, styleTextButton,
+  ColorThemeList, ComponentBucket, TitleBox, ComponentHolder, EqVis, FallbackFrame, PlaylistView, Vis, buckets, componentKind, hintTexts, isFallbackFrame, styleTextButton,
 } from './wal/components';
 import { classChain, classDef, parseMaki, type MakiClassDef } from './wal/makiParser';
 import { ScriptInstance, type MakiHost } from './wal/makiVm';
@@ -162,6 +162,24 @@ function newObject(tag: string, node: WalNode, jobs: Job[]): GuiObj | null {
   if (C) return new C();
   if (GROUPISH.has(tag)) return new Placeholder();
   if (tag === 'wasabi:titlebar') return titleFallback();
+  if (tag === 'wasabi:titlebox') {
+    const caption = new Text();
+    for (const [k, v] of Object.entries({ default: node.a.title ?? '', align: 'left', color: '220,220,220', font: 'Arial', fontsize: '11' })) caption.setXml(k, v);
+    const box = new TitleBox(caption);
+    if (node.a.content) {
+      const id = node.a.content;
+      jobs.push(() => {
+        const inner: Job[] = [];
+        const content = new Group();
+        fillGroup(content, id, inner);
+        allObjects.add(content);
+        box.setContent(content);
+        markLive(content);
+        runJobs(inner);
+      });
+    }
+    return box;
+  }
   if (tag === 'wasabi:button') {
     const b = new Button();
     queueMicrotask(() => styleTextButton(b, node.a.text ?? ''));
