@@ -176,7 +176,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   };
 
   // ── MilkDrop: a [data-milkdrop] region gets Butterchurn's frames (milkdrop.ts, loaded on first use). ──
-  type MilkdropRun = { vis: import('./milkdrop').Milkdrop | null; width: number; height: number; raf: number; wave: Uint8Array<ArrayBuffer> };
+  type MilkdropRun = { vis: import('./milkdrop').Milkdrop | null; width: number; height: number; raf: number; wave: Uint8Array<ArrayBuffer>; drawn: boolean; until: number };
   let md: MilkdropRun | null = null;
   let mdRandom = true;
   const stopMilkdrop = () => {
@@ -189,7 +189,11 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     if (!m) return;
     m.raf = requestAnimationFrame(milkdropLoop);
     if (!m.vis) return;
+    // Nothing plays: the region keeps its last frame instead of animating to silence (a new
+    // or resized region still gets one, and a preset picked meanwhile gets its blend in).
+    if (!core.isPlaying && m.drawn && performance.now() > m.until) return;
     const bitmap = m.vis.frame(core.waveform(m.wave) ? m.wave : null);
+    m.drawn = true;
     send({ type: 'milkdrop-frame', bitmap }, [bitmap]);
   };
   const startMilkdrop = (width: number, height: number) => {
@@ -197,9 +201,10 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
       md.width = width;
       md.height = height;
       md.vis?.resize(width, height);
+      md.drawn = false;
       return;
     }
-    const m: MilkdropRun = { vis: null, width, height, raf: 0, wave: new Uint8Array(core.analyserBins * 2) };
+    const m: MilkdropRun = { vis: null, width, height, raf: 0, wave: new Uint8Array(core.analyserBins * 2), drawn: false, until: 0 };
     md = m;
     loadMilkdrop().then(
       (mod) => {
@@ -422,8 +427,11 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
         break;
       }
       case 'milkdrop':
-        if (m.action === 'next') md?.vis?.next();
-        else if (m.action === 'previous') md?.vis?.previous();
+        if (m.action === 'next' || m.action === 'previous') {
+          if (m.action === 'next') md?.vis?.next();
+          else md?.vis?.previous();
+          if (md) md.until = performance.now() + 2000;
+        }
         else if (m.action === 'random' && typeof m.on === 'boolean') {
           mdRandom = m.on;
           if (md?.vis) md.vis.random = mdRandom;
@@ -477,6 +485,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
 
   return {
     toggleLibrary: () => send({ type: 'library-toggle' }),
+    toggleVideo: () => send({ type: 'video-toggle' }),
+    toggleMilkdrop: () => send({ type: 'milkdrop-toggle' }),
     destroy() {
       shell.externalProbe = undefined;
       clearTimeout(fallbackShow);

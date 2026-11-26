@@ -289,6 +289,13 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
   draw();
 
   return {
+    // Right-click → Video window: hides the panel, or brings it back for this track.
+    toggleVideo() {
+      if (panelOpen) dismissedFor = player.current?.url ?? '';
+      else if (player.hasVideo) dismissedFor = '';
+      else return false;
+      renderVideo();
+    },
     destroy() {
       cancelAnimationFrame(raf);
       clearTimeout(hideTimer);

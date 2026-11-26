@@ -85,6 +85,10 @@ window.addEventListener('message', (e) => {
     else p.reject(new Error(typeof r.error === 'string' ? r.error : 'YouTube Music did not answer'));
   } else if (m.type === 'library-toggle') {
     toggleLibrary();
+  } else if (m.type === 'video-toggle') {
+    toggleVideoWindow();
+  } else if (m.type === 'milkdrop-toggle') {
+    toggleMilkdropWindow();
   } else if (m.type === 'drag-pointer') {
     // The cursor during a drag, polled by the player (see activeDrag).
     const p = m as unknown as { screenX: unknown; screenY: unknown };
@@ -567,6 +571,69 @@ function toggleLibrary(): void {
   openLibraryWindow();
 }
 
+// ── Video and MilkDrop from the player menu (right-click → Video window / MilkDrop) ──
+// A skin with windows of its own for them takes the menu item with onToggle. Otherwise a plain
+// window of the player's stands in: a title bar to drag, a close button, and a [data-video] or
+// [data-milkdrop] region filling the rest.
+let videoToggle: (() => void) | null = null;
+let milkdropToggle: (() => void) | null = null;
+const FALLBACKS = {
+  video: { name: 'skinamp-video', title: 'Video', width: 400, height: 260, hint: 'Double-click: fullscreen' },
+  milkdrop: { name: 'skinamp-milkdrop', title: 'MilkDrop', width: 360, height: 290, hint: 'Click: next preset, Shift+click: previous' },
+} as const;
+type FallbackKind = keyof typeof FALLBACKS;
+const fallbackOpen = (kind: FallbackKind): boolean => {
+  const w = popups.get(FALLBACKS[kind].name);
+  return !!w && !w.closed;
+};
+function toggleFallbackWindow(kind: FallbackKind): void {
+  const f = FALLBACKS[kind];
+  if (fallbackOpen(kind)) return api.window.closeWindow(f.name);
+  // Right of the main window; below the other one when that is open there.
+  const other = FALLBACKS[kind === 'video' ? 'milkdrop' : 'video'];
+  const otherAt = popups.get(other.name)?.closed === false ? popupAt.get(other.name) : undefined;
+  const [x, y] = otherAt ? [otherAt[0], otherAt[1] + other.height] : [window.screenX + window.outerWidth, window.screenY];
+  const w = api.window.open(f.name, { x, y, width: f.width, height: f.height }, f.title);
+  if (!w) return;
+  const d = w.document;
+  d.body.replaceChildren();
+  d.body.style.cssText = 'margin:0;overflow:hidden;font:11px Arial,sans-serif;color:#ddd';
+  const frame = d.createElement('div');
+  frame.style.cssText = 'position:absolute;inset:0;border:1px solid #555;box-sizing:border-box;background:#111';
+  const bar = d.createElement('div');
+  bar.dataset.drag = '';
+  bar.textContent = f.title;
+  bar.style.cssText = 'position:absolute;left:0;right:0;top:0;height:16px;line-height:16px;padding-left:6px;background:linear-gradient(#3a3a46,#24242c);user-select:none';
+  const close = d.createElement('div');
+  close.dataset.noDrag = '';
+  close.textContent = '×';
+  close.title = 'Close';
+  close.style.cssText = 'position:absolute;right:2px;top:1px;width:14px;height:14px;line-height:13px;text-align:center;cursor:default';
+  close.addEventListener('click', () => toggleFallbackWindow(kind));
+  const region = d.createElement('div');
+  region.dataset[kind] = '';
+  region.dataset.noDrag = '';
+  region.title = f.hint;
+  region.style.cssText = 'position:absolute;left:1px;right:1px;top:16px;bottom:1px;background:#000';
+  if (kind === 'video') region.addEventListener('dblclick', () => api.video.toggleFullscreen());
+  frame.append(bar, close, region);
+  d.body.appendChild(frame);
+  d.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') toggleFallbackWindow(kind);
+  });
+}
+function toggleVideoWindow(): void {
+  if (videoToggle) return videoToggle();
+  // The skin shows the picture in an area of its own already: that's where it is.
+  const shown = shownRegion(document) || livePopups().some(([name, p]) => name !== FALLBACKS.video.name && shownRegion(p.document));
+  if (shown && !fallbackOpen('video')) return;
+  toggleFallbackWindow('video');
+}
+function toggleMilkdropWindow(): void {
+  if (milkdropToggle) return milkdropToggle();
+  toggleFallbackWindow('milkdrop');
+}
+
 const formatTime = (sec: number): string => {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
   const s = Math.floor(sec % 60);
@@ -647,6 +714,15 @@ const api = {
     setAudioTrack: (i: number) => cmd('setAudioTrack', i),
     /** Index into state.subtitleTracks; -1 turns subtitles off. */
     setSubtitleTrack: (i: number) => cmd('setSubtitleTrack', i),
+    /**
+     * Right-click → Video window calls `fn` (show or hide the skin's video window). Without one,
+     * the player opens a plain video window of its own, unless the skin shows a [data-video] area.
+     */
+    onToggle(fn: (() => void) | null): void {
+      videoToggle = typeof fn === 'function' ? fn : null;
+    },
+    /** The player's plain video window: opens or closes it. */
+    toggleWindow: (): void => toggleFallbackWindow('video'),
   },
   window: {
     setSize: (width: number, height: number) => cmd('setSize', width, height),
@@ -752,6 +828,16 @@ const api = {
     previous: (): void => post({ type: 'milkdrop', action: 'previous' }),
     /** Automatic changes to a random preset every 20 s (on by default). */
     setRandom: (on: boolean): void => post({ type: 'milkdrop', action: 'random', on: !!on }),
+    /** Right-click → MilkDrop (and the skin's own key) calls `fn`. Without one, the player's plain MilkDrop window opens. */
+    onToggle(fn: (() => void) | null): void {
+      milkdropToggle = typeof fn === 'function' ? fn : null;
+    },
+    /** The player's plain MilkDrop window: opens or closes it. */
+    toggleWindow: (): void => toggleFallbackWindow('milkdrop'),
+    /** Whether that window is open. */
+    get windowOpen(): boolean {
+      return fallbackOpen('milkdrop');
+    },
   },
   /** Frequency bands 0…1 (log-spaced, bass first) every animation frame. Returns unsubscribe. */
   spectrum(bands: number, cb: SpectrumListener): () => void {

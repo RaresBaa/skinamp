@@ -18,6 +18,7 @@ import { importWsz, isWsz } from './skins/import/wsz';
 import { importWal, isWal } from './skins/import/wal';
 import { importVlt, isVlt } from './skins/import/vlt';
 import { withCurrentRuntime } from './skins/import/runtimes';
+import { PlayerMilkdropWindow, PlayerVideoWindow } from './shell/playerWindows';
 import type { SkinInstance } from './skins/skin';
 import { loadWmpPackage, loadWmpSkin, type WmpSkinOptions } from './skins/wmp/runtime';
 
@@ -30,6 +31,14 @@ installNdScrobbler(player, window.api.nd);
 installVideoFullscreen(player);
 let skin: SkinInstance | null = null;
 let skinKind: 'default' | 'wmp' | 'html' = 'default';
+/** Right-click → Video window / MilkDrop for skins without such windows of their own. */
+const videoWindow = new PlayerVideoWindow(player);
+const milkdropWindow = new PlayerMilkdropWindow(player);
+/** A new skin brings its own windows (or none): the stand-ins go. */
+const closePlayerWindows = () => {
+  videoWindow.close();
+  milkdropWindow.close();
+};
 const dev = window.api.devOptions();
 
 let toastTimer = 0;
@@ -40,8 +49,14 @@ function toast(msg: string, ms = 3500): void {
   toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
+/** Numbers skin loads: the last one picked wins, whichever finishes first. */
+let skinLoads = 0;
+
 function useDefaultSkin(): void {
+  // A skin still loading doesn't replace this one when it's done.
+  skinLoads++;
   skin?.destroy();
+  closePlayerWindows();
   window.api.window.setSkipTaskbar(false);
   getMainShell().onMoved = undefined;
   skin = createDefaultSkin(stage, player);
@@ -61,6 +76,7 @@ const wmpOptions: WmpSkinOptions = {
  * false), so next time the player starts from its own format.
  */
 async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
+  const load = ++skinLoads;
   try {
     let next: SkinInstance;
     let kind: typeof skinKind;
@@ -91,11 +107,17 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
       // (Dev/screenshot runs never change the user's startup skin.)
       if (importIt) void addToLibrary(file, !dev.screenshot);
     }
+    // A later pick is on its way: it takes the window, not this one.
+    if (load !== skinLoads) {
+      next.destroy();
+      return false;
+    }
     // Build first, then swap, so a broken skin never leaves an empty window.
     const prev = skin;
     skin = next;
     skinKind = kind;
     prev?.destroy();
+    closePlayerWindows();
     if (report.length) {
       console.groupCollapsed(`[skin] "${file.name}": ${report.length} compatibility notes`);
       report.forEach((r) => console.log(r));
@@ -392,6 +414,12 @@ async function boot(): Promise<void> {
       case 'fullscreen':
         if (player.fullscreen || player.hasVideo) return player.requestFullscreen(!player.fullscreen);
         return toast('This track has no picture to show');
+      case 'toggle-video':
+        if (!skin?.toggleVideo) return void videoWindow.toggle();
+        if (skin.toggleVideo() === false) toast('This track has no picture to show');
+        return;
+      case 'toggle-milkdrop':
+        return skin?.toggleMilkdrop ? skin.toggleMilkdrop() : void milkdropWindow.toggle();
       case 'ytm-radio':
         return void startRadio();
       case 'ytm-like':

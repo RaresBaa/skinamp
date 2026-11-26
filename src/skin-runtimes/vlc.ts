@@ -1082,6 +1082,35 @@ function compose(opts: { move?: boolean } = {}): void {
   anchorAt = at;
   sk.window.setSize(w, h);
   render();
+  saveWindows();
+}
+
+// Which layout each window shows and whether it is open, kept between runs as VLC does (themes
+// often start on a small layout: chaos's 14-pixel bars).
+const WINDOWS_KEY = 'vlt.windows';
+let windowsRestored = false;
+let windowsSaved = '';
+function restoreWindows(): void {
+  windowsRestored = true;
+  try {
+    const saved = JSON.parse(sk.storage.get(WINDOWS_KEY) ?? '{}') as Record<string, { layout?: string; visible?: boolean }>;
+    for (const w of windows) {
+      const s = saved[w.id];
+      if (!s) continue;
+      const lay = w.layouts.find((l) => l.id === s.layout);
+      if (lay) w.active = lay;
+      if (typeof s.visible === 'boolean') w.visible = s.visible;
+    }
+  } catch {
+    /* nothing saved, or not readable: the theme's own start */
+  }
+}
+function saveWindows(): void {
+  if (!windowsRestored) return;
+  const v = JSON.stringify(Object.fromEntries(windows.map((w) => [w.id, { layout: w.active?.id, visible: w.visible }])));
+  if (v === windowsSaved) return;
+  windowsSaved = v;
+  sk.storage.set(WINDOWS_KEY, v);
 }
 
 /**
@@ -1266,17 +1295,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Delete') deleteSelected();
   else if (e.key === 'Escape') closeMenu();
 });
-// The theme's right-click is the player menu (VLC shows its own popup there too).
-document.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  sk.window.menu();
-});
+// The theme's right-click is the player menu (VLC shows its own popup there too). The SDK
+// opens it already: asking a second time made Windows close the menu as it opened.
 
 // ───────────── start ─────────────
 
 let lastPlaylist = '';
+/** The skin's storage is readable from the first state on. */
+let firstState: () => void = () => {};
+const gotState = new Promise<void>((resolve) => (firstState = resolve));
 sk.on('state', (s) => {
   state = s;
+  firstState();
   // Selections refer to positions: forget them when the playlist changes.
   const key = s.playlist.map((t) => t.url).join('\n');
   if (key !== lastPlaylist) {
@@ -1291,7 +1321,8 @@ setInterval(() => {
   for (const { ctl } of visibleControls()) if (ctl.animated()) ctl.update();
 }, 50);
 
-void loadImages().then(() => {
+void Promise.all([loadImages(), gotState]).then(() => {
+  restoreWindows();
   compose();
   if (cfg.about) console.info(`[vlc skin] ${cfg.about.replace(/\n/g, ' · ')}`);
 });

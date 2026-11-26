@@ -324,6 +324,8 @@ export type ContextAction =
   | 'seek-forward'
   | 'seek-back'
   | 'fullscreen'
+  | 'toggle-video'
+  | 'toggle-milkdrop'
   | 'ytm-radio'
   | 'ytm-like'
   | 'ytm-browse'

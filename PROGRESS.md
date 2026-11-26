@@ -3,6 +3,46 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-26 (right-click Video window / MilkDrop in every skin)
+
+### Done
+
+- Player menu: **Video window** and **MilkDrop**. A skin's own windows answer them (Winamp classic,
+  `.wal`, the built-in skin's video panel); otherwise a plain window of the player's: from the SDK
+  for native skins (`skinamp.video.onToggle` / `skinamp.milkdrop.onToggle`, `toggleWindow`), from
+  `renderer/shell/playerWindows.ts` for the built-in and WMP skins. A second one opens below the first.
+- MilkDrop stands still on its last frame while nothing plays (regions, WMP `EFFECTS`, the window).
+- Winamp classic: Alt+V / the menu open the video window without a picture too (empty, as Winamp's).
+- Winamp classic: EQ, PL, shuffle, repeat and the EQ's ON / AUTO took no clicks (a window drag
+  started instead: `toggle()` lacked `data-no-drag`).
+- VLC themes: right-click showed no menu (the runtime asked for it a second time; Windows closed it).
+- Window drags: a fast drag no longer loses the window (cursor polled during drags).
+- Skin Library: skin files can be dropped on it. Ctrl+K: unfiltered YouTube Music search (videos too).
+- Closing the main window while YouTube Music plays quits (its `beforeunload` cancelled the quit).
+- Winamp classic: `region.txt` polygons are added together (`nonzero`), not `evenodd`: skins with two
+  overlapping rectangles for cut corners (Bento_Classified) had an invisible main window.
+- WMP: an element's `zIndex` orders it among its siblings only, above its parent's own picture
+  (`isolation` per element, the surface canvas lowest): Headspace's drawers (zIndex -1) took no clicks.
+- VLC: each window's layout and visibility are remembered (chaos starts on its 14-pixel bars).
+- `.wal`: a video window opened by a picture starting closes when the picture goes (an ad before an
+  audio-only YouTube Music song left it open).
+- Skin Library: a click that focused the window could be lost (the list was rebuilt between
+  mousedown and mouseup); overlapping skin loads: the last one picked wins.
+
+### Verified in the real app
+
+- Bento_Classified's main window draws; Headspace's drawers open and close (app-drive, CDP clicks),
+  OrbitTest's EFFECTS checks still pass; chaos comes back on its big layout after a reload; Winamp 3's
+  default `.wal` closes the video window when a video is followed by an audio file.
+- Menu items with base-2.91.wsz, the built-in skin, KjofolTest, OrbitTest.wmz, VltTest.vlt and
+  Winamp 3's default `.wal`: each opens / closes its window; video and subtitles show in the stand-in
+  windows; MilkDrop frames differ while playing and are identical when stopped, paused or ended.
+
+### Not fixed
+
+- Toggling a Winamp classic window while in fullscreen video can shrink the fullscreen window
+  back to the skin's size (seen once, by accident).
+
 ## 2026-11-24 (MilkDrop in Winamp classic and WMP skins)
 
 ### Done

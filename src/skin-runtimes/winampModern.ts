@@ -448,6 +448,8 @@ function updateObjects(): void {
 }
 
 let prev: ReturnType<typeof state> = null;
+/** The video window when a picture starting opened it (it closes with the picture). */
+let autoVideo: ReturnType<typeof videoContainer> | null = null;
 function onState(): void {
   const s = state();
   if (!s) return;
@@ -464,8 +466,19 @@ function onState(): void {
     systemEvent('ontitlechange', [t ? [t.artist, t.title].filter(Boolean).join(' - ') : '']);
     systemEvent('oninfochange', [t ? [t.bitrate ? `${t.bitrate}kbps` : '', t.sampleRate ? `${Math.round(t.sampleRate / 1000)}khz` : ''].filter(Boolean).join(' ') : '']);
   }
-  // A video starting opens the skin's video window, as Winamp does.
-  if (s.video && !p.video) videoContainer()?.show();
+  // A video starting opens the skin's video window, as Winamp does; when the picture goes
+  // (an ad before an audio-only YouTube Music song, the next track), a window opened that way
+  // closes again. One the user opened or left open stays.
+  if (s.video && !p.video) {
+    const c = videoContainer();
+    if (c && !c.visible) {
+      c.show();
+      autoVideo = c;
+    }
+  } else if (!s.video && p.video && autoVideo) {
+    if (autoVideo.visible) autoVideo.hide();
+    autoVideo = null;
+  }
   if (s.volume !== p.volume) systemEvent('onvolumechanged', [Math.round(s.volume * 255)]);
   if (s.eq.enabled !== p.eq.enabled) systemEvent('oneqchanged', [s.eq.enabled ? 1 : 0]);
   if (s.eq.preamp !== p.eq.preamp) systemEvent('oneqpreampchanged', [eqToMaki(s.eq.preamp)]);
@@ -577,6 +590,18 @@ async function start(): Promise<void> {
   // Ctrl+B (YouTube Music in the skin): the skin's Media Library window, when it has one.
   const ml = findContainer('ml');
   if (ml && sk.library?.onToggle) sk.library.onToggle(() => ml.toggle());
+  // Right-click → Video window / MilkDrop: the skin's own windows, else the player's plain ones.
+  sk.video?.onToggle?.(() => {
+    autoVideo = null;
+    const c = videoContainer();
+    if (c) c.toggle();
+    else sk.video.toggleWindow();
+  });
+  sk.milkdrop?.onToggle?.(() => {
+    const c = findContainer('avs');
+    if (c) c.toggle();
+    else sk.milkdrop.toggleWindow();
+  });
   sk.on('state', onState);
   onState();
   window.addEventListener('pagehide', () => systemEvent('onscriptunloading'));

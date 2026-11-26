@@ -771,6 +771,9 @@ function registerIpc(): void {
       },
       // Skins without a video area (K-Jöfol, many WMP skins) have no other way to the picture.
       { label: 'Fullscreen video', ...keys('fullscreen'), enabled: m.hasVideo, click: send('fullscreen') },
+      // The skin's own video / MilkDrop windows, or the player's plain ones when it has none.
+      { label: 'Video window', click: send('toggle-video') },
+      { label: 'MilkDrop', click: send('toggle-milkdrop') },
       { type: 'separator' },
       { label: 'Load skin (.skinamp / .wmz / .wsz / .wal / .kjofol / .vlt)…', ...keys('load-skin'), click: send('load-skin') },
       {

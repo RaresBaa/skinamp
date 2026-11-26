@@ -1643,6 +1643,8 @@ export class EffectsElement extends WElement {
   private md: Milkdrop | null = null;
   private mdState: 'none' | 'loading' | 'failed' = 'none';
   private mdWave = new Uint8Array(1);
+  /** The canvas holds a MilkDrop frame (resizing it wipes it). */
+  private mdDrawn = false;
   private offTrack: (() => void) | null = null;
   allowAll = true;
   windowed = true;
@@ -1726,6 +1728,7 @@ export class EffectsElement extends WElement {
     const h = Math.max(1, Math.round(this.height));
     this.canvas.width = w * 2;
     this.canvas.height = h * 2;
+    this.mdDrawn = false;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     if (!this.raf) this.raf = this.ctx.win.requestAnimationFrame(this.draw);
@@ -1738,10 +1741,11 @@ export class EffectsElement extends WElement {
     const g = c.getContext('2d')!;
     const w = c.width;
     const h = c.height;
+    // MilkDrop clears for itself: stopped, it keeps its last frame.
+    if (this.type === MILKDROP) return this.drawMilkdrop(g, w, h);
     g.clearRect(0, 0, w, h);
     const core = this.ctx.core;
     if (this.bins.length !== core.analyserBins) this.bins = new Uint8Array(core.analyserBins);
-    if (this.type === MILKDROP) return this.drawMilkdrop(g, w, h);
     const fg = parseColor(this._fg);
     const color = (a: number, i = 0) => (fg ? `rgba(${fg.join(',')},${a})` : `hsla(${190 + i * 2},90%,60%,${a})`);
     if (EFFECT_TYPES[this.type] === 'Scope') {
@@ -1794,6 +1798,7 @@ export class EffectsElement extends WElement {
     const mw = Math.max(1, Math.round((w / 2) * dpr));
     const mh = Math.max(1, Math.round((h / 2) * dpr));
     if (!this.md) {
+      g.clearRect(0, 0, w, h);
       if (this.mdState === 'failed') {
         // No WebGL 2: back to the bars.
         this.type = 0;
@@ -1827,14 +1832,19 @@ export class EffectsElement extends WElement {
       return;
     }
     const md = this.md;
+    // Nothing plays: the picture stands still (its last frame) instead of animating to silence.
+    if (!core.isPlaying && this.mdDrawn) return;
     if (this.mdWave.length !== core.analyserBins * 2) this.mdWave = new Uint8Array(core.analyserBins * 2);
     const bmp = md.frame(core.waveform(this.mdWave) ? this.mdWave : null);
     if (bmp.width !== mw || bmp.height !== mh) md.resize(mw, mh);
+    g.clearRect(0, 0, w, h);
     g.drawImage(bmp, 0, 0, w, h);
+    this.mdDrawn = true;
     bmp.close();
   }
 
   private dropMilkdrop(): void {
+    this.mdDrawn = false;
     this.md?.dispose();
     this.md = null;
     if (this.mdState === 'loading') this.mdState = 'none';

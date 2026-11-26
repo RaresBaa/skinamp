@@ -136,6 +136,10 @@ export class PlayerCore {
     this.emit('mode');
   }
   state: PlayState = 'stopped';
+  /** Sound is (about to be) coming out: playing, or buffering on the way to it. */
+  get isPlaying(): boolean {
+    return this.state === 'playing' || this.state === 'buffering';
+  }
   lastError = '';
   /** Picture size of the current track; 0×0 for audio (or before its metadata loads). */
   videoWidth = 0;

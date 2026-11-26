@@ -509,6 +509,12 @@ body {
   position: absolute;
   box-sizing: border-box;
   overflow: hidden;
+  /* zIndex orders an element among its siblings only, always above its parent's own picture
+     (Headspace's drawers are zIndex -1, behind the face but above the window background). */
+  isolation: isolate;
+}
+.wmp-el > canvas.wmp-surface {
+  z-index: -2147483647;
 }
 .wmp-view {
   overflow: hidden;

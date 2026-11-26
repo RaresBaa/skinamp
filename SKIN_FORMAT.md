@@ -140,6 +140,11 @@ skinamp.video.setFit('contain' /* letterbox */ | 'cover' /* crop */ | 'fill' /* 
 skinamp.on('tracks', (s) => { /* s.audioTracks, s.audioTrack, s.subtitleTracks, s.subtitleTrack (-1 = off) */ });
 skinamp.video.setAudioTrack(1);
 skinamp.video.setSubtitleTrack(-1);
+
+// Right-click → Video window. Without a handler the player opens a plain video window of its
+// own, unless a [data-video] area of the skin is showing already.
+skinamp.video.onToggle(() => { /* show or hide your video window */ });
+skinamp.video.toggleWindow(); // that plain window
 ```
 
 Aurora shows a video screen under its capsule. See `skins/aurora`.
@@ -157,10 +162,15 @@ equations run in the player, not in your page, so your skin's CSP stays as it is
 - A click in the region switches to another preset, and Shift+click goes back to the previous one.
 - By default the preset changes by itself every 20 seconds, with a blend. The last preset is
   remembered. The song title floats over the picture when the track changes, as in MilkDrop.
+- While nothing plays (stopped, paused, ended) the picture stands still on its last frame.
+- Right-click → MilkDrop calls the skin's handler; without one the player opens a plain MilkDrop
+  window of its own.
 
 ```js
 skinamp.milkdrop.next(); skinamp.milkdrop.previous();
 skinamp.milkdrop.setRandom(false); // stay on the current preset
+skinamp.milkdrop.onToggle(() => { /* right-click → MilkDrop: show or hide your MilkDrop window */ });
+skinamp.milkdrop.toggleWindow(); // the player's plain MilkDrop window; skinamp.milkdrop.windowOpen
 ```
 
 ### YouTube Music inside the skin

@@ -170,6 +170,8 @@ function toggle(
   let pressed = false;
   const b = el(parent, x, y, w, h, 'btn');
   b.title = title;
+  // Or a mousedown on it starts a window drag (most of the main window is a drag handle).
+  b.dataset.noDrag = '';
   const paint = () => {
     const p = on ? (pressed ? sprites.onDown : sprites.on) : pressed ? sprites.offDown : sprites.off;
     setSprite(b, name, p[0], p[1]);
@@ -292,7 +294,9 @@ function clipTo(win: HTMLElement, section: string): void {
     return;
   }
   const d = polys.map((p) => 'M' + p.map(([x, y]) => `${x} ${y}`).join(' L') + ' Z').join(' ');
-  win.style.clipPath = `path(evenodd, "${d}")`;
+  // Winamp adds the polygons together (WINDING): overlapping ones (often two rectangles a pixel
+  // apart, for cut corners) must not cancel each other out, as they do with evenodd.
+  win.style.clipPath = `path(nonzero, "${d}")`;
 }
 
 // ───────────── windows ─────────────
@@ -2111,34 +2115,41 @@ if (sk.library) {
   const titleBar = el(vidWin, 0, 0, W, 14);
   titleBar.dataset.drag = '';
   let closedFor = '';
+  /** Opened by hand (Alt+V, the menus): stays open without a picture, as Winamp's does. */
+  let pinned = false;
   onClosed.vid = () => {
     closedFor = state?.track?.url ?? '';
+    pinned = false;
     vidOpen = false;
   };
   const close = button(vidWin, has('gen') ? 'gen' : '', W - 11, 3, 9, 9, null, has('gen') ? [148, 42] : null, () => {
     closedFor = state?.track?.url ?? '';
+    pinned = false;
     vidOpen = false;
     relayout();
   }, 'Close');
   if (!has('gen')) close.style.background = '#888';
-  // Closed, it stays closed until the next track: this brings it back for the current one.
+  // Closed, it stays closed until the next track: this brings it back (empty without a picture).
   toggleVid = () => {
     if (vidOpen) {
       closedFor = state?.track?.url ?? '';
+      pinned = false;
       vidOpen = false;
-    } else if (state?.video) {
+    } else {
       closedFor = '';
+      pinned = true;
       vidOpen = true;
-    } else return flash('No video playing');
+    }
     relayout();
   };
+  sk.video?.onToggle?.(() => toggleVid());
 
   const paint = () => paintGenFrame(frame, W, VID_H, 'VIDEO');
   void imagesReady.then(paint);
   onState(() => {
     const url = state?.track?.url ?? '';
     if (closedFor && closedFor !== url) closedFor = '';
-    const want = !!state?.video && !closedFor;
+    const want = pinned || (!!state?.video && !closedFor);
     if (want !== vidOpen) {
       vidOpen = want;
       relayout();
@@ -2154,6 +2165,7 @@ function toggleMd(): void {
   mdOpen = !mdOpen;
   relayout();
 }
+sk.milkdrop?.onToggle?.(() => toggleMd());
 {
   const frame = canvas(mdWin, 0, 0, W, VID_H);
   frame.canvas.dataset.drag = '';

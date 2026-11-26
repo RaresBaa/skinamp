@@ -99,12 +99,38 @@ function render(): void {
   }
 }
 
+// The list is read again whenever the window gets focus, which the click that focuses it also
+// does: rebuilding the cards between that click's mousedown and mouseup swapped the button
+// under the pointer, and the click was lost (the skin loaded on the second try). So nothing is
+// rebuilt while a button is held, nor when nothing changed.
+let lastList = '';
+let held = false;
+let pending = false;
+window.addEventListener('mousedown', () => (held = true), true);
+window.addEventListener(
+  'mouseup',
+  () => {
+    held = false;
+    // After the click that may be on its way (it fires after mouseup).
+    if (pending) setTimeout(() => {
+      pending = false;
+      render();
+    });
+  },
+  true,
+);
+window.addEventListener('blur', () => (held = false));
+
 async function refresh(): Promise<void> {
   const r = await lib.list();
   if (!r) return;
+  const key = JSON.stringify(r);
+  if (key === lastList) return;
+  lastList = key;
   entries = r.entries;
   current = r.current;
-  render();
+  if (held) pending = true;
+  else render();
 }
 
 search.addEventListener('input', render);
