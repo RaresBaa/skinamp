@@ -206,6 +206,12 @@ export abstract class GuiObj {
     this.region = r;
     Region.apply(this.el, r);
   }
+  /** Set for objects Winamp treats as plain rectangles (<Wasabi:Button>). */
+  wholeRect = false;
+  /** Clicks count anywhere in its box, not only on painted pixels (rectrgn="1"). */
+  get clicksWholeRect(): boolean {
+    return this.wholeRect || /^(1|true)$/i.test(this.a.rectrgn ?? '');
+  }
   /** Is a point (client coordinates) inside the region, if the object has one? */
   inRegion(cx: number, cy: number): boolean {
     if (!this.region) return true;
@@ -1608,6 +1614,7 @@ function pick(d: Document, x: number, y: number): HTMLElement | null {
     const o = (el as unknown as { walObj?: GuiObj }).walObj;
     if (!o) continue;
     if (!o.inRegion(x, y)) continue;
+    if (o.clicksWholeRect) return el as HTMLElement;
     const solid = opaqueAt(el as HTMLElement, x, y);
     if (solid === true) return el as HTMLElement;
     if (solid === false) continue;

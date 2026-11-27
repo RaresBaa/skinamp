@@ -71,6 +71,11 @@ let layoutShown: (l: Layout) => void = () => {};
 export function setLayoutShownHook(fn: (l: Layout) => void): void {
   layoutShown = fn;
 }
+/** Called when a layout leaves the screen (window hidden, or switched to another layout). */
+let layoutHidden: (l: Layout) => void = () => {};
+export function setLayoutHiddenHook(fn: (l: Layout) => void): void {
+  layoutHidden = fn;
+}
 
 /**
  * Layouts not on screen wait here, still laid out (hidden, off to the side), so scripts can
@@ -147,7 +152,10 @@ export class Container {
     this.visible = false;
     const l = this.cur;
     this.unmount();
-    if (l) dispatch(this, 'onhidelayout', [l]);
+    if (l) {
+      dispatch(this, 'onhidelayout', [l]);
+      layoutHidden(l);
+    }
     save();
   }
 
@@ -162,6 +170,7 @@ export class Container {
     const old = this.cur;
     dispatch(this, 'onbeforeswitchtolayout', [old, next]);
     if (old) park(old.el);
+    if (old && this.visible) layoutHidden(old);
     this.cur = next;
     if (this.visible) this.mount();
     dispatch(this, 'onswitchtolayout', [next]);
@@ -198,7 +207,8 @@ export class Container {
     if (!this.popup || this.popup.closed) {
       const [x, y] = this.pos;
       const [width, height] = scaled(l);
-      const win = sk.window.open(this.winName(), { x, y, width, height }, `${window.WAL.name} - ${this.name}`);
+      // ":componenttitle" is a placeholder Winamp fills with the hosted component's name.
+      const win = sk.window.open(this.winName(), { x, y, width, height }, `${window.WAL.name} - ${this.name.startsWith(':') ? this.id : this.name}`);
       if (!win) {
         this.visible = false;
         return;

@@ -142,6 +142,7 @@ export async function importWal(fileName: string, bytes: Uint8Array): Promise<Im
   // ── elements ──
   const out = new Map<string, Uint8Array>();
   const config: WalConfig = { name: '', about: '', bitmaps: {}, fonts: {}, colors: {}, scripts: {}, root: [] };
+  if (skipped.size) config.missingIncludes = [...skipped];
   const images = new Map<string, { url: string; bmp: Bitmap } | null>();
   const byUrl = new Map<string, Bitmap>();
   let imgN = 0;

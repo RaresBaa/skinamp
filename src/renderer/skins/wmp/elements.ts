@@ -1,7 +1,7 @@
 // DOM implementations of WMP skin elements.
 import type { PlayerCore } from '../../core/player';
 import type { WmsNode } from './wmsParser';
-import { canvasPixels, cssColor, parseColor, pixelAt, putBitmap, type Bitmap, type RGB, type SkinResources } from './resources';
+import { alphaAt, canvasPixels, cssColor, parseColor, pixelAt, putBitmap, type Bitmap, type RGB, type SkinResources } from './resources';
 import type { ScriptHost } from './script';
 import { com } from './script';
 import { loadMilkdrop } from '../html/milkdropLoader';
@@ -636,6 +636,10 @@ export class ViewElement extends SurfaceElement {
   }
   /** The view's key handlers get the window's keys (runtime.ts), whatever has focus. */
   protected override wireKeys(): void {}
+  // VIEW has no visible attribute: the window shows whatever it says. gnome.wmz has
+  // visible="false" on its view and nothing that ever shows it, so WMP must ignore it.
+  override get visible(): boolean { return true; }
+  override set visible(_v: unknown) {}
 
   // No size and no background: an invisible "controller" view (e.g. Halo 2's controlView)
   // that only runs script and opens the real views.
@@ -987,7 +991,7 @@ export class ButtonGroupElement extends WElement {
     return map;
   }
 
-  private buttonAt(e: MouseEvent): GroupButtonElement | undefined {
+  buttonAt(e: MouseEvent): GroupButtonElement | undefined {
     const mapping = this.ctx.res.image(this.mappingImage);
     if (!mapping) return undefined;
     const r = this.canvas.getBoundingClientRect();
@@ -1054,34 +1058,73 @@ export class ButtonGroupElement extends WElement {
     }
   }
 
+  /**
+   * Button groups stacked on the same spot (Back to the Future has two identical ones, each with
+   * half the buttons): a point that isn't one of this group's buttons belongs to the group below.
+   */
+  private groupBelow(e: MouseEvent): ButtonGroupElement | undefined {
+    let past = false;
+    for (const n of this.ctx.doc.elementsFromPoint(e.clientX, e.clientY)) {
+      if (this.dom.contains(n)) {
+        past = true;
+        continue;
+      }
+      if (!past) continue;
+      const el = ownerElement(n);
+      if (el instanceof ButtonGroupElement) {
+        if (el.buttonAt(e)) return el;
+        continue;
+      }
+      // Anything else painted here hides what's below.
+      if (n.tagName === 'CANVAS' && canvasPixels.has(n as HTMLCanvasElement)) {
+        if (alphaAt(n as HTMLCanvasElement, e.clientX, e.clientY) > 0) return undefined;
+        continue;
+      }
+      if (el && n.closest('.wmp-solid')) return undefined;
+    }
+    return undefined;
+  }
+
+  private hover(e: MouseEvent): void {
+    const own = this.buttonAt(e);
+    const below = own ? undefined : this.groupBelow(e);
+    const b = own ?? below?.buttonAt(e);
+    if (b !== this.hovered) {
+      this.hovered?.setHover(false, e);
+      this.hovered = b;
+      b?.setHover(true, e);
+    }
+    this.dom.style.cursor = b?.enabled ? 'pointer' : '';
+  }
+
+  /** Presses this group's button at the point; false when there's none (or it's disabled). */
+  private press(e: MouseEvent): boolean {
+    const b = this.buttonAt(e);
+    if (!b || !b.enabled || e.button !== 0) return false;
+    e.stopPropagation();
+    b.setPressing(true);
+    b.fire('onmousedown', e);
+    const up = (ev: MouseEvent) => {
+      this.ctx.win.removeEventListener('mouseup', up);
+      b.setPressing(false);
+      b.fire('onmouseup', ev);
+      // buttonAt() is out of bounds (no match) off the group, so this also covers "released outside".
+      if (this.buttonAt(ev) === b) b.activate(ev);
+    };
+    this.ctx.win.addEventListener('mouseup', up);
+    return true;
+  }
+
   protected override wireMouse(): void {
     const d = this.dom;
-    d.addEventListener('mousemove', (e) => {
-      const b = this.buttonAt(e);
-      if (b !== this.hovered) {
-        this.hovered?.setHover(false, e);
-        this.hovered = b;
-        b?.setHover(true, e);
-      }
-      d.style.cursor = b?.enabled ? 'pointer' : '';
-    });
+    d.addEventListener('mousemove', (e) => this.hover(e));
     d.addEventListener('mouseleave', (e) => {
       this.hovered?.setHover(false, e);
       this.hovered = undefined;
     });
     d.addEventListener('mousedown', (e) => {
-      const b = this.buttonAt(e);
-      if (!b || !b.enabled || e.button !== 0) return; // falls through to window dragging
-      e.stopPropagation();
-      b.setPressing(true);
-      b.fire('onmousedown', e);
-      const up = (ev: MouseEvent) => {
-        this.ctx.win.removeEventListener('mouseup', up);
-        b.setPressing(false);
-        b.fire('onmouseup', ev);
-        if (d.contains(ev.target as Node) && this.buttonAt(ev) === b) b.activate(ev);
-      };
-      this.ctx.win.addEventListener('mouseup', up);
+      // Neither this group nor one below: falls through to window dragging.
+      if (!this.press(e)) this.groupBelow(e)?.press(e);
     });
   }
 

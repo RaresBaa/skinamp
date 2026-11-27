@@ -146,7 +146,8 @@ class WmpSkin implements WmpSkinInstance {
         const tag = el.tag.toLowerCase();
         const action =
           /^(play|pause|stop)(element|button)$/.exec(tag)?.[1] ??
-          /controls\.(play|pause|stop)\s*\(/i.exec(el.handlers.onclick ?? '')?.[1]?.toLowerCase();
+          // Only plain buttons: a REWBUTTON's onclick also calls controls.play() (9SeriesDefault).
+          (/^(button|buttonelement)$/.test(tag) ? /controls\.(play|pause|stop)\s*\(/i.exec(el.handlers.onclick ?? '')?.[1]?.toLowerCase() : undefined);
         if (!action) continue;
         const p = el.controlPoint();
         if (p) out.push({ action, target: rt.host.target ?? null, x: p[0], y: p[1] });
@@ -421,6 +422,7 @@ class ViewRuntime {
 
     // Window behaviour.
     host.shell.setHitTest((x, y) => this.hitTest(x, y));
+    this.reaimMouse();
     host.shell.onMoved = host.isMain ? undefined : (x, y) => skin.saveViewPosition(this.view.id, x, y);
     this.listen(this.rootDom, 'mousedown', (e) => {
       if (e.button !== 0) return;
@@ -484,9 +486,10 @@ class ViewRuntime {
     target: HTMLElement | Window,
     type: K,
     fn: (e: WindowEventMap[K]) => void,
+    capture = false,
   ): void {
-    target.addEventListener(type, fn as EventListener);
-    this.offs.push(() => target.removeEventListener(type, fn as EventListener));
+    target.addEventListener(type, fn as EventListener, capture);
+    this.offs.push(() => target.removeEventListener(type, fn as EventListener, capture));
   }
 
   private createElement(node: WmsNode, parent: WElement): WElement {
@@ -789,17 +792,69 @@ class ViewRuntime {
   }
 
   private hitTest(x: number, y: number): boolean {
+    return !!this.paintedAt(x, y);
+  }
+
+  /** The topmost node painted at a point (transparent pixels don't count); null where the window is see-through. */
+  private paintedAt(x: number, y: number): Element | null {
     for (const n of this.host.doc.elementsFromPoint(x, y)) {
       if (n === this.rootDom || !this.rootDom.contains(n)) continue;
-      if (n.classList.contains('wmp-resize-grip')) return true;
+      if (n.classList.contains('wmp-resize-grip')) return n;
       if (n.tagName === 'CANVAS' && canvasPixels.has(n as HTMLCanvasElement)) {
-        if (alphaAt(n as HTMLCanvasElement, x, y) > 0) return true;
+        if (alphaAt(n as HTMLCanvasElement, x, y) > 0) return n;
         continue;
       }
-      if (n.closest('.wmp-solid, .wmp-fallback-btn')) return true;
-      if (n.closest('.wmp-text') && n.textContent?.trim()) return true;
+      if (n.closest('.wmp-solid, .wmp-fallback-btn')) return n;
+      if (n.closest('.wmp-text') && n.textContent?.trim()) return n;
     }
-    return false;
+    return null;
+  }
+
+  /**
+   * WMP sends mouse input to the topmost element painted at the point; the page sends it to the
+   * topmost box. A subview whose picture has a see-through hole (Gold's body over its button
+   * drawer, zIndex -1) would take every press meant for the buttons showing through. Mouse events
+   * are re-aimed at what paintedAt() finds.
+   */
+  private reaimMouse(): void {
+    const synthetic = new WeakSet<Event>();
+    let hovered: Element | null = null;
+    const leaveHovered = (e: MouseEvent) => {
+      if (!hovered) return;
+      const ev = new MouseEvent('mouseleave', e);
+      synthetic.add(ev);
+      hovered.dispatchEvent(ev);
+      hovered = null;
+    };
+    for (const type of ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'mousemove'] as const) {
+      this.listen(
+        this.rootDom,
+        type,
+        (e) => {
+          if (synthetic.has(e)) return;
+          const target = e.target as Element;
+          const to = this.paintedAt(e.clientX, e.clientY);
+          // Nothing painted (the window lets it through), or the target is the painted node or inside it.
+          if (!to || to === target || to.contains(target)) {
+            if (type === 'mousemove') leaveHovered(e);
+            return;
+          }
+          e.stopPropagation();
+          const ev = new MouseEvent(type, e);
+          synthetic.add(ev);
+          if (type === 'mousemove') {
+            // The real pointer never enters the element below, so it gets no mouseleave either.
+            const owner = ownerElement(to)?.dom ?? to;
+            if (owner !== hovered) {
+              leaveHovered(e);
+              hovered = owner;
+            }
+          }
+          if (!to.dispatchEvent(ev)) e.preventDefault();
+        },
+        true,
+      );
+    }
   }
 
   /** Bottom-right grip for resizable views (frameless transparent windows can't use OS resizing). */

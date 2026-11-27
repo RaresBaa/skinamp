@@ -27,7 +27,7 @@ import {
   Application, BitList, Config, FileObj, List, MakiMap, PlDir, PlEdit, PopupMenu, Region, SystemObj, Timer, WinampConfig, XmlDoc,
   cfgAttrib, configAttributes, eqToMaki, hooks, makiToEq, trackInput,
 } from './wal/system';
-import { Container, containers, docs, loadSaved, onEveryDoc, setLayoutShownHook, setMain, setScale } from './wal/windows';
+import { Container, containers, docs, loadSaved, onEveryDoc, setLayoutHiddenHook, setLayoutShownHook, setMain, setScale } from './wal/windows';
 import { openMenu } from './wal/menus';
 import { installKeys } from './wal/keys';
 import { currentTheme, selectTheme, setOnThemeApplied, setupColorThemes, themeNames } from './wal/gamma';
@@ -182,6 +182,8 @@ function newObject(tag: string, node: WalNode, jobs: Job[]): GuiObj | null {
   }
   if (tag === 'wasabi:button') {
     const b = new Button();
+    // Winamp draws it as a framed button; image= is only a label centred on it.
+    b.wholeRect = true;
     queueMicrotask(() => styleTextButton(b, node.a.text ?? ''));
     return b;
   }
@@ -588,7 +590,12 @@ async function start(): Promise<void> {
   const main = pickMain();
   setMain(main);
   if (!main) {
-    document.body.textContent = 'This skin has no windows.';
+    // ClassicPro skins build their windows with the ClassicPro plugin's engine
+    // (@COLORTHEMESPATH@/../../Plugins/classicPro/engine/load.xml), which isn't in the skin file.
+    const plugin = cfg.missingIncludes?.map((p) => /plugins[\\/]+([^\\/]+)/i.exec(p)?.[1]).find(Boolean);
+    document.body.textContent = plugin
+      ? `This skin needs Winamp's ${/^classicpro$/i.test(plugin) ? 'ClassicPro' : plugin} plugin, which isn't part of the skin file, so it has no windows of its own.`
+      : 'This skin has no windows.';
     return;
   }
   for (const o of allObjects) markLive(o);
@@ -599,7 +606,11 @@ async function start(): Promise<void> {
       if (o instanceof Group) o.children.forEach(walk);
     };
     walk(l);
+    // …and System.onShowLayout: EMP only knows which layout is current from it, and its
+    // play / pause button does nothing until then.
+    systemEvent('onshowlayout', [l]);
   });
+  setLayoutHiddenHook((l) => systemEvent('onhidelayout', [l]));
   runJobs(jobs);
   updateObjects();
   for (const c of containers) c.start();

@@ -3,6 +3,20 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-27 (skin sweep, continued: dead controls)
+
+- Swept: all .wal again, the .wmp folder through `Half-Life_2` (82 skins with the controls
+  test so far). Open items and exactly where it stopped: `tests/sweep/FINDINGS.md`
+  ("Where it stopped"). Next up: wmp/Classic (a `verticalAlignment="bottom"` panel doesn't
+  follow a script's `view.height` change).
+- Fixes: WMP mouse input re-aimed at the painted element (presses fell into see-through
+  holes of subviews above the buttons: 10 skins); stacked WMP buttongroups pass presses down;
+  WMP `<view visible="false">` ignored. .wal: `rectrgn="1"` and `<Wasabi:Button>` take clicks
+  over their whole box; `System.onShowLayout` / `onHideLayout` sent (EMP's play/pause);
+  ClassicPro skins name the missing plugin; no `:componenttitle` in titles.
+- `tests/sweep/tools/`: probe / press / trace scripts and a MAKI disassembler for debugging one
+  skin.
+
 ## 2026-11-26 (skin sweep over test-skins/)
 
 - `tests/sweep/sweep.mjs` (resumable; `report.mjs` makes a gallery): every skin in the real app,

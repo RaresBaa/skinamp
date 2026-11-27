@@ -44,4 +44,6 @@ export interface WalConfig {
   root: WalNode[];
   /** The skin's XML / text files (path in the skin, lower-cased → packaged file), for File / XmlDoc. */
   files?: Record<string, string>;
+  /** Includes the import couldn't find (paths as the skin wrote them), e.g. a plugin's engine. */
+  missingIncludes?: string[];
 }

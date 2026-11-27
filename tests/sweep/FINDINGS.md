@@ -40,10 +40,41 @@ The ones that mean something: `control-dead`, `control-click-through`, `no-contr
 |---|---|---|---|
 | Trial | first 10 (2 per kind) | 2026-11-26 | |
 | 2 | all 27 .wal + first 15 .wmp (alphabetical, through `Batman Begins`) | 2026-11-26 | controls test added after this batch |
+| 3 | all 27 .wal again (`--redo`), with the controls test | 2026-11-27 | 4 dead controls, all fixed; a later full .wal re-run had none |
+| 4 | next 40 (`--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`): all .wmp, `Blinx` … `Half-Life_2` | 2026-11-27 | 13 dead controls |
+| 5 | first 55 .wmp again (`--redo --kinds wmp --by-kind --limit 55`) after the re-aiming fix | 2026-11-27 | 3 dead controls left (see Open) |
 
-**Next:** re-run batch 2 with `--redo --kinds wal` (the fixes below changed .wal startup windows
-and added the controls test; only Apill, EMP and 1933_Philco were re-run), look at the sheets
-again, then continue with `--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`.
+`sweep-out/` isn't committed: on another machine the sweep starts from scratch (`state.json`
+is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/README.md`.
+
+## Where it stopped (2026-11-27), and next steps
+
+1. **wmp/Classic** (in progress): for audio its `StartPlaying()` sets `view.height = 359 - 183`
+   (176). `videoview` has `verticalAlignment="stretch"` and `cpane` (all the controls) has
+   `verticalAlignment="bottom"`, so in WMP `cpane` moves up with the bottom edge. Here it stays at
+   y = 208, outside the 176-px window: only the nav bar shows and play/pause/stop are clipped
+   away (sweep: `control-dead`, `control-click-through`). Look at how a script setting
+   `view.height` reaches `sizeChanged()` → `parentResized()` (`src/renderer/skins/wmp/elements.ts`,
+   ~line 165–210): maybe `ctx.initializing` is still true, or the view's own size change doesn't
+   go through `sizeChanged`, or `cpane`'s `top="jscript:…"` binding is re-evaluated afterwards
+   and undoes the move. `cpane`: `top="jscript:videoview.top+videoview.height"
+   height="jscript:view.height - top"`.
+2. **wmp/Gorillaz** — window captured fully transparent (`blank-window`, 781×467). Script error
+   `Cannot set properties of undefined (setting 'tabStop')` in `timerHandler()` → `leftEarControls()`
+   (`openleft.tabStop`…; some ids it uses don't exist in our tree, or exist only after a
+   subview loads). View has `clippingColor="#33CC66"`, tiled `background.gif`, `head` subview
+   zIndex 200. Not looked at further; probe what's painted.
+3. **wmp/digitaldj** — pause at (391, 436) doesn't pause (`control-dead` after the re-aiming
+   fix too). Not looked at yet: run `tools/press.mjs` there and see what takes the press.
+4. **wmp/gnome** — fix written and built, **not yet re-swept**: `--redo --only gnome`.
+   Still expect a script warning (`bgPlay` etc. don't exist in its XML: skin bug).
+5. **wmp/9SeriesDefault** — the sweep's "dead play" was the harness: `debugControls()` took the
+   REWBUTTON for a play control (its onclick calls `controls.play()`). Fixed in
+   `runtime.ts` `debugControls`, **not yet re-swept**.
+6. Then continue: `node tests/sweep/sweep.mjs --kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`
+   (the rest of .wmp, then vlc, kjofol, wsz). After that, commit and update this file.
+7. Worth a look in the gallery (`node tests/sweep/report.mjs`, open `sweep-out/index.html`):
+   many wmp skins flagged `static` (nothing moved in 1.5 s); usually fine, but check a few.
 
 ## Fixed (uncommitted fixes are listed in the commit that adds this file)
 
@@ -63,26 +94,40 @@ again, then continue with `--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`.
   opened at startup as empty windows (Apill, ClipUp_101, EMP). Now they stay closed.
   *Not yet re-checked on the sheets.*
 - **.wal `<Wasabi:TitleBox>`** was left empty (EMP's and BLAKK's Color Themes, Copperdeck):
-  now a caption over its `content` group. *Not yet re-checked on the sheets.*
+  now a caption over its `content` group.
+- **wmp stacked buttongroups** (Back to the Future): two identical `<buttongroup>`s at the same
+  spot, each mapping half the buttons; the top one swallowed presses on the other's buttons (play
+  after pause did nothing). A group with no button of its own under the pointer now hands the
+  press and hover to a group below.
+- **.wal `rectrgn="1"`** was ignored: WinampModern566's pause button (and many others) is a
+  glyph with a transparent middle, so a press between the bars fell through to the background.
+  Now the whole box takes clicks, and `<Wasabi:Button>` (Compact) always does.
+- **.wal `System.onShowLayout` / `onHideLayout`** were never sent (only the container's own
+  events). EMP keeps the current layout from `onShowLayout` and its play/pause/resume buttons
+  (stacked, faded with `setTargetA`) did nothing without it; Copperdeck's play was dead after a
+  pause too. Now sent whenever a layout comes on screen or goes.
+- **ClassicPro skins** say they need Winamp's ClassicPro plugin instead of "no windows".
+- **.wal titles**: a `:componenttitle` placeholder name no longer shows in window titles.
+- **WMP mouse input goes to what's painted** (13 skins in batch 4: BlueCrush, bruteforce,
+  Constantine, Crimson_Skies, deepbluesomething, Gold, Grinch, Half-Life_2…). A subview whose
+  picture has a see-through hole (Gold's body over its button drawer at zIndex −1) took every
+  press meant for the buttons showing through: the page sends input to the topmost box, WMP to
+  the topmost painted pixel. Mouse events are now re-aimed in a capture listener on the view
+  root at what the window hit test (`paintedAt()` in `runtime.ts`) finds, with a synthetic
+  `mouseleave` for hover. Verified by re-sweeping the first 55 .wmp: 10 of 13 fixed, no new
+  failures except 9SeriesDefault (harness, see above).
+- **WMP `<view visible="false">`** (gnome) hid the whole window; VIEW ignores `visible` now
+  (WMP must, gnome never shows itself). Not re-swept yet.
 
 ## Open
 
-- **wmp/Back to the Future Trilogy** — after pausing, pressing play does nothing. The pause
-  button hides (`visible="wmpenabled:player.controls.pause"`) and the click lands on the
-  `m_buttons` buttongroup's play element at (262, 95), but the state stays paused. Check
-  `playelement` in a buttongroup while paused (enabled state? region?).
-- **wal/EMP** — pressing the pause button (88, 195 in the main window) doesn't pause, and play
-  is at the same point. Probably a play/pause toggle or overlapping buttons; check which
-  element takes the press there.
-- **wal/Cpro_Winamp_Modern, Cyanian_2010, cPro__Windows_XP** — "This skin has no windows":
-  they're ClassicPro skins and include `@COLORTHEMESPATH@/../../Plugins/classicPro/engine/load.xml`,
-  the ClassicPro plugin's engine, which isn't in the skin. Can't work without it; at least say
-  so instead of "no windows".
+- **wal/Cpro_Winamp_Modern, Cyanian_2010, cPro__Windows_XP** — ClassicPro skins: they include
+  `@COLORTHEMESPATH@/../../Plugins/classicPro/engine/load.xml`, the plugin's engine, which isn't
+  in the skin. They now say so; making them work would mean writing that engine.
 - **.wal windows that open on a fresh profile**: BLAKK (Configure, Color Themes), ClipUp
   (homepage), EMP (Color Themes) say `default_visible="1"` themselves, so Winamp shows them too.
   Single-container skins (CoversOnly) get the player's own playlist and music-browser windows;
   decide whether those should start closed.
-- **wal titles**: hidden component windows keep the raw `:componenttitle` name.
 - **wal warnings worth a look** (no visible effect yet): groups `wasabi.window`,
   `wasabi.panel`, `wasabi.window.embedded` (Winamp's default-skin frames) missing in 7 skins;
   `missing image $solid` in 7 skins; `<wasabi:togglebutton>`, `<wasabi:combobox>`,
@@ -98,6 +143,9 @@ again, then continue with `--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`.
 - **wmp/activate** — 2 missing images are missing from the .wmz itself; the black panel with a
   logo is the design (the visualizer is in the EQ subview).
 - **wmp/9SeriesDefault** — 859×468 window, mostly transparent and click-through: the view's size.
+  Its REWBUTTON is disabled while paused, as it should be (see Where it stopped, 5).
+- **wmp/Darkling** — a Party Mode skin: it shows its own "designed for Party Mode and will not
+  work in Windows Media Player" panel, as WMP does.
 - **wmp Skins Factory skins** (AlienMorph, Alienware*, ALX*, Batman Begins) — a 32×39 empty
   main window: their first view is an invisible `controlView` that opens `mainView` as its own
   window. No longer flagged.
@@ -105,7 +153,10 @@ again, then continue with `--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`.
 ## Clean so far (looks right; controls tested where marked ✓)
 
 wsz/60 ✓, wsz/AmigaPPC-dark, vlc/argenta, vlc/Airflow ✓, kjofol/ahum ✓, kjofol/Aluminotic1-0,
-wal/1933_Philco ✓, wal/Apill ✓ (controls), wal/AudioRack, wal/Braun_CC_42, wal/Chronabie,
-wal/Compact, wal/CornerAmp_Redux, wal/D-Reliction, wal/Default_winamp3_build499,
+wal: every skin passes the controls test except the ClassicPro three (no windows) and CoversOnly
+(no transport controls), as of batch 3's re-run. wal/Compact ✓, Copperdeck_II ✓, EMP ✓,
+WinampModern566 ✓ after today's fixes.
 wmp/activate ✓, wmp/Age_of_Mythology_MP7 ✓, wmp/amped2, wmp/anemone, wmp/anime, wmp/aoe,
-wmp/Asimov_Radio, wmp/Batman Begins.
+wmp/Asimov_Radio, wmp/Batman Begins, wmp/Back to the Future Trilogy ✓; batch 5: all of the first
+55 .wmp pass the controls test except Classic, digitaldj, 9SeriesDefault (harness), gnome,
+Gorillaz, Darkling (Party Mode).
