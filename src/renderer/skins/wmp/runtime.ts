@@ -82,6 +82,8 @@ class WmpSkin implements WmpSkinInstance {
   private offs: (() => void)[] = [];
   private videoStarted = false;
   private cascade = 0;
+  /** Views whose window is still being created (openView called twice in a row opens one). */
+  private opening = new Set<WmsNode>();
   /** Ctrl+B: YouTube Music in a window dressed like the skin. */
   private library: WmpLibraryWindow;
 
@@ -188,28 +190,35 @@ class WmpSkin implements WmpSkinInstance {
       console.warn('[wmp] openView: no view', id);
       return;
     }
-    if (this.open.has(node) || this.open.size >= MAX_OPEN_VIEWS) return;
-    const host = await ViewHost.open(node.attrs.title ?? this.file.name);
-    if (!host) {
-      this.note(`could not open a window for view "${id}"`);
-      return;
+    if (this.open.has(node) || this.opening.has(node) || this.open.size >= MAX_OPEN_VIEWS) return;
+    this.opening.add(node);
+    try {
+      const host = await ViewHost.open(node.attrs.title ?? this.file.name);
+      if (!host) {
+        this.note(`could not open a window for view "${id}"`);
+        return;
+      }
+      // Restore where the user last put this view, else cascade next to the main window.
+      const saved = this.viewPosition(id);
+      let pos = saved;
+      if (!pos) {
+        // First time: just below the main window's view, cascading if several open.
+        const [mx, my] = await this.mainHost.getPosition();
+        const main = [...this.open.values()].find((r) => r.host.isMain);
+        const below = main && main.view.height > 2 ? main.view.height + 6 : 0;
+        const n = this.cascade++;
+        pos = [mx + 24 * n, my + below + 24 * n];
+      }
+      // The skin may have gone (or the view opened another way) while we waited.
+      if (this.destroyed || this.open.has(node)) {
+        host.dispose();
+        return;
+      }
+      host.setPosition(pos[0], pos[1]);
+      this.show(node, host);
+    } finally {
+      this.opening.delete(node);
     }
-    if (this.destroyed || this.open.has(node)) {
-      host.dispose();
-      return;
-    }
-    // Restore where the user last put this view, else cascade next to the main window.
-    const saved = this.viewPosition(id);
-    if (saved) host.setPosition(saved[0], saved[1]);
-    else {
-      // First time: just below the main window's view, cascading if several open.
-      const [mx, my] = await this.mainHost.getPosition();
-      const main = [...this.open.values()].find((r) => r.host.isMain);
-      const below = main && main.view.height > 2 ? main.view.height + 6 : 0;
-      const n = this.cascade++;
-      host.setPosition(mx + 24 * n, my + below + 24 * n);
-    }
-    this.show(node, host);
   }
 
   closeView(id: string): void {
@@ -286,7 +295,13 @@ class WmpSkin implements WmpSkinInstance {
         if (url) void new Audio(url).play().catch(() => {});
       },
       showErrorDialog: () => {},
-      openDialog: () => '',
+      // WMP's dialog is synchronous and returns the path for the skin to put in player.URL, but
+      // skins can't set player.URL here (only files the user opened play). So FILE_OPEN runs
+      // the app's own Open (dialog, add, play) and the skin gets '' (Grinch's "Select a File").
+      openDialog: (type: unknown) => {
+        if (String(type).toUpperCase() === 'FILE_OPEN') void window.api.openFiles().then((t) => skin.core.add(t));
+        return '';
+      },
     });
   }
 
@@ -673,6 +688,9 @@ class ViewRuntime {
   private applyAttr(el: WElement, name: string, raw: string): void {
     const target = com(el) as unknown as Record<string, unknown>;
     const prop = el.node.attrNames[name] ?? name;
+    // A blank yes/no or number attribute leaves the default (Beck's shrinkToFit="" would
+    // otherwise turn shrinking off and show a corner of the video).
+    if (!raw.trim() && ['boolean', 'number'].includes(typeof target[prop])) return;
     const m = BINDING.exec(raw);
     if (m) {
       const kind = m[1].toLowerCase() === 'wmpprop' ? 'prop' : m[1].toLowerCase() === 'wmpenabled' ? 'enabled' : 'disabled';

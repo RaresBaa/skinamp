@@ -197,6 +197,24 @@ export function cssColor(v: unknown): string {
 
 /** Canvas → its current pixels, used for per-pixel hit testing. */
 export const canvasPixels = new WeakMap<HTMLCanvasElement, ImageData>();
+/**
+ * Canvas → the pixels that take the mouse, where that differs from what's drawn: a button's
+ * transparencyColor isn't drawn but still takes clicks (only clippingColor lets them through).
+ */
+export const hitPixels = new WeakMap<HTMLCanvasElement, ImageData>();
+
+/** A bitmap as ImageData of the given size (stretched without smoothing if it differs). */
+function fitImage(bmp: Bitmap | ImageData, width: number, height: number): ImageData {
+  const img = bmp instanceof ImageData ? bmp : new ImageData(bmp.data, bmp.width, bmp.height);
+  if (img.width === width && img.height === height) return img;
+  // putImageData can't scale: stretch through temporary canvases.
+  const tmp = new OffscreenCanvas(img.width, img.height);
+  tmp.getContext('2d')!.putImageData(img, 0, 0);
+  const out = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
+  out.imageSmoothingEnabled = false;
+  out.drawImage(tmp, 0, 0, width, height);
+  return out.getImageData(0, 0, width, height);
+}
 
 export function putBitmap(canvas: HTMLCanvasElement, bmp: Bitmap | ImageData | undefined, w?: number, h?: number): void {
   const width = Math.max(1, Math.round(w ?? bmp?.width ?? 1));
@@ -205,26 +223,19 @@ export function putBitmap(canvas: HTMLCanvasElement, bmp: Bitmap | ImageData | u
   if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.clearRect(0, 0, width, height);
-  if (!bmp) {
-    canvasPixels.set(canvas, ctx.getImageData(0, 0, width, height));
-    return;
-  }
-  const img = bmp instanceof ImageData ? bmp : new ImageData(bmp.data, bmp.width, bmp.height);
-  if (img.width === width && img.height === height) {
-    ctx.putImageData(img, 0, 0);
-  } else {
-    // Different size: stretch through a temporary canvas (putImageData can't scale).
-    const tmp = new OffscreenCanvas(img.width, img.height);
-    tmp.getContext('2d')!.putImageData(img, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(tmp, 0, 0, width, height);
-  }
+  hitPixels.delete(canvas);
+  if (bmp) ctx.putImageData(fitImage(bmp, width, height), 0, 0);
   canvasPixels.set(canvas, ctx.getImageData(0, 0, width, height));
+}
+
+/** Sets the pixels that take the mouse on a canvas putBitmap just drew (see hitPixels). */
+export function putHitMask(canvas: HTMLCanvasElement, bmp: Bitmap): void {
+  hitPixels.set(canvas, fitImage(bmp, canvas.width, canvas.height));
 }
 
 /** Alpha of a canvas pixel under a client-space point (0 when outside). */
 export function alphaAt(canvas: HTMLCanvasElement, clientX: number, clientY: number): number {
-  const px = canvasPixels.get(canvas);
+  const px = hitPixels.get(canvas) ?? canvasPixels.get(canvas);
   if (!px) return 255;
   const r = canvas.getBoundingClientRect();
   if (!r.width || !r.height) return 0;

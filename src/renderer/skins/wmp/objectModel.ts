@@ -51,7 +51,15 @@ class Media {
     if (a === 'sourceurl') return this.track.url;
     if (a === 'filetype') return this.track.fileName.split('.').pop() ?? '';
     if (a === 'duration') return String(Math.round(this.duration));
+    // WMP always fills these in. Disney_Mix_Central's metadata ticker calls itself forever when
+    // MediaType, FileType, Bitrate and Author all come back empty.
+    if (a === 'mediatype') return this.isVideo() ? 'video' : 'audio';
+    if (a === 'bitrate') return this.track.bitrate ? String(this.track.bitrate * 1000) : '';
     return '';
+  }
+  private isVideo(): boolean {
+    if (this.core.current === this.track && this.core.media.videoWidth > 0) return true;
+    return /\.(mp4|m4v|mkv|webm|avi|mov|wmv|asf|mpe?g|ogv|flv|ts|m2ts|3gp)$/i.test(this.track.fileName);
   }
   getAttributeName(i: number): string {
     return ['Title', 'Author', 'WM/AlbumTitle', 'SourceURL', 'Duration', 'FileType'][i] ?? '';

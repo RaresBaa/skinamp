@@ -80,6 +80,8 @@ export class ScriptHost {
   /** Last resort for names nothing else defines (see setFallback). */
   private fallback: (name: string) => unknown = () => undefined;
   private comEvents = new Map<string, string>();
+  /** The skin's own function names by lower case (see lookup). */
+  private functionsLower = new Map<string, string>();
   readonly errors: string[] = [];
 
   define(name: string, value: unknown): void {
@@ -93,7 +95,13 @@ export class ScriptHost {
     if (BLOCKED.has(key)) return undefined;
     if (key in globalThis) return (globalThis as Record<string, unknown>)[key];
     const hk = this.hostLower.get(key.toLowerCase());
-    return hk ? this.host.get(hk) : this.fallback(key);
+    if (hk) return this.host.get(hk);
+    // A call to one of the skin's own functions with the wrong case (elvis's UpdateMetaData()
+    // for UpdateMetadata, holiday_skin's Startvideo()): WMP passes names JScript can't find to its
+    // host, which matches them without regard to case, so these work there.
+    const fk = this.functionsLower.get(key.toLowerCase());
+    if (fk && fk !== key) return this.evaluator(fk);
+    return this.fallback(key);
   }
 
   /**
@@ -138,6 +146,11 @@ export class ScriptHost {
     });
 
     usable.forEach((s) => comEventNames(s.code, this.comEvents));
+    for (const s of usable) {
+      for (const m of s.code.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
+        if (!this.functionsLower.has(m[1].toLowerCase())) this.functionsLower.set(m[1].toLowerCase(), m[1]);
+      }
+    }
     const body = usable.map((s) => `// ---- ${s.name}\n${preprocess(s.code)}`).join('\n;\n');
     const factorySrc =
       'with (__scope) { return (function () {\n' + body + '\n;return function (__code) { return eval(__code); };\n})(); }';

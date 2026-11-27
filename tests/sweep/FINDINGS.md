@@ -16,7 +16,7 @@ On Linux (NixOS: inside `nix develop`), run it in a virtual display so no window
 desktop; Xvfb has no GPU, so give Chromium software WebGL or MilkDrop falls back and flags every skin:
 
 ```
-SWEEP_ELECTRON_ARGS='--use-angle=swiftshader --enable-unsafe-swiftshader' env -u WAYLAND_DISPLAY \
+SWEEP_ELECTRON_ARGS='--use-angle=swiftshader --enable-unsafe-swiftshader --mute-audio' env -u WAYLAND_DISPLAY \
   xvfb-run -a -s '-screen 0 1920x1080x24' node tests/sweep/sweep.mjs --kinds wmp,vlc,kjofol,wsz,wal --by-kind
 ```
 
@@ -53,39 +53,41 @@ The ones that mean something: `control-dead`, `control-click-through`, `no-contr
 | 3 | all 27 .wal again (`--redo`), with the controls test | 2026-11-27 | 4 dead controls, all fixed; a later full .wal re-run had none |
 | 4 | next 40 (`--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`): all .wmp, `Blinx` … `Half-Life_2` | 2026-11-27 | 13 dead controls |
 | 5 | first 55 .wmp again (`--redo --kinds wmp --by-kind --limit 55`) after the re-aiming fix | 2026-11-27 | 3 dead controls left (see Open) |
-| 6 | first run on Linux (Xvfb): the open .wmp items, then all kinds (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`) | 2026-11-27 | Classic, Gorillaz fixed; digitaldj is the skin's design |
+| 6 | first run on Linux (Xvfb): the open .wmp items, then all kinds (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`) | 2026-11-27 | Classic, Gorillaz fixed; digitaldj is the skin's design; full run stopped at wmp 88/393 |
+| — | hands-on review with the user, one skin at a time | 2026-11-27 | 10 skins, ~18 fixes (see Fixed) |
 
 `sweep-out/` isn't committed: on another machine the sweep starts from scratch (`state.json`
 is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/README.md`.
 
-## Where it stopped (2026-11-27), and next steps
+## Where it stopped (2026-11-27, evening), and next steps
 
-1. **wmp/Classic** (in progress): for audio its `StartPlaying()` sets `view.height = 359 - 183`
-   (176). `videoview` has `verticalAlignment="stretch"` and `cpane` (all the controls) has
-   `verticalAlignment="bottom"`, so in WMP `cpane` moves up with the bottom edge. Here it stays at
-   y = 208, outside the 176-px window: only the nav bar shows and play/pause/stop are clipped
-   away (sweep: `control-dead`, `control-click-through`). Look at how a script setting
-   `view.height` reaches `sizeChanged()` → `parentResized()` (`src/renderer/skins/wmp/elements.ts`,
-   ~line 165–210): maybe `ctx.initializing` is still true, or the view's own size change doesn't
-   go through `sizeChanged`, or `cpane`'s `top="jscript:…"` binding is re-evaluated afterwards
-   and undoes the move. `cpane`: `top="jscript:videoview.top+videoview.height"
-   height="jscript:view.height - top"`.
-2. **wmp/Gorillaz** — window captured fully transparent (`blank-window`, 781×467). Script error
-   `Cannot set properties of undefined (setting 'tabStop')` in `timerHandler()` → `leftEarControls()`
-   (`openleft.tabStop`…; some ids it uses don't exist in our tree, or exist only after a
-   subview loads). View has `clippingColor="#33CC66"`, tiled `background.gif`, `head` subview
-   zIndex 200. Not looked at further; probe what's painted.
-3. **wmp/digitaldj** — pause at (391, 436) doesn't pause (`control-dead` after the re-aiming
-   fix too). Not looked at yet: run `tools/press.mjs` there and see what takes the press.
-4. **wmp/gnome** — fix written and built, **not yet re-swept**: `--redo --only gnome`.
-   Still expect a script warning (`bgPlay` etc. don't exist in its XML: skin bug).
-5. **wmp/9SeriesDefault** — the sweep's "dead play" was the harness: `debugControls()` took the
-   REWBUTTON for a play control (its onclick calls `controls.play()`). Fixed in
-   `runtime.ts` `debugControls`, **not yet re-swept**.
-6. Then continue: `node tests/sweep/sweep.mjs --kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`
-   (the rest of .wmp, then vlc, kjofol, wsz). After that, commit and update this file.
-7. Worth a look in the gallery (`node tests/sweep/report.mjs`, open `sweep-out/index.html`):
-   many wmp skins flagged `static` (nothing moved in 1.5 s); usually fine, but check a few.
+The second half of the day was hands-on: one skin open at a time (test video playing), the user
+tried it and reported what was wrong. Fixes are under Fixed below. Reviewed that way, all
+working now: Grinch, Ice (one layout question open), Josie_and_the_Pussycats, Colorchooser,
+holiday_skin, elvis, MSN, Beck, Spider-man, Disney_Mix_Central. Darkling is Party Mode (not a bug).
+
+1. **Regression check, not done.** Several of today's fixes touch many skins: subview
+   `transparencyColor` clipping (148 skins have such subviews), slider `borderSize` as the
+   thumb-centre margin (~970 sliders), blank attributes keeping defaults, size-less subviews
+   sized by their children. A before/after screenshot comparison was started but ran on an
+   older build and was stopped. Redo it: build the commit before this session's last one and
+   this one into two copies of `dist/`, screenshot every .wmp with each (no media, `--mute-audio`,
+   Xvfb), diff, and look at the skins that changed. Animated skins differ on any two runs, so
+   compare by eye, not by bytes.
+2. **Re-run the full sweep** (it was stopped at wmp 88/393; it also played audio out loud:
+   add `--mute-audio` to `SWEEP_ELECTRON_ARGS`), then `node tests/sweep/report.mjs` and go
+   through the flags.
+3. Continue the hands-on review with skins the sweep flags (console errors: Crystalball, Jaws,
+   Heart_Butterfly, HOB, Israeli, Military, NPR, gnome, New Super Mario Bros, Ducky; many are
+   the skins' own bugs, check what they break), then the other kinds (vlc, kjofol, wsz, wal).
+
+**Test media for hands-on runs**: a 5-minute test pattern with changing sound, so
+visualizations move (a steady tone gives a frozen spectrum). Skins like Beck and Spider-man hide
+their visualization while a video plays, so open them with an audio file first:
+
+    ffmpeg -f lavfi -i 'testsrc2=size=1280x720:rate=30:duration=300' -f lavfi -i "aevalsrc='0.12*sin(2*PI*t*220*pow(2,floor(mod(t*4,12))/12))*exp(-mod(t,0.25)*6) + 0.10*(random(0)*2-1)*exp(-mod(t,0.5)*25) + 0.20*sin(2*PI*55*t)*exp(-mod(t,1)*4) + 0.06*sin(2*PI*t*(1500+1200*sin(2*PI*0.2*t)))':s=44100:d=300" -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest test-video.mp4
+    ffmpeg -i test-video.mp4 -vn -c:a copy test-audio.m4a
+    npx electron . --remote-debugging-port=9333 --user-data-dir=$(mktemp -d) --skin=test-skins/wmp/X.wmz --autoplay test-audio.m4a test-video.mp4
 
 ## Fixed (uncommitted fixes are listed in the commit that adds this file)
 
@@ -146,6 +148,49 @@ is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/RE
   (before/after sweep). Pause / play work; its `ejectclose` script error is the skin's own (no
   such id in its .wms).
 - **Linux: harness tools** killed the app with `taskkill` only; they use a plain kill off Windows.
+- **Linux/XWayland click-through**: the window turned click-through over transparent pixels
+  and polled the cursor to turn it back; under XWayland an X11 app doesn't see the pointer over
+  other (Wayland) windows, so the poll never saw it return and shaped skins were unclickable.
+  On Linux the window's X11 shape now follows its painted pixels (`src/main/inputShape.ts`,
+  rebuilt from `capturePage()` 5×/s), and the compositor routes clicks.
+- **Linux/KWin: windows couldn't go past the screen edge** (KWin keeps windows that their own
+  program moves on screen; Ice's video window has empty drawer space below its art). Moves are
+  sent as `_NET_MOVERESIZE_WINDOW` from a "tool" (`src/main/x11Move.ts`, a tiny X11 client),
+  which KWin doesn't limit; falls back to `setBounds`.
+- **WMP `transparencyColor` pixels take clicks** (only `clippingColor` lets them through): Grinch's
+  buttons are `transparent.bmp` over art in the background, with hover images. Buttons get a
+  separate hit mask (`hitPixels` in `resources.ts`).
+- **WMP sliders take clicks anywhere in their box** (Grinch's seek bar is a thumb with see-through
+  corners and no track image).
+- **WMP `theme.openDialog('FILE_OPEN')`** runs the app's Open (dialog, add, play) and returns ''
+  (skins can't set `player.URL`): Grinch's "Select a File".
+- **WMP nested `passThrough`**: a passThrough child of a passThrough element took clicks again
+  (CSS specificity); Ice's Frost overlay covered every button.
+- **WMP views opened twice at once** (Ice's `onvideostart` → `openView('videoView')` twice): two
+  windows, one orphaned and left on screen after switching skins. Opens in flight are tracked.
+- **WMP custom slider frames** are `positionImage`'s size, not the element's (Ice's EQ: 5×65
+  frames on 20×140 sliders; Nautical's volume frames were cut at 220 instead of 202 px).
+- **WMP subview `transparencyColor` clips its children** to the rest of its picture (Ice's
+  `Clip.png` draws nothing and only trims the frost; Josie's visualization is round thanks to its
+  black disc), unless a child sits behind the picture (`zIndex` < 0: Beck's screen shows through
+  a hole in its body). **Not regression-checked yet**, see Where it stopped 1.
+- **WMP Webdings/Marlett text** is drawn as Unicode symbols (Colorchooser's transport is Webdings
+  text: " 4 " = play).
+- **WMP `<effects clippingImage/clippingColor>`** shapes the visualization and its hit area
+  (holiday_skin's snow globe and gingerbread-house window).
+- **WMP skin functions resolve without regard to case** when nothing else matches (elvis's
+  `UpdateMetaData()` for `UpdateMetadata`, deepbluesomething, holiday_skin's `Startvideo()`), as
+  WMP's host lookup does.
+- **WMP blank sizes and attributes** (`height=""` on MSN's, Beck's and Spider-man's EQ sliders,
+  Beck's `shrinkToFit=""`): blank width/height = natural size, blank yes/no or number = default.
+  A slider without a background image takes its size from its `foregroundImage`.
+- **WMP slider `borderSize`** is how close the thumb's centre comes to each end (967 of 1918
+  bordered sliders set it to half the thumb, 9SeriesDefault included); we stopped the thumb's
+  edge there, losing a thumb's width of travel (Beck: 31 of 95 px). **Not regression-checked.**
+- **WMP `getItemInfo('MediaType')` / `('Bitrate')`** answer (audio/video, bits/s):
+  Disney_Mix_Central's metadata ticker recursed forever when everything came back empty.
+- **WMP subview with no size and no picture** is as big as its sized children (Disney's time
+  digits); text without a size doesn't count, so Disney's hidden string table stays hidden.
 
 ## Open
 
@@ -161,6 +206,17 @@ is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/RE
   `missing image $solid` in 7 skins; `<wasabi:togglebutton>`, `<wasabi:combobox>`,
   `<wasabi:editbox>`, `<gradient>`, `<addparams>` unsupported; `System.getwac()`,
   `Group.settext()`, `Button.getcurcfgval()` not supported.
+- **wmp/Ice: video and visualization windows** — the frame ends 117 px short of the window's
+  right edge (`view.width-154`/`-165` positions) and the `Pl-xp.bmp` shelf at `view.width-180`
+  hangs 16 px out of the window. Looks unintended, but no single rule for what WMP's `view.width`
+  is at load fixes both (videoView: width 383, minWidth 500, diff 117; visView: 406/406). Needs
+  a screenshot from real WMP.
+- **Skin script bugs seen today** (WMP would hit them too): holiday_skin
+  `theme.savePreference('currPlay')='--'`; elvis `volume_slider` (its slider is `ElvisVolControl`);
+  MSN `plmove()`/`reset()`, New Super Mario Bros `mainFadeOpen()`, Ducky `FormatString()` never
+  defined.
+- **Not done**: `transparencyColor="black"` on `<effects>` for MilkDrop (holiday_skin), which
+  would need keying every frame; the bar effects already draw on a transparent background.
 - **wmp/Age_of_Mythology** — calls `checkPlayerMediaGlobal()`, which its own script never
   defines (skin bug).
 

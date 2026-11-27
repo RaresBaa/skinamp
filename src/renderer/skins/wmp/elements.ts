@@ -1,7 +1,7 @@
 // DOM implementations of WMP skin elements.
 import type { PlayerCore } from '../../core/player';
 import type { WmsNode } from './wmsParser';
-import { alphaAt, canvasPixels, cssColor, parseColor, pixelAt, putBitmap, type Bitmap, type RGB, type SkinResources } from './resources';
+import { alphaAt, canvasPixels, cssColor, parseColor, pixelAt, putBitmap, putHitMask, type Bitmap, type RGB, type SkinResources } from './resources';
 import type { ScriptHost } from './script';
 import { com } from './script';
 import { loadMilkdrop } from '../html/milkdropLoader';
@@ -34,6 +34,8 @@ export interface ViewContext {
 }
 
 export const elementOfDom = new WeakMap<Element, WElement>();
+
+const isBlank = (v: unknown) => typeof v === 'string' && !v.trim();
 
 // Views may live in other windows (other JS realms for DOM classes), so DOM type
 // checks use duck typing instead of `instanceof`.
@@ -163,9 +165,13 @@ export class WElement {
   get top(): number { return this._top; }
   set top(v: unknown) { this._top = num(v); this.applyBox(); }
   get width(): number { return this._width ?? this.naturalWidth(); }
+  /** The width the skin gave, if any. */
+  get explicitWidth(): number | undefined { return this._width; }
+  get explicitHeight(): number | undefined { return this._height; }
   set width(v: unknown) {
     const old = this.width;
-    this._width = Math.max(0, num(v));
+    // width="" (MSN's EQ sliders) means unset: the element's natural size, not 0.
+    this._width = isBlank(v) ? undefined : Math.max(0, num(v));
     this.applyBox();
     this.invalidate();
     this.sizeChanged(this.width - old, 0);
@@ -173,7 +179,7 @@ export class WElement {
   get height(): number { return this._height ?? this.naturalHeight(); }
   set height(v: unknown) {
     const old = this.height;
-    this._height = Math.max(0, num(v));
+    this._height = isBlank(v) ? undefined : Math.max(0, num(v));
     this.applyBox();
     this.invalidate();
     this.sizeChanged(0, this.height - old);
@@ -515,10 +521,25 @@ export class SurfaceElement extends WElement {
   set backgroundTiled(v: unknown) { this._tiled = bool(v); this.invalidate(); }
 
   protected override naturalWidth() {
-    return this.ctx.res.image(this._backgroundImage)?.width ?? this.ctx.res.image(this._clippingImage)?.width ?? 0;
+    return this.ctx.res.image(this._backgroundImage)?.width ?? this.ctx.res.image(this._clippingImage)?.width ?? this.childExtent('x');
   }
   protected override naturalHeight() {
-    return this.ctx.res.image(this._backgroundImage)?.height ?? this.ctx.res.image(this._clippingImage)?.height ?? 0;
+    return this.ctx.res.image(this._backgroundImage)?.height ?? this.ctx.res.image(this._clippingImage)?.height ?? this.childExtent('y');
+  }
+
+  /**
+   * A subview with no size and no picture is as big as its children: Disney_Mix_Central's time
+   * digits sit in sized boxes inside one. Text without a size counts for nothing, so a bare
+   * container of strings stays empty and hidden (Disney's tooltip strings in `locSub`).
+   */
+  private childExtent(axis: 'x' | 'y'): number {
+    if (!(this instanceof SubviewElement)) return 0;
+    let end = 0;
+    for (const c of this.children) {
+      if (c instanceof TextElement && (axis === 'x' ? c.explicitWidth : c.explicitHeight) === undefined) continue;
+      end = Math.max(end, axis === 'x' ? c.left + c.width : c.top + c.height);
+    }
+    return Math.max(0, end);
   }
 
   override render(): void {
@@ -562,6 +583,14 @@ export class SurfaceElement extends WElement {
     // subviews, which an empty region would hide.
     let mask = this.regionMask(w, h, bg, clipKey, hasClipImage);
     if (mask && this instanceof ViewElement && !mask.includes(1)) mask = undefined;
+    // A subview's transparencyColor also clips its children to the rest of its picture: Ice's
+    // Clip.png draws nothing (transparent inside the glass, the key colour outside) and is there
+    // only to trim the frost; Josie's visualization is round only thanks to its black disc.
+    // Not when a child sits behind the picture (zIndex < 0): it's meant to show through the
+    // holes (Beck's visualization screen, in the hole of its body).
+    if (!mask && this instanceof SubviewElement && this.children.length && this.children.every((c) => c.zIndex >= 0)) {
+      mask = this.keyedRegion(w, h);
+    }
     if (mask) {
       for (let i = 0, p = 0; p < mask.length; i += 4, p++) if (!mask[p]) img.data[i + 3] = 0;
       this.applyCssMask(mask, w, h);
@@ -599,6 +628,32 @@ export class SurfaceElement extends WElement {
       return m;
     }
     return undefined;
+  }
+
+  /**
+   * The transparencyColor region of the background (tiled if it is), for clipping children.
+   * Where the picture doesn't reach counts as inside; none when nothing or everything is keyed.
+   */
+  private keyedRegion(w: number, h: number): Uint8Array | undefined {
+    const key = parseColor(this._transparencyColor);
+    const raw = key && this.ctx.res.image(this._backgroundImage);
+    if (!key || !raw) return undefined;
+    const m = new Uint8Array(w * h).fill(1);
+    let keyed = 0;
+    for (let y = 0; y < h; y++) {
+      const sy: number = this._tiled ? y % raw.height : y;
+      if (sy >= raw.height) break;
+      for (let x = 0; x < w; x++) {
+        const sx: number = this._tiled ? x % raw.width : x;
+        if (sx >= raw.width) break;
+        const i = (sy * raw.width + sx) * 4;
+        if (raw.data[i] === key[0] && raw.data[i + 1] === key[1] && raw.data[i + 2] === key[2]) {
+          m[y * w + x] = 0;
+          keyed++;
+        }
+      }
+    }
+    return keyed && keyed < w * h && m.includes(1) ? m : undefined;
   }
 
   private applyCssMask(mask: Uint8Array, w: number, h: number): void {
@@ -812,6 +867,12 @@ export class ButtonElement extends ButtonBase {
       this.fallback = undefined;
       this.canvas.style.display = '';
       putBitmap(this.canvas, bmp, this.width, this.height);
+      // transparencyColor only stops pixels being drawn; they still take the mouse (Grinch's
+      // buttons are all transparencyColor over art in the background, with a hover image).
+      if (this.transparencyColor) {
+        const hit = this.ctx.res.keyed(name, [parseColor(this.clippingColor), ...this.inheritedKeys()]);
+        if (hit) putHitMask(this.canvas, hit);
+      }
       this.canvas.style.width = `${this.width}px`;
       this.canvas.style.height = `${this.height}px`;
     } else if (this.kind) {
@@ -832,13 +893,7 @@ export class ButtonElement extends ButtonBase {
   /** Whether the pointer is over a painted pixel of the button. */
   private inside(e: MouseEvent): boolean {
     if (this.fallback) return true;
-    const px = canvasPixels.get(this.canvas);
-    if (!px) return true;
-    const r = this.canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) * px.width) / Math.max(1, r.width));
-    const y = Math.floor(((e.clientY - r.top) * px.height) / Math.max(1, r.height));
-    if (x < 0 || y < 0 || x >= px.width || y >= px.height) return false;
-    return px.data[(y * px.width + x) * 4 + 3] > 0;
+    return alphaAt(this.canvas, e.clientX, e.clientY) > 0;
   }
 
   protected override wireMouse(): void {
@@ -1195,6 +1250,9 @@ export class SliderElement extends WElement {
     this.fg.className = 'wmp-slider-fg';
     this.thumb.className = 'wmp-slider-thumb';
     d.append(this.bg, this.fg, this.thumb);
+    // A slider takes presses anywhere in its box, painted or not (Grinch's seek bar is just a
+    // thumb over art in the background, with see-through corners).
+    d.classList.add('wmp-solid');
     return d;
   }
 
@@ -1219,7 +1277,8 @@ export class SliderElement extends WElement {
     return this.ctx.res.image(this.backgroundImage)?.width ?? this.ctx.res.image(this.foregroundImage)?.width ?? 100;
   }
   protected override naturalHeight() {
-    return this.ctx.res.image(this.backgroundImage)?.height ?? this.ctx.res.image(this.thumbImage)?.height ?? 12;
+    const res = this.ctx.res;
+    return res.image(this.backgroundImage)?.height ?? res.image(this.foregroundImage)?.height ?? res.image(this.thumbImage)?.height ?? 12;
   }
 
   private thumbName(): string {
@@ -1281,37 +1340,44 @@ export class SliderElement extends WElement {
     if (this.ctx.initializing) return;
     const w = this.width;
     const h = this.height;
-    const b = num(this.borderSize);
     const tw = this.thumb.width;
     const th = this.thumb.height;
     const f = this.frac();
     if (this.vertical) {
-      const avail = Math.max(0, h - 2 * b - th);
-      const y = b + (1 - f) * avail;
+      const m = this.thumbMargin(th);
+      const avail = Math.max(0, h - 2 * m);
+      const y = m - th / 2 + (1 - f) * avail;
       this.thumb.style.left = `${Math.round((w - tw) / 2)}px`;
       this.thumb.style.top = `${Math.round(y)}px`;
       this.fg.style.clipPath = `inset(${Math.round(y + th / 2)}px 0 0 0)`;
     } else {
-      const avail = Math.max(0, w - 2 * b - tw);
-      const x = b + f * avail;
+      const m = this.thumbMargin(tw);
+      const avail = Math.max(0, w - 2 * m);
+      const x = m - tw / 2 + f * avail;
       this.thumb.style.left = `${Math.round(x)}px`;
       this.thumb.style.top = `${Math.round((h - th) / 2)}px`;
       this.fg.style.clipPath = `inset(0 ${Math.max(0, Math.round(w - x - tw / 2))}px 0 0)`;
     }
   }
 
+  /**
+   * How close the thumb's centre comes to either end. borderSize is that distance in WMP (most
+   * skins set it to half the thumb: Beck's 95 px video sliders with a 32 px thumb and border 16,
+   * 9SeriesDefault's EQ); a smaller border still keeps the thumb inside the slider.
+   */
+  private thumbMargin(thumb: number): number {
+    return Math.max(num(this.borderSize), thumb / 2);
+  }
+
   private valueFromPointer(e: MouseEvent): number {
     const r = this.dom.getBoundingClientRect();
-    const b = num(this.borderSize);
     let f: number;
     if (this.vertical) {
-      const th = this.thumb.height;
-      const avail = Math.max(1, r.height - 2 * b - th);
-      f = 1 - (e.clientY - r.top - b - th / 2) / avail;
+      const m = this.thumbMargin(this.thumb.height);
+      f = 1 - (e.clientY - r.top - m) / Math.max(1, r.height - 2 * m);
     } else {
-      const tw = this.thumb.width;
-      const avail = Math.max(1, r.width - 2 * b - tw);
-      f = (e.clientX - r.left - b - tw / 2) / avail;
+      const m = this.thumbMargin(this.thumb.width);
+      f = (e.clientX - r.left - m) / Math.max(1, r.width - 2 * m);
     }
     f = Math.max(0, Math.min(1, f));
     if (this.invert) f = 1 - f;
@@ -1422,8 +1488,11 @@ export class CustomSliderElement extends WElement {
 
   override render(): void {
     const img = this.ctx.res.keyed(this.image, [parseColor(this.transparencyColor), ...this.inheritedKeys()]);
-    const w = Math.round(this.width);
-    const h = Math.round(this.height);
+    // One frame is positionImage's size when there is one (Ice's EQ: 5x65 frames in a 5x715
+    // strip, on sliders declared 20x140); else the element's.
+    const pos = this.ctx.res.image(this.positionImage);
+    const w = Math.round(pos?.width ?? this.width);
+    const h = Math.round(pos?.height ?? this.height);
     if (!img || !w || !h) return;
     // Frames are laid out side by side (or stacked, if the strip is taller than wide).
     const horizontal = img.width >= img.height ? img.width > w : false;
@@ -1492,6 +1561,18 @@ export class CustomSliderElement extends WElement {
 
 // ───────── text ─────────
 
+/**
+ * Windows symbol fonts that skins draw buttons with (Colorchooser's transport is Webdings text:
+ * " 4 " is play). Other systems don't have them, so their media and window glyphs are drawn as
+ * Unicode symbols in an ordinary font instead.
+ */
+const SYMBOL_FONTS: Record<string, Record<string, string>> = {
+  webdings: {
+    '3': '◀', '4': '▶', '5': '▲', '6': '▼', '7': '⏪', '8': '⏩', '9': '⏮', ':': '⏭', ';': '⏸', '<': '⏹', '=': '⏺',
+  },
+  marlett: { '0': '🗕', '1': '🗖', '2': '🗗', '3': '◀', '4': '▶', '5': '▲', '6': '▼', r: '✕', a: '✓' },
+};
+
 export class TextElement extends WElement {
   private _value = '';
   private _fg = 'black';
@@ -1520,12 +1601,18 @@ export class TextElement extends WElement {
     return d;
   }
 
+  /** The value as drawn: symbol-font characters become the Unicode symbols they show. */
+  private shownText(): string {
+    const map = SYMBOL_FONTS[this._fontFace.toLowerCase()];
+    return map ? [...this._value].map((c) => map[c] ?? c).join('') : this._value;
+  }
+
   get value(): string { return this._value; }
   set value(v: unknown) {
     const s = str(v);
     if (s === this._value) return;
     this._value = s;
-    this.span.textContent = s;
+    this.span.textContent = this.shownText();
     if (!this._width) this.applyBox();
     this.updateScrolling();
   }
@@ -1538,7 +1625,11 @@ export class TextElement extends WElement {
   get hoverBackgroundColor(): string { return this._hoverBg; }
   set hoverBackgroundColor(v: unknown) { this._hoverBg = str(v); }
   get fontFace(): string { return this._fontFace; }
-  set fontFace(v: unknown) { this._fontFace = str(v); this.applyStyle(); }
+  set fontFace(v: unknown) {
+    this._fontFace = str(v);
+    this.span.textContent = this.shownText();
+    this.applyStyle();
+  }
   get fontSize(): number { return this._fontSize; }
   set fontSize(v: unknown) { this._fontSize = num(v, 8); this.applyStyle(); }
   get fontStyle(): string { return this._fontStyle; }
@@ -1567,7 +1658,7 @@ export class TextElement extends WElement {
     const bg = this.hovering && this._hoverBg ? this._hoverBg : this._bg;
     s.color = cssColor(fg);
     s.backgroundColor = bg ? cssColor(bg) : 'transparent';
-    s.fontFamily = `"${this._fontFace}", Tahoma, Verdana, sans-serif`;
+    s.fontFamily = SYMBOL_FONTS[this._fontFace.toLowerCase()] ? 'Tahoma, Verdana, sans-serif' : `"${this._fontFace}", Tahoma, Verdana, sans-serif`;
     s.fontSize = `${this._fontSize}pt`;
     s.fontWeight = style.includes('bold') ? 'bold' : 'normal';
     s.fontStyle = style.includes('italic') ? 'italic' : 'normal';
@@ -1732,6 +1823,13 @@ export class EffectsElement extends WElement {
   allowAll = true;
   windowed = true;
   fullScreen = false;
+  private _clippingImage = '';
+  private _clippingColor = '';
+  /** Shapes the effect (holiday_skin's snow globe): see applyClip(). */
+  get clippingImage(): string { return this._clippingImage; }
+  set clippingImage(v: unknown) { this._clippingImage = str(v); this.invalidate(); }
+  get clippingColor(): string { return this._clippingColor; }
+  set clippingColor(v: unknown) { this._clippingColor = str(v); this.invalidate(); }
   private bins = new Uint8Array(1024);
   private peaks = new Float32Array(64);
 
@@ -1814,7 +1912,39 @@ export class EffectsElement extends WElement {
     this.mdDrawn = false;
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
+    this.applyClip(w, h);
     if (!this.raf) this.raf = this.ctx.win.requestAnimationFrame(this.draw);
+  }
+
+  /**
+   * clippingImage: the effect shows (and takes clicks) only where that picture isn't
+   * clippingColor (magenta by default), stretched over the element.
+   */
+  private applyClip(w: number, h: number): void {
+    const clip = this.ctx.res.image(this._clippingImage);
+    const s = this.dom.style;
+    if (!clip) {
+      s.maskImage = '';
+      canvasPixels.delete(this.canvas);
+      this.dom.classList.add('wmp-solid');
+      return;
+    }
+    const key = parseColor(this._clippingColor) ?? ([255, 0, 255] as RGB);
+    const mask = new ImageData(clip.width, clip.height);
+    for (let i = 0; i < mask.data.length; i += 4) {
+      const out = clip.data[i] === key[0] && clip.data[i + 1] === key[1] && clip.data[i + 2] === key[2];
+      mask.data[i + 3] = out ? 0 : 255;
+    }
+    const c = this.ctx.doc.createElement('canvas');
+    c.width = clip.width;
+    c.height = clip.height;
+    c.getContext('2d')!.putImageData(mask, 0, 0);
+    s.maskImage = `url(${c.toDataURL()})`;
+    s.maskSize = `${w}px ${h}px`;
+    s.maskRepeat = 'no-repeat';
+    // Hit tests read the mask as the canvas's pixels (the frames drawn on it never are).
+    canvasPixels.set(this.canvas, mask);
+    this.dom.classList.remove('wmp-solid');
   }
 
   private draw = () => {

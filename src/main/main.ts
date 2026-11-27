@@ -18,6 +18,8 @@ import { installShortcuts, showShortcutsHelp } from './shortcuts';
 import { playerPlaylist, registerPlayerQuery } from './playerQuery';
 import { openQuickSearch, registerQuickSearch } from './quickSearch';
 import { shortcutFor, type ShortcutAction } from '../shared/shortcuts';
+import { shapeClickThrough, trackShape } from './inputShape';
+import { x11Move } from './x11Move';
 
 const argValue = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -617,13 +619,19 @@ function registerIpc(): void {
     if (!bw || typeof x !== 'number' || typeof y !== 'number') return;
     // setBounds with the current size avoids the window creeping in size on mixed-DPI setups.
     const [width, height] = bw.getSize();
-    bw.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+    const to = { x: Math.round(x), y: Math.round(y), width, height };
+    // X11: a move KWin won't pull back on screen (see x11Move.ts).
+    const x11 = process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'x11';
+    if (!x11 || !x11Move(bw, to.x, to.y, screen.getDisplayMatching(to).scaleFactor)) bw.setBounds(to);
     if (bw === win) saveWindowPositionSoon();
   });
 
   ipcMain.on('win:click-through', (e, ignore: unknown, target: unknown) => {
     const bw = targetWindow(e, target);
     if (!bw) return;
+    // Linux: the window's shape does the click-through (see inputShape.ts); ignoring the
+    // mouse there would leave it unclickable for good under XWayland.
+    if (shapeClickThrough) return trackShape(bw);
     // No `forward`: on Windows it installs a mouse hook that never delivered moves to us
     // and left the window unclickable after turning click-through off. The cursor poll
     // below does the job instead.

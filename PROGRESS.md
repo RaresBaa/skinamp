@@ -3,6 +3,35 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-27, evening (hands-on skin review on Linux)
+
+### Done
+
+- Reviewed with the user one skin at a time (test video playing): Grinch, Ice, Josie, Colorchooser,
+  holiday_skin, elvis, MSN, Beck, Spider-man, Disney_Mix_Central now work as tried.
+- **Linux:** shaped skins were unclickable under XWayland (the click-through cursor poll never
+  sees the pointer come back); the window's X11 shape now follows its painted pixels
+  (`src/main/inputShape.ts`). KWin kept self-moved windows on screen; moves now go out as
+  `_NET_MOVERESIZE_WINDOW` (`src/main/x11Move.ts`).
+- **WMP:** transparencyColor pixels of buttons take clicks; sliders take clicks over their box;
+  `theme.openDialog('FILE_OPEN')`; nested passThrough; views opened twice at once (leftover
+  windows after switching skins); custom-slider frame size; subview `transparencyColor` clips its
+  children (not those behind it); Webdings/Marlett text; `<effects>` clipping; case-insensitive
+  skin function lookup; blank attributes keep defaults; slider `borderSize` is the thumb-centre
+  margin; `MediaType`/`Bitrate` in `getItemInfo`; size-less subviews sized by their children.
+  Details: `tests/sweep/FINDINGS.md` (Fixed).
+
+### Verified
+
+- Each fix in the skin it came from, by the user in the running app; typecheck and `npm test`.
+
+### Not verified
+
+- **No regression check yet** across all .wmp for the broad changes (subview clipping, slider
+  `borderSize`, blank attributes, size-less subviews). First thing next time: FINDINGS "Where it
+  stopped" 1. The full sweep was stopped at wmp 88/393.
+- Linux shape/move code on a HiDPI (scaled) display, and on a plain X11 session.
+
 ## 2026-11-27 (first run on Linux; skin sweep continued)
 
 ### Done
