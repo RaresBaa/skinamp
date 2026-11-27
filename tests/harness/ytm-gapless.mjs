@@ -55,7 +55,7 @@ async function run(gapless, port) {
   writeFileSync(join(profile, 'settings.json'), JSON.stringify({ ytGapless: gapless }));
   const env = { ...process.env, SKINAMP_LOG: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
-  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { env, stdio: 'ignore' });
+  const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { env, stdio: 'ignore' });
   try {
     const main = await connect(port, (t) => t.url.includes('/renderer/index.html'));
     await sleep(2000);
@@ -102,7 +102,8 @@ async function run(gapless, port) {
     return gap;
   } finally {
     try {
-      execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+      if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+      else app.kill();
     } catch {
       app.kill();
     }

@@ -481,7 +481,18 @@ async function boot(): Promise<void> {
 
   // Show only once the skin has painted, so the startup animation isn't missed.
   // (Native skins show themselves when their first frame is ready.)
-  if (skinKind !== 'html') requestAnimationFrame(() => requestAnimationFrame(() => window.api.window.show()));
+  // The timer is a fallback: on Wayland a window that was never shown may get no frames at all,
+  // so requestAnimationFrame never fires and the window would stay hidden.
+  if (skinKind !== 'html') {
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      window.api.window.show();
+    };
+    requestAnimationFrame(() => requestAnimationFrame(show));
+    setTimeout(show, 500);
+  }
 
   if (dev.screenshot) {
     setTimeout(() => {

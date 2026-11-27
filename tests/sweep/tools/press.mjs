@@ -14,7 +14,7 @@ const port = 9900 + Math.floor(Math.random() * 90);
 const env = { ...process.env, SKINAMP_LOG: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 const profile = mkdtempSync(join(tmpdir(), 'probe-'));
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skin}`, '--autoplay', track], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skin}`, '--autoplay', track], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
 const logs = [];
 app.stdout.on('data', (d) => logs.push(String(d)));
 app.stderr.on('data', (d) => logs.push(String(d)));
@@ -57,6 +57,7 @@ try {
   console.log('main console', main.cons.slice(-15));
   console.log('frame console', frame?.cons.slice(-15));
 } finally {
-  execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+  if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+  else app.kill();
   console.log(logs.join('').split('\n').filter((l) => /action|menu|pause|play/i.test(l)).slice(-15).join('\n'));
 }

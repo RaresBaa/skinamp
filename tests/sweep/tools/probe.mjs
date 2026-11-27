@@ -15,7 +15,7 @@ const port = 9900 + Math.floor(Math.random() * 90);
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const profile = mkdtempSync(join(tmpdir(), 'probe-'));
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skin}`, '--autoplay', track], { cwd: repo, env, stdio: 'ignore' });
+const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skin}`, '--autoplay', track], { cwd: repo, env, stdio: 'ignore' });
 try {
   await sleep(Number(waitMs));
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -32,5 +32,6 @@ try {
     ws.close();
   }
 } finally {
-  execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+  if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+  else app.kill();
 }

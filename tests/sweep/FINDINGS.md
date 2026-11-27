@@ -12,6 +12,16 @@ node tests/sweep/sweep.mjs --kinds wal,wmp,vlc,kjofol,wsz --by-kind --limit 40  
 node tests/sweep/report.mjs                # summary + flagged skins; writes sweep-out/index.html
 ```
 
+On Linux (NixOS: inside `nix develop`), run it in a virtual display so no windows open on the
+desktop; Xvfb has no GPU, so give Chromium software WebGL or MilkDrop falls back and flags every skin:
+
+```
+SWEEP_ELECTRON_ARGS='--use-angle=swiftshader --enable-unsafe-swiftshader' env -u WAYLAND_DISPLAY \
+  xvfb-run -a -s '-screen 0 1920x1080x24' node tests/sweep/sweep.mjs --kinds wmp,vlc,kjofol,wsz,wal --by-kind
+```
+
+The harnesses start the app with `--ozone-platform=x11` on Linux (window positions need X11).
+
 Options: `--kinds`, `--by-kind` (finish each folder in `--kinds` order; without it skins are
 taken round-robin), `--only <regex>`, `--redo`, `--redo-failed`, `--no-milkdrop`,
 `--no-controls`, `--out <dir>`. Ctrl+C stops after the current skin; the next run carries on.
@@ -43,6 +53,7 @@ The ones that mean something: `control-dead`, `control-click-through`, `no-contr
 | 3 | all 27 .wal again (`--redo`), with the controls test | 2026-11-27 | 4 dead controls, all fixed; a later full .wal re-run had none |
 | 4 | next 40 (`--kinds wmp,vlc,kjofol,wsz --by-kind --limit 40`): all .wmp, `Blinx` … `Half-Life_2` | 2026-11-27 | 13 dead controls |
 | 5 | first 55 .wmp again (`--redo --kinds wmp --by-kind --limit 55`) after the re-aiming fix | 2026-11-27 | 3 dead controls left (see Open) |
+| 6 | first run on Linux (Xvfb): the open .wmp items, then all kinds (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`) | 2026-11-27 | Classic, Gorillaz fixed; digitaldj is the skin's design |
 
 `sweep-out/` isn't committed: on another machine the sweep starts from scratch (`state.json`
 is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/README.md`.
@@ -117,7 +128,24 @@ is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/RE
   `mouseleave` for hover. Verified by re-sweeping the first 55 .wmp: 10 of 13 fixed, no new
   failures except 9SeriesDefault (harness, see above).
 - **WMP `<view visible="false">`** (gnome) hid the whole window; VIEW ignores `visible` now
-  (WMP must, gnome never shows itself). Not re-swept yet.
+  (WMP must, gnome never shows itself). Re-swept on Linux: controls pass (its script warning
+  about `bgPlay` is the skin's own).
+- **WMP `jscript:` attributes run in the element's scope** (as handlers already did): a bare
+  `top` / `left` / `width` / `value` is the element's own. Before, `top` was the page's
+  `window.top` and `left` undefined, so the expression came out NaN → 0. wmp/Classic's `cpane`
+  (`height="jscript:view.height - top"`) was 0 px high: no transport controls once a song started.
+  10 skins use such expressions (static scan); before/after sweep of all 10: Classic's controls
+  work, compact's visualizer has a width, 9SeriesDefault's status text, rad's time and Revert's
+  seek slider show; nothing got worse. (The view resize in "Where it stopped" 1 was fine.)
+- **WMP view with an empty clipping region** (Gorillaz): its tiled `background.gif` is all
+  `clippingColor`, so the region was empty and hid every subview (the whole skin). A view whose
+  region comes out empty now gets none (the background stays keyed). Tried first: no region
+  for any view's `clippingColor` (pure colour keying); that broke aoe, claw, gadget and
+  YIL!OMA2K, whose region trims their `backgroundColor` fill, so WMP does clip views to the
+  region. The empty-region rule changes none of the other 21 skins with a view `clippingColor`
+  (before/after sweep). Pause / play work; its `ejectclose` script error is the skin's own (no
+  such id in its .wms).
+- **Linux: harness tools** killed the app with `taskkill` only; they use a plain kill off Windows.
 
 ## Open
 
@@ -144,6 +172,12 @@ is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/RE
   logo is the design (the visualizer is in the EQ subview).
 - **wmp/9SeriesDefault** — 859×468 window, mostly transparent and click-through: the view's size.
   Its REWBUTTON is disabled while paused, as it should be (see Where it stopped, 5).
+- **wmp/digitaldj** — `control-dead` is the skin's first-run screen: `theme.loadPreference('ACC')`
+  is `'--'` on a fresh profile (as in WMP), so it disables its transport buttons and shows the
+  Media Library access-rights panel until one of its three links is clicked. (Side note, not
+  changed: our runtime fires `value_onchange` while attributes are applied, before the view's
+  `onload`, so its `onPlayLengthChange()` logs an error about `DJQuery` not existing yet. WMP
+  probably doesn't fire change handlers for initial values; worth checking across skins.)
 - **wmp/Darkling** — a Party Mode skin: it shows its own "designed for Party Mode and will not
   work in Windows Media Player" panel, as WMP does.
 - **wmp Skins Factory skins** (AlienMorph, Alienware*, ALX*, Batman Begins) — a 32×39 empty

@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const electron = require('electron');
 const videoId = process.argv[2] ?? 'khnokW3Mw24';
 const port = 9333;
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, '--ytmusic'], {
+const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, '--ytmusic'], {
   env: { ...process.env, SKINAMP_LOG: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

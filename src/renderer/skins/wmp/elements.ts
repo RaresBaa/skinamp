@@ -557,7 +557,11 @@ export class SurfaceElement extends WElement {
     const img = g.getImageData(0, 0, w, h);
 
     // Region clipping: everything outside the region is fully transparent, children included.
-    const mask = this.regionMask(w, h, bg, clipKey, hasClipImage);
+    // A view whose region comes out empty gets none (the window stays whole; the background is
+    // still keyed): Gorillaz tiles an all-clipping-colour background and draws everything with
+    // subviews, which an empty region would hide.
+    let mask = this.regionMask(w, h, bg, clipKey, hasClipImage);
+    if (mask && this instanceof ViewElement && !mask.includes(1)) mask = undefined;
     if (mask) {
       for (let i = 0, p = 0; p < mask.length; i += 4, p++) if (!mask[p]) img.data[i + 3] = 0;
       this.applyCssMask(mask, w, h);

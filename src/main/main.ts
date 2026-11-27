@@ -37,6 +37,23 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 // WebRtcHideLocalIpsWithMdns: the hidden YouTube page streams its video to the player over a
 // local WebRTC connection; plain host addresses connect it without an mDNS lookup.
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,WebRtcHideLocalIpsWithMdns');
+// Linux under Wayland: start again on X11 (XWayland). Skins are free-floating, docked windows the
+// player places and drags itself; Wayland lets no app move its windows or know where they are
+// (every window sits at 0,0, drags and docking do nothing). The display backend is chosen before
+// this script runs, so appendSwitch is too late: it has to be on the command line.
+// --ozone-platform=wayland (or any --ozone-platform) keeps what was asked for. (process.argv, not
+// app.commandLine: Chromium adds the backend it picked to its own command line.)
+if (
+  process.platform === 'linux' &&
+  process.env.DISPLAY &&
+  (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') &&
+  !process.argv.some((a) => a.startsWith('--ozone-platform'))
+) {
+  // An AppImage's own mount goes away with this process: start the AppImage file itself.
+  const execPath = process.env.APPIMAGE || process.execPath;
+  app.relaunch({ execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+}
 
 let win: BrowserWindow | null = null;
 

@@ -79,7 +79,7 @@ wav(b, 8, 660);
 const port = 9371;
 const env = { ...process.env, SKINAMP_LOG: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${join(dir, 'profile')}`, a, b], { env, stdio: 'ignore' });
+const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${join(dir, 'profile')}`, a, b], { env, stdio: 'ignore' });
 try {
   const main = await connect(port);
   for (let i = 0; i < 40; i++) {
@@ -130,7 +130,8 @@ try {
   main.close();
 } finally {
   try {
-    execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+    if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+    else app.kill();
   } catch {
     app.kill();
   }

@@ -63,7 +63,7 @@ const track = join(dir, 'beat.wav');
 beatWav(track);
 const env = { ...process.env, SKINAMP_LOG: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
-const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${join(dir, 'profile')}`, `--skin=${resolve(skin)}`, '--autoplay', track], { env, stdio: 'ignore' });
+const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), `--remote-debugging-port=${port}`, `--user-data-dir=${join(dir, 'profile')}`, `--skin=${resolve(skin)}`, '--autoplay', track], { env, stdio: 'ignore' });
 
 const conns = new Map();
 async function connectTo(t) {
@@ -156,7 +156,8 @@ try {
     c.close();
   }
   try {
-    execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+    if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+    else app.kill();
   } catch {
     app.kill();
   }

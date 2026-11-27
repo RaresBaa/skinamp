@@ -2,7 +2,7 @@
 
 Small scripts for digging into one skin after the sweep flags it. Each launches the real app
 (`npm run build` first) with a scratch profile, attaches over CDP, does its thing and kills the
-app (`taskkill`, so Windows only as written; on Linux swap in `process.kill(-pid)`).
+app (`taskkill` on Windows, a plain kill elsewhere).
 They strip `ELECTRON_RUN_AS_NODE` from the environment.
 
 A short track to play: `samples/test-audio.wma` (about 6 s, so it ends quickly; good enough for

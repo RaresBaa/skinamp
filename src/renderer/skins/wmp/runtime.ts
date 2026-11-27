@@ -684,7 +684,7 @@ class ViewRuntime {
     }
     if (JSCRIPT.test(raw)) {
       try {
-        target[prop] = this.script.evaluate(raw);
+        target[prop] = this.script.evaluate(raw, elementScope(el));
       } catch (err) {
         console.warn(`[wmp] ${el.tag}.${name}: ${(err as Error).message}`);
       }

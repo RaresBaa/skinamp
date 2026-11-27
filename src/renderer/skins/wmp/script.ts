@@ -184,16 +184,30 @@ export class ScriptHost {
     }
   }
 
-  /** Evaluates an expression; throws on error (bindings decide what to do). */
-  evaluate(expr: string): unknown {
+  /**
+   * Evaluates an expression; throws on error (bindings decide what to do).
+   * With `elementScope`, the element's own properties resolve unqualified, as in handlers:
+   * Classic.wmz's `height="jscript:view.height - top"` means the subview's own top.
+   */
+  evaluate(expr: string, elementScope?: object): unknown {
     // Skins often end expressions with ';' (left="jscript:eq1.left+15;").
     const e = comPropertyCalls(stripPrefix(expr)).trim().replace(/;+$/, '');
+    const scoped = (src: string) => (elementScope ? `with (__thisEl) {\n${src}\n}` : src);
+    const saved = this.host.get('__thisEl');
+    if (elementScope) this.define('__thisEl', elementScope);
     try {
-      return this.evaluator(`(${e}\n)`);
-    } catch (err) {
-      // Not a single expression (e.g. "a; b"): evaluate as statements, keep the last value.
-      if (err instanceof SyntaxError) return this.evaluator(e);
-      throw err;
+      try {
+        return this.evaluator(scoped(`(${e}\n)`));
+      } catch (err) {
+        // Not a single expression (e.g. "a; b"): evaluate as statements, keep the last value.
+        if (err instanceof SyntaxError) return this.evaluator(scoped(e));
+        throw err;
+      }
+    } finally {
+      if (elementScope) {
+        if (saved === undefined) this.host.delete('__thisEl');
+        else this.host.set('__thisEl', saved);
+      }
     }
   }
 

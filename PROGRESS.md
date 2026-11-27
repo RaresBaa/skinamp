@@ -3,6 +3,43 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-11-27 (first run on Linux; skin sweep continued)
+
+### Done
+
+- **Linux (NixOS, KDE Wayland):** builds, typechecks and passes `npm test` in `nix develop`.
+- `nix develop`: Electron died with SIGILL at once (also `electron --version`). Chromium finds the
+  non-setuid `chrome-sandbox` beside nixpkgs' bare binary and aborts; nixpkgs' wrapper
+  (`bin/electron`) sets `CHROME_DEVEL_SANDBOX` and works. The dev shell's
+  `ELECTRON_OVERRIDE_DIST_PATH` now points at a dist dir whose `electron` is that wrapper. (The
+  packaged flake app already used the wrapper.)
+- About one launch in three never showed the player: on Wayland a window that was never shown
+  gets no frames, and the built-in and WMP skins showed it only after two
+  `requestAnimationFrame`s. A 500 ms fallback shows it anyway (native skins already had one).
+- Under Wayland the app restarts itself on X11 (XWayland): Wayland lets no app place its windows
+  or know where they are (every window at 0,0: no docking, snapping or self-drawn drags). The
+  backend is fixed before the main script runs, so it's `app.relaunch` with
+  `--ozone-platform=x11` (AppImages relaunch `$APPIMAGE`); any `--ozone-platform` given keeps it.
+  Harnesses pass the flag themselves.
+- Harness tools kill the app portably (`taskkill` only on Windows); `SWEEP_ELECTRON_ARGS` passes
+  extra switches to the sweep's app (software WebGL in Xvfb, see `tests/sweep/FINDINGS.md`).
+- WMP: `jscript:` attribute expressions run in the element's scope (Classic's controls, and
+  layout fixes in compact, 9SeriesDefault, rad, Revert); a view whose clipping region comes out
+  empty gets none (Gorillaz drew nothing). Details: `tests/sweep/FINDINGS.md`.
+
+### Verified
+
+- 8 of 8 launches show the player (was ~2 of 3); the relaunched app's processes are all on X11;
+  sweep windows have real positions again (EQ docked under Philco, Winamp's three windows stacked).
+- Before/after sweeps of the 10 skins with scoped `jscript:` expressions and the 22 with a view
+  `clippingColor`: only the intended changes.
+- The sweep in Xvfb with SwiftShader gives the same results as on the desktop, MilkDrop included.
+
+### Not verified
+
+- AppImage relaunch (no AppImage built here); a pure Wayland session without XWayland (no
+  relaunch then; windows at 0,0 as before). Real mouse drags of the windows on X11.
+
 ## 2026-11-27 (skin sweep, continued: dead controls)
 
 - Swept: all .wal again, the .wmp folder through `Half-Life_2` (82 skins with the controls

@@ -103,13 +103,25 @@
       });
 
       # `nix develop`: node plus nixpkgs' Electron (the npm one's binary doesn't run on NixOS).
-      devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          packages = [ pkgs.nodejs pkgs.ffmpeg ];
-          ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
-          ELECTRON_OVERRIDE_DIST_PATH = "${pkgs.electron}/libexec/electron";
-          SKINAMP_FFMPEG = "${pkgs.ffmpeg}/bin/ffmpeg";
-        };
-      });
+      # Its `electron` is nixpkgs' wrapper (bin/electron), not the bare binary: the wrapper sets
+      # CHROME_DEVEL_SANDBOX, without which Chromium dies with SIGILL at startup (it finds the
+      # non-setuid chrome-sandbox next to the binary), and the GTK schema paths.
+      devShells = forAllSystems (pkgs:
+        let
+          electronDist = pkgs.runCommand "electron-dist-wrapped" { } ''
+            mkdir -p $out
+            ln -s ${pkgs.electron}/libexec/electron/* $out/
+            rm $out/electron
+            ln -s ${pkgs.electron}/bin/electron $out/electron
+          '';
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [ pkgs.nodejs pkgs.ffmpeg ];
+            ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
+            ELECTRON_OVERRIDE_DIST_PATH = "${electronDist}";
+            SKINAMP_FFMPEG = "${pkgs.ffmpeg}/bin/ffmpeg";
+          };
+        });
     };
 }

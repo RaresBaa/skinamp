@@ -124,7 +124,9 @@ async function session(skinPath) {
   const profile = join(work, `profile-${Date.now()}`);
   const env = { ...process.env, SKINAMP_LOG: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
-  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skinPath}`, '--autoplay', TRACK], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // SWEEP_ELECTRON_ARGS: extra switches, e.g. software WebGL for a display without a GPU (see FINDINGS.md).
+  const extra = (process.env.SWEEP_ELECTRON_ARGS ?? '').split(' ').filter(Boolean);
+  const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), ...extra, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skinPath}`, '--autoplay', TRACK], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const stdout = [];
   const onOut = (d) => stdout.push(...String(d).split(/\r?\n/).filter(Boolean));
   app.stdout.on('data', onOut);
@@ -199,7 +201,8 @@ async function session(skinPath) {
   function kill() {
     for (const c of conns.values()) c.close();
     try {
-      execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+      if (process.platform === 'win32') execSync(`taskkill /pid ${app.pid} /T /F`, { stdio: 'ignore' });
+      else app.kill();
     } catch {
       app.kill();
     }
