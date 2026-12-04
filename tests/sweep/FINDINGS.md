@@ -55,31 +55,55 @@ The ones that mean something: `control-dead`, `control-click-through`, `no-contr
 | 5 | first 55 .wmp again (`--redo --kinds wmp --by-kind --limit 55`) after the re-aiming fix | 2026-11-27 | 3 dead controls left (see Open) |
 | 6 | first run on Linux (Xvfb): the open .wmp items, then all kinds (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`) | 2026-11-27 | Classic, Gorillaz fixed; digitaldj is the skin's design; full run stopped at wmp 88/393 |
 | — | hands-on review with the user, one skin at a time | 2026-11-27 | 10 skins, ~18 fixes (see Fixed) |
+| — | regression check: every .wmp, e819232 vs c663342, then vs the fix | 2026-12-04 | 3 regressions + sweep window placement, fixed |
+| 7 | full sweep, all 393 (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`, Xvfb, `--mute-audio`) | 2026-12-04 | 7 control-dead (6 Plus!, digitaldj), 38 no-controls-found (25 VLC), 1 not-playing; wsz all clean |
 
-`sweep-out/` isn't committed: on another machine the sweep starts from scratch (`state.json`
+`sweep-out/` isn't committed (`sweep-out.2026-11-27/` is the earlier Linux run): on another machine the sweep starts from scratch (`state.json`
 is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/README.md`.
 
-## Where it stopped (2026-11-27, evening), and next steps
+## Where it stopped (2026-12-04), and next steps
 
-The second half of the day was hands-on: one skin open at a time (test video playing), the user
-tried it and reported what was wrong. Fixes are under Fixed below. Reviewed that way, all
-working now: Grinch, Ice (one layout question open), Josie_and_the_Pussycats, Colorchooser,
-holiday_skin, elvis, MSN, Beck, Spider-man, Disney_Mix_Central. Darkling is Party Mode (not a bug).
+1. **Regression check of the 2026-11-27 fixes: done.** All 174 .wmp screenshotted with e819232
+   and c663342 (Xvfb, `--no-milkdrop --no-controls`), each pair diffed with
+   `magick compare -metric AE -fuzz 3%` and set against the skin's own a→b animation noise; the
+   18 that changed beyond it were looked at by eye. Better: TDK, portals, elvis, Plus! HueShifter,
+   the six US military skins, Plus! Hard Boiled. Worse, fixed (see Fixed): Gorillaz,
+   springflower, Plus! Plasma Ball, and window placement in the sweep itself. The fixed build was
+   screenshotted again and diffed: only those skins changed.
+2. **Full sweep: done** (batch 7, all 393, with MilkDrop and the controls test; Xvfb, muted).
+   `node tests/sweep/report.mjs` for the gallery. No blank windows, failed runs or
+   click-through. What it flagged that still needs looking at, in this order:
+   1. **Plus! pause dead** (control-dead): Plus! Aquarium, Bionic Dot, Plus!_The_Bionic_Dot,
+      da Vinci, Nature, Space: the sweep's pause press leaves it playing; play works. Not from
+      the 2026-12-04 changes (same result with c663342; Nature passed once there, so it may be
+      timing). Start with `skinampSkin.debugControls()` in Aquarium: what's at (452, 340).
+   2. **K-Jöfol tarballs load as .wmz**: kipod.tar.gz, kipod.bmp.tar.bz2, snes_pad.tar.gz fail
+      with "Not a valid .wmz archive (invalid zip data)": a `.tar.gz` / `.tar.bz2` that isn't a
+      VLC theme ends up in the WMP loader. Find where the format is picked from the extension.
+   3. **wal/Winamp2000SP4-v1.4-RC2-lite**: took 181 s (others ~10 s) and never played
+      (`not-playing`): something spins or waits; probably a MAKI script.
+   4. **no-controls-found in 25 VLC themes** (blackpearl, Blissta, colibri2, crossover_leopard,
+      D-GFX_Dark_Skin, darklounge, DD63, dno_black, Heaven, iPod, LCARSx32, mpui, my_PSP-purple,
+      OL, Orangeade, QuickTime, solar, the three sony_psp, truc-2, universe, vplayer, WMP11,
+      wmp11deskband): likely the harness, not the themes: `__skinampControlsExtra` probably
+      doesn't report their kind of play/pause control (checkbox buttons, or actions like
+      `vlc.play()` written differently). Check one (QuickTime) by hand before fixing either side.
+   5. no-controls-found elsewhere: wmp tubeframe, PowerToys, holiday_skin; kjofol penguin;
+      wal CoversOnly (the ClassicPro three and Colorchooser / Darkling are known).
+   6. console-errors (66 skins) and the earlier list (Crystalball, Jaws, Heart_Butterfly, HOB,
+      Israeli, Military, NPR, gnome, New Super Mario Bros, Ducky): many are the skins' own bugs;
+      check what they break.
+3. Then the hands-on review with the user (one skin at a time, see the memory notes) for what
+   the sweep can't judge.
 
-1. **Regression check, not done.** Several of today's fixes touch many skins: subview
-   `transparencyColor` clipping (148 skins have such subviews), slider `borderSize` as the
-   thumb-centre margin (~970 sliders), blank attributes keeping defaults, size-less subviews
-   sized by their children. A before/after screenshot comparison was started but ran on an
-   older build and was stopped. Redo it: build the commit before this session's last one and
-   this one into two copies of `dist/`, screenshot every .wmp with each (no media, `--mute-audio`,
-   Xvfb), diff, and look at the skins that changed. Animated skins differ on any two runs, so
-   compare by eye, not by bytes.
-2. **Re-run the full sweep** (it was stopped at wmp 88/393; it also played audio out loud:
-   add `--mute-audio` to `SWEEP_ELECTRON_ARGS`), then `node tests/sweep/report.mjs` and go
-   through the flags.
-3. Continue the hands-on review with skins the sweep flags (console errors: Crystalball, Jaws,
-   Heart_Butterfly, HOB, Israeli, Military, NPR, gnome, New Super Mario Bros, Ducky; many are
-   the skins' own bugs, check what they break), then the other kinds (vlc, kjofol, wsz, wal).
+Earlier (2026-11-27, evening), hands-on with the user, all working now: Grinch, Ice (one layout
+question open), Josie_and_the_Pussycats, Colorchooser, holiday_skin, elvis, MSN, Beck,
+Spider-man, Disney_Mix_Central. Darkling is Party Mode (not a bug).
+
+**Comparing two builds**: check the other commit out with `git worktree add --detach <dir> <sha>`,
+symlink `node_modules`, `npm run build` there, and run the sweep from inside that directory (it
+starts the app in the current directory) with its own `--out`. `tests/sweep/tools/press.mjs` and
+`probe.mjs` always start the repo they live in.
 
 **Test media for hands-on runs**: a 5-minute test pattern with changing sound, so
 visualizations move (a steady tone gives a frozen spectrum). Skins like Beck and Spider-man hide
@@ -173,7 +197,18 @@ their visualization while a video plays, so open them with an audio file first:
 - **WMP subview `transparencyColor` clips its children** to the rest of its picture (Ice's
   `Clip.png` draws nothing and only trims the frost; Josie's visualization is round thanks to its
   black disc), unless a child sits behind the picture (`zIndex` < 0: Beck's screen shows through
-  a hole in its body). **Not regression-checked yet**, see Where it stopped 1.
+  a hole in its body). Regression-checked 2026-12-04, which narrowed it: only when the picture
+  is just a shape, i.e. the children's boxes cover ≥ 90 % of what it draws (Gorillaz's head is
+  a real picture with its headphone subviews beside it, over the key colour: they had
+  vanished), and hidden texts with a negative zIndex don't count as "behind" (Plasma Ball and
+  Hard Boiled keep tooltip strings there; their full-size `<button clippingImage=…>` layers
+  showed as rectangles).
+- **WMP slider `clippingColor`** is keyed out of its pictures (springflower's volume bar is a
+  blue wedge on red).
+- **Sweep window placement on Linux** (Xvfb has no window manager): moves sent as
+  `_NET_MOVERESIZE_WINDOW` (the KWin fix) were lost, so second windows stayed where they were
+  created (livin_it_skate, XBOX_Music_Mixer). `x11Move` now checks the WM lists that message in
+  `_NET_SUPPORTED`, else moves normally. Checked: KWin (XWayland) → used; Xvfb → fallback.
 - **WMP Webdings/Marlett text** is drawn as Unicode symbols (Colorchooser's transport is Webdings
   text: " 4 " = play).
 - **WMP `<effects clippingImage/clippingColor>`** shapes the visualization and its hit area

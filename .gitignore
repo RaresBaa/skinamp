@@ -18,4 +18,5 @@ samples/*.srt
 # per-machine state of test-skins/wmp/Start-RandomSkin.ps1
 test-skins/wmp/used-skins.txt
 release/
-sweep-out/
+sweep-out*/
+sweep-*.log

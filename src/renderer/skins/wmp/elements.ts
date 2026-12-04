@@ -587,9 +587,18 @@ export class SurfaceElement extends WElement {
     // Clip.png draws nothing (transparent inside the glass, the key colour outside) and is there
     // only to trim the frost; Josie's visualization is round only thanks to its black disc.
     // Not when a child sits behind the picture (zIndex < 0): it's meant to show through the
-    // holes (Beck's visualization screen, in the hole of its body).
-    if (!mask && this instanceof SubviewElement && this.children.length && this.children.every((c) => c.zIndex >= 0)) {
+    // holes (Beck's visualization screen, in the hole of its body). Hidden texts don't count
+    // (Plasma Ball keeps its tooltip strings in zIndex -2 texts). And only when the picture is
+    // just a shape, i.e. its children cover what it draws: Gorillaz's head is a real picture
+    // and its ears are child subviews beside it, over the key colour, and WMP shows them.
+    if (
+      !mask &&
+      this instanceof SubviewElement &&
+      this.children.length &&
+      this.children.every((c) => c.zIndex >= 0 || (c instanceof TextElement && !c.visible))
+    ) {
       mask = this.keyedRegion(w, h);
+      if (mask && !this.childrenCover(mask, w, h)) mask = undefined;
     }
     if (mask) {
       for (let i = 0, p = 0; p < mask.length; i += 4, p++) if (!mask[p]) img.data[i + 3] = 0;
@@ -654,6 +663,43 @@ export class SurfaceElement extends WElement {
       }
     }
     return keyed && keyed < w * h && m.includes(1) ? m : undefined;
+  }
+
+  /**
+   * Whether the children's boxes (hidden ones too: Josie's visualization starts hidden) cover
+   * nearly all of the region the picture draws, so the picture only gives them their shape.
+   * Pixels that draw nothing (alpha 0, as in Ice's Clip.png, or past the picture's edge) don't
+   * need covering.
+   */
+  private childrenCover(region: Uint8Array, w: number, h: number): boolean {
+    const raw = this.ctx.res.image(this._backgroundImage);
+    const covered = new Uint8Array(w * h);
+    for (const c of this.children) {
+      if (c.zIndex < 0) continue;
+      const x0 = Math.max(0, Math.round(c.left));
+      const y0 = Math.max(0, Math.round(c.top));
+      const x1 = Math.min(w, Math.round(c.left + c.width));
+      const y1 = Math.min(h, Math.round(c.top + c.height));
+      for (let y = y0; y < y1; y++) covered.fill(1, y * w + x0, Math.max(y * w + x0, y * w + x1));
+    }
+    let drawn = 0;
+    let under = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = y * w + x;
+        if (!region[p]) continue;
+        if (raw) {
+          const sx = this._tiled ? x % raw.width : x;
+          const sy = this._tiled ? y % raw.height : y;
+          // Beyond the picture (Hard_Boiled's 150×145 shell mask in a 190×253 subview) or a
+          // transparent pixel of it: nothing drawn there.
+          if (sx >= raw.width || sy >= raw.height || raw.data[(sy * raw.width + sx) * 4 + 3] === 0) continue;
+        }
+        drawn++;
+        if (covered[p]) under++;
+      }
+    }
+    return under >= drawn * 0.9;
   }
 
   private applyCssMask(mask: Uint8Array, w: number, h: number): void {
@@ -1231,6 +1277,8 @@ export class SliderElement extends WElement {
   thumbDisabledImage = '';
   disabledImage = '';
   transparencyColor = '';
+  /** Keyed out of every slider picture too (springflower's volume bar is red around its wedge). */
+  clippingColor = '';
   borderSize = 0;
   tiled = false;
   slide = true;
@@ -1292,7 +1340,7 @@ export class SliderElement extends WElement {
 
   override render(): void {
     const res = this.ctx.res;
-    const keys = [parseColor(this.transparencyColor), ...this.inheritedKeys()];
+    const keys = [parseColor(this.transparencyColor), parseColor(this.clippingColor), ...this.inheritedKeys()];
     const w = Math.round(this.width);
     const h = Math.round(this.height);
     const bgName = !this._enabled && res.image(this.disabledImage) ? this.disabledImage : this.backgroundImage;

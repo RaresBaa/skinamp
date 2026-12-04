@@ -14,8 +14,9 @@ import type { BrowserWindow } from 'electron';
  * "tool") aren't limited. Electron has no API for that client message, so this speaks just
  * enough of the X11 protocol to send it: connect, intern one atom, SendEvent to the root.
  *
- * x11Move() returns false until the connection is up (and for good if it can't be made); the
- * caller then moves the window the usual way.
+ * x11Move() returns false until the connection is up (and for good if it can't be made, or the
+ * window manager doesn't list _NET_MOVERESIZE_WINDOW in _NET_SUPPORTED: with no window manager,
+ * as in Xvfb, nobody would act on the message); the caller then moves the window the usual way.
  */
 
 let sock: Socket | null = null;
@@ -75,7 +76,26 @@ function start(): void {
   data.copy(setup, 12 + name.length + pad4(name.length));
 
   let buf = Buffer.alloc(0);
-  let stage: 'setup' | 'atom' | 'ready' = 'setup';
+  let stage: 'setup' | 'atom' | 'supported' | 'check' | 'ready' = 'setup';
+  let supportedAtom = 0;
+  const internAtom = (name: string) => {
+    const an = Buffer.from(name);
+    const req = Buffer.alloc(8 + an.length + pad4(an.length));
+    req[0] = 16; // InternAtom
+    req.writeUInt16LE(req.length / 4, 2);
+    req.writeUInt16LE(an.length, 4);
+    an.copy(req, 8);
+    s.write(req);
+  };
+  /** The next complete reply (32 bytes + its extra length), or null until it has all arrived. */
+  const reply = (): Buffer | null => {
+    if (buf.length < 32) return null;
+    const total = 32 + (buf[0] === 1 ? buf.readUInt32LE(4) * 4 : 0);
+    if (buf.length < total) return null;
+    const r = buf.subarray(0, total);
+    buf = buf.subarray(total);
+    return r;
+  };
   const fail = () => {
     failed = true;
     sock = null;
@@ -99,19 +119,44 @@ function start(): void {
       root = buf.readUInt32LE(8 + 32 + vendorLen + pad4(vendorLen) + 8 * formats);
       buf = buf.subarray(total);
       stage = 'atom';
-      const an = Buffer.from('_NET_MOVERESIZE_WINDOW');
-      const req = Buffer.alloc(8 + an.length + pad4(an.length));
-      req[0] = 16; // InternAtom
-      req.writeUInt16LE(req.length / 4, 2);
-      req.writeUInt16LE(an.length, 4);
-      an.copy(req, 8);
-      s.write(req);
+      internAtom('_NET_MOVERESIZE_WINDOW');
+      internAtom('_NET_SUPPORTED');
     }
     if (stage === 'atom') {
-      if (buf.length < 32) return;
-      if (buf[0] !== 1) return fail();
-      atom = buf.readUInt32LE(8);
+      const r = reply();
+      if (!r) return;
+      if (r[0] !== 1) return fail();
+      atom = r.readUInt32LE(8);
       if (!atom) return fail();
+      stage = 'supported';
+    }
+    if (stage === 'supported') {
+      const r = reply();
+      if (!r) return;
+      if (r[0] !== 1) return fail();
+      supportedAtom = r.readUInt32LE(8);
+      if (!supportedAtom) return fail();
+      stage = 'check';
+      // Only a window manager that says it handles _NET_MOVERESIZE_WINDOW will act on it; with
+      // none (Xvfb) or one without EWMH the message would be lost and the window never move.
+      const req = Buffer.alloc(24);
+      req[0] = 20; // GetProperty
+      req.writeUInt16LE(6, 2);
+      req.writeUInt32LE(root, 4);
+      req.writeUInt32LE(supportedAtom, 8);
+      req.writeUInt32LE(4, 12); // ATOM
+      req.writeUInt32LE(0, 16);
+      req.writeUInt32LE(4096, 20);
+      s.write(req);
+    }
+    if (stage === 'check') {
+      const r = reply();
+      if (!r) return;
+      if (r[0] !== 1 || r[1] !== 32) return fail();
+      const n = r.readUInt32LE(16);
+      let found = false;
+      for (let i = 0; i < n && 32 + i * 4 + 4 <= r.length; i++) if (r.readUInt32LE(32 + i * 4) === atom) found = true;
+      if (!found) return fail();
       stage = 'ready';
       sock = s;
     }

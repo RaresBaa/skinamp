@@ -3,6 +3,40 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-12-04 (regression check and full skin sweep)
+
+### Done
+
+- **Regression check** of the 2026-11-27 WMP fixes: every .wmp screenshotted with the build
+  before them and after, diffed against each skin's own animation noise, the 18 that changed
+  looked at. Most changes were fixes (TDK, portals, elvis, HueShifter, the US military skins,
+  Hard Boiled); three were regressions, now fixed:
+  - Subview `transparencyColor` clipping is narrowed to subviews whose picture is only a shape
+    (its children cover ≥ 90 % of what it draws): Gorillaz's headphones (child subviews beside
+    the head, over the key colour) had vanished. Hidden texts with a negative zIndex no longer
+    stop the clipping (Plasma Ball, Hard Boiled: their full-size layers showed as rectangles).
+  - WMP `<slider clippingColor>` is keyed out (springflower's volume bar showed solid red).
+- **Linux window moves:** `_NET_MOVERESIZE_WINDOW` is used only when the window manager lists it
+  in `_NET_SUPPORTED`. With no window manager (Xvfb) the moves were lost, so every second window
+  in the sweep stayed where it was created.
+- **Full sweep** of all 393 test skins (batch 7) with MilkDrop and the controls test, in Xvfb,
+  muted. What it flagged, and the order to take it in: `tests/sweep/FINDINGS.md`, "Where it
+  stopped (2026-12-04)". Short version: Plus! skins' pause is dead (6), K-Jöfol tarballs go to
+  the WMP loader (3), one .wal never plays, and 25 VLC themes where the harness finds no
+  play/pause (likely the harness).
+- `nix develop` has `xvfb-run` (Linux); old sweep results kept as `sweep-out.2026-11-27/`.
+
+### Verified
+
+- typecheck, `npm test`; the fixed build screenshotted over all .wmp again: only the intended
+  skins changed. The WM check on the desktop's X server (KWin under XWayland: used) and in Xvfb
+  (falls back), with a bare X connection, no window.
+
+### Not verified
+
+- Not looked at in the running app by the user; window moves on the desktop with the new check
+  (the check passes there, so the path is the same as before).
+
 ## 2026-11-27, evening (hands-on skin review on Linux)
 
 ### Done
