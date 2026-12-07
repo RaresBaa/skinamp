@@ -198,6 +198,11 @@ export function cssColor(v: unknown): string {
 /** Canvas → its current pixels, used for per-pixel hit testing. */
 export const canvasPixels = new WeakMap<HTMLCanvasElement, ImageData>();
 /**
+ * Element → the region its CSS mask-image clips it (and its children) to: 1 = inside, at the
+ * element's w × h. Masks don't affect the page's hit testing, so ours reads these.
+ */
+export const regionMasks = new WeakMap<Element, { mask: Uint8Array; w: number; h: number }>();
+/**
  * Canvas → the pixels that take the mouse, where that differs from what's drawn: a button's
  * transparencyColor isn't drawn but still takes clicks (only clippingColor lets them through).
  */

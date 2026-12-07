@@ -11,6 +11,8 @@ import { skinArgOk } from '../src/shared/skinProtocolTypes';
 import { parseRc, rcPressed, rcRect } from '../src/renderer/skins/import/kjofolRc';
 import { Bezier, bitmapFontMetrics, bitmapTextWidth, evalBool, formatText, readIniConstants, layoutLimits, parseActions, parsePoints, Placement, vlcTime } from '../src/skin-runtimes/vlcCore';
 import { isTar, untar } from '../src/shared/tar';
+import { unpackArchive } from '../src/shared/archive';
+import { isBzip2 } from '../src/shared/bzip2';
 import { createHash } from 'node:crypto';
 import { lyricsBrowseId, parseAddToPlaylist, parseDuration, parsePage, parsePlainLyrics, parseQueue, parseTimedLyrics } from '../src/main/ytmusic/parse';
 import { InnerTube, sapisidHash } from '../src/main/ytmusic/innertube';
@@ -252,6 +254,22 @@ const tarBytes = new Uint8Array([
 const tarFiles = untar(tarBytes);
 check('tar: regular files and GNU long names', isTar(tarBytes) && new TextDecoder().decode(tarFiles['skin/a.txt']) === 'hello' && new TextDecoder().decode(tarFiles[long]) === 'xml' && Object.keys(tarFiles).length === 2);
 check('tar: a zip is not a tar', !isTar(readFileSync(process.argv[2])));
+
+// bzip2 and the archive reader: the same K-Jöfol skin as .tar.bz2 and .tar.gz.
+{
+  const bz = new Uint8Array(readFileSync('test-skins/kjofol/kipod.bmp.tar.bz2'));
+  const gz = new Uint8Array(readFileSync('test-skins/kjofol/kipod.tar.gz'));
+  const fromBz = unpackArchive(bz);
+  const fromGz = unpackArchive(gz);
+  const sha = (b: Uint8Array | undefined) => (b ? createHash('sha1').update(b).digest('hex') : 'none');
+  check('bzip2: stream header', isBzip2(bz) && !isBzip2(gz));
+  check('bzip2: a .tar.bz2 unpacks', !!fromBz && Object.keys(fromBz).sort().join() === 'kipod-pressed.bmp,kipod.bmp,kipod.rc,text.png');
+  // (sha1 from GNU tar; the .tar.gz is another version of the skin, only text.png is the same.)
+  check('bzip2: contents match tar xj', !!fromBz && sha(fromBz['kipod.bmp']) === '836f4687f50a4a9b2d06897bff92d804347fe168' && sha(fromBz['kipod.rc']) === '78700005ba2f30cda0fd3e80a6b387ee2e720959');
+  check('archive: .tar.gz too', !!fromBz && !!fromGz && sha(fromBz['text.png']) === sha(fromGz['kipod/text.png']));
+  check('bzip2: corrupt data is no archive', unpackArchive(bz.slice(0, 200)) === null);
+  check('archive: zip passes its filter through', Object.keys(unpackArchive(readFileSync(process.argv[2]), (n) => n.endsWith('.wms')) ?? {}).every((n) => n.endsWith('.wms')));
+}
 
 // ---- YouTube Music: InnerTube parsing (synthetic responses shaped like the real ones) ----
 const runs = (...r: (string | [string, object])[]) => ({ runs: r.map((x) => (typeof x === 'string' ? { text: x } : { text: x[0], navigationEndpoint: x[1] })) });

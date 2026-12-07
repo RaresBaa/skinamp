@@ -17,7 +17,7 @@ import {
   ViewElement, WElement, type ViewContext,
 } from './elements';
 import { createMediaCenter, createPlayerObject, PrefStore, WMP_LIBRARY_GLOBALS, wmpPlayState } from './objectModel';
-import { ALBUM_ART_IMAGES, alphaAt, canvasPixels, decodeImage, isDynamicImageName, SkinResources, type Bitmap } from './resources';
+import { ALBUM_ART_IMAGES, alphaAt, canvasPixels, decodeImage, isDynamicImageName, regionMasks, SkinResources, type Bitmap } from './resources';
 import { com, ScriptHost } from './script';
 import { ViewHost } from './viewHost';
 import { wmpString } from './wmpStrings';
@@ -146,13 +146,18 @@ class WmpSkin implements WmpSkinInstance {
     for (const rt of this.open.values()) {
       for (const el of rt.elements) {
         const tag = el.tag.toLowerCase();
+        // Only plain buttons: a REWBUTTON's onclick also calls controls.play() (9SeriesDefault).
+        // Their press handler calls controls.play() etc. (tubeframe's in onmousedown), or a skin
+        // function of that name (holiday_skin's onclick="Play();").
+        const press = /^(button|buttonelement)$/.test(tag) ? `${el.handlers.onclick ?? ''};${el.handlers.onmousedown ?? ''}` : '';
         const action =
           /^(play|pause|stop)(element|button)$/.exec(tag)?.[1] ??
-          // Only plain buttons: a REWBUTTON's onclick also calls controls.play() (9SeriesDefault).
-          (/^(button|buttonelement)$/.test(tag) ? /controls\.(play|pause|stop)\s*\(/i.exec(el.handlers.onclick ?? '')?.[1]?.toLowerCase() : undefined);
+          (/controls\.(play|pause|stop)\s*\(/i.exec(press) ?? /(?:^|[;\s])(?:jscript:\s*)?(play|pause|stop)\s*\(\s*\)/i.exec(press))?.[1]?.toLowerCase();
         if (!action) continue;
         const p = el.controlPoint();
-        if (p) out.push({ action, target: rt.host.target ?? null, x: p[0], y: p[1] });
+        // Not where nothing is drawn: no one can press it there (wmp/Radio's pause, in a drawer
+        // the view's region cuts off until it slides out).
+        if (p && rt.hitTest(p[0], p[1])) out.push({ action, target: rt.host.target ?? null, x: p[0], y: p[1] });
       }
     }
     return out;
@@ -721,7 +726,9 @@ class ViewRuntime {
       if (b.kind === 'prop') {
         v = this.script.evaluate(b.expr);
       } else {
-        const ctl = /^player\.(controls|settings)\.(\w+)$/i.exec(b.expr);
+        // A method name; skins also write it as a call (Plus! skins: "wmpenabled:player.controls.play();"),
+        // which must not run: evaluated, it called play() whenever the bindings updated, undoing every pause.
+        const ctl = /^player\.(controls|settings)\.(\w+)\s*(?:\(\s*\))?\s*;?$/i.exec(b.expr);
         v = ctl ? this.script.evaluate(`player.${ctl[1]}.isAvailable('${ctl[2]}')`) : !!this.script.evaluate(b.expr);
         if (b.kind === 'disabled') v = !v;
       }
@@ -809,7 +816,7 @@ class ViewRuntime {
     for (const el of this.elements) if (el instanceof type) el.fire(handler);
   }
 
-  private hitTest(x: number, y: number): boolean {
+  hitTest(x: number, y: number): boolean {
     return !!this.paintedAt(x, y);
   }
 
@@ -818,6 +825,7 @@ class ViewRuntime {
     for (const n of this.host.doc.elementsFromPoint(x, y)) {
       if (n === this.rootDom || !this.rootDom.contains(n)) continue;
       if (n.classList.contains('wmp-resize-grip')) return n;
+      if (this.hiddenAt(n, x, y)) continue;
       if (n.tagName === 'CANVAS' && canvasPixels.has(n as HTMLCanvasElement)) {
         if (alphaAt(n as HTMLCanvasElement, x, y) > 0) return n;
         continue;
@@ -826,6 +834,26 @@ class ViewRuntime {
       if (n.closest('.wmp-text') && n.textContent?.trim()) return n;
     }
     return null;
+  }
+
+  /**
+   * Whether an ancestor hides the node at this point: one faded out completely (alphaBlend 0;
+   * Bionic Dot fades its visualization in over the pause button) or one whose region mask
+   * clips it there (the page's hit testing ignores CSS masks).
+   */
+  private hiddenAt(n: Element, x: number, y: number): boolean {
+    const win = this.host.doc.defaultView;
+    for (let e: Element | null = n; e && e !== this.rootDom; e = e.parentElement) {
+      if (win && win.getComputedStyle(e).opacity === '0') return true;
+      const r = regionMasks.get(e);
+      if (!r) continue;
+      const box = e.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      const mx = Math.floor(((x - box.left) * r.w) / box.width);
+      const my = Math.floor(((y - box.top) * r.h) / box.height);
+      if (mx < 0 || my < 0 || mx >= r.w || my >= r.h || !r.mask[my * r.w + mx]) return true;
+    }
+    return false;
   }
 
   /**

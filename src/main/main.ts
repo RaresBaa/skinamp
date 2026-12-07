@@ -60,6 +60,12 @@ if (
 let win: BrowserWindow | null = null;
 
 const isSkinPath = (p: string) => ['.wmz', '.wsz', '.wal', '.kjofol', '.vlt', `.${SKIN_EXTENSION}`].includes(extname(p).toLowerCase());
+/** Archives that may hold a K-Jöfol skin (the importers look inside to tell). */
+const TARBALL = /\.(tar(\.(gz|bz2))?|tgz|tbz2?)$/i;
+const isSkinArchive = (p: string) => extname(p).toLowerCase() === '.zip' || TARBALL.test(p);
+/** A skin file's name without its extension (or tarball extensions). */
+const skinName = (p: string) => (TARBALL.test(p) ? basename(p).replace(TARBALL, '') : basename(p, extname(p)));
+const ARCHIVE_EXTENSIONS = ['zip', 'gz', 'tgz', 'bz2', 'tbz2', 'tar'];
 
 const libraryDir = () => join(app.getPath('userData'), 'skins');
 
@@ -96,7 +102,7 @@ async function saveToLibrary(fileName: string, bytes: Uint8Array): Promise<strin
 async function readSkin(path: string): Promise<SkinFile | null> {
   try {
     const bytes = await readFile(path);
-    return { name: basename(path, extname(path)), path, bytes: new Uint8Array(bytes) };
+    return { name: skinName(path), path, bytes: new Uint8Array(bytes) };
   } catch (err) {
     console.error('could not read skin', path, err);
     return null;
@@ -466,13 +472,13 @@ function registerIpc(): void {
   });
 
   const skinFilters: Electron.FileFilter[] = [
-    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'wal', 'kjofol', 'vlt', 'zip'] },
+    { name: 'Skins', extensions: [SKIN_EXTENSION, 'wmz', 'wsz', 'wal', 'kjofol', 'vlt', ...ARCHIVE_EXTENSIONS] },
     { name: 'Skinamp skin', extensions: [SKIN_EXTENSION] },
     { name: 'Windows Media Player skin', extensions: ['wmz'] },
     { name: 'Winamp classic skin', extensions: ['wsz'] },
     { name: 'Winamp modern skin', extensions: ['wal'] },
-    { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
-    { name: 'VLC skin', extensions: ['vlt'] },
+    { name: 'K-Jöfol skin', extensions: ['kjofol', ...ARCHIVE_EXTENSIONS] },
+    { name: 'VLC skin', extensions: ['vlt', ...ARCHIVE_EXTENSIONS] },
   ];
 
   ipcMain.handle('skin:pick', async (e) => {
@@ -491,12 +497,12 @@ function registerIpc(): void {
       title: 'Import skins into the library',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Skins', extensions: ['wmz', 'wsz', 'wal', 'kjofol', 'vlt', 'zip'] },
+        { name: 'Skins', extensions: ['wmz', 'wsz', 'wal', 'kjofol', 'vlt', ...ARCHIVE_EXTENSIONS] },
         { name: 'Windows Media Player skin', extensions: ['wmz'] },
         { name: 'Winamp classic skin', extensions: ['wsz'] },
         { name: 'Winamp modern skin', extensions: ['wal'] },
-        { name: 'K-Jöfol skin', extensions: ['kjofol', 'zip'] },
-        { name: 'VLC skin', extensions: ['vlt'] },
+        { name: 'K-Jöfol skin', extensions: ['kjofol', ...ARCHIVE_EXTENSIONS] },
+        { name: 'VLC skin', extensions: ['vlt', ...ARCHIVE_EXTENSIONS] },
       ],
     };
     const res = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts);
@@ -538,7 +544,7 @@ function registerIpc(): void {
     listLibrary,
     isInLibrary,
     saveToLibrary,
-    readSkinFile: (p) => (isSkinPath(p) || extname(p).toLowerCase() === '.zip' ? readSkin(p) : Promise.resolve(null)),
+    readSkinFile: (p) => (isSkinPath(p) || isSkinArchive(p) ? readSkin(p) : Promise.resolve(null)),
   });
   registerPlayerQuery(() => win);
   registerQuickSearch({ mainWindow: () => win });
@@ -587,9 +593,20 @@ function registerIpc(): void {
 
   const allWindows = () => [win, ...viewWindows.values()].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
 
+  // Fullscreen video (see 'win:fullscreen'): the main window's bounds to go back to, and the
+  // skin's windows hidden meanwhile.
+  let restoreBounds: Electron.Rectangle | null = null;
+  let hiddenForFullscreen: BrowserWindow[] = [];
+
   ipcMain.on('win:set-size', (e, w: unknown, h: unknown, target: unknown) => {
     const bw = targetWindow(e, target);
     if (!bw || typeof w !== 'number' || typeof h !== 'number') return;
+    // While fullscreen, the skin's own size (it re-lays out when one of its windows opens or
+    // closes) is where fullscreen goes back to; applied now it shrank the fullscreen window.
+    if (bw === win && restoreBounds) {
+      restoreBounds = { ...restoreBounds, width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) };
+      return;
+    }
     const [x, y] = bw.getPosition();
     bw.setBounds({ x, y, width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
   });
@@ -601,7 +618,11 @@ function registerIpc(): void {
     if (!bw || ![x, y, w, h].every((v) => typeof v === 'number' && Number.isFinite(v))) return;
     const r = (v: unknown) => Math.round(v as number);
     bw.setBounds({ x: r(x), y: r(y), width: Math.max(1, r(w)), height: Math.max(1, r(h)) });
-    if (!bw.isVisible()) bw.showInactive();
+    if (bw.isVisible()) return;
+    // While fullscreen (a window opened from the menu or a key), it shows when fullscreen ends.
+    if (restoreBounds) {
+      if (!hiddenForFullscreen.includes(bw)) hiddenForFullscreen.push(bw);
+    } else bw.showInactive();
   });
 
   // Closes every window a native skin opened ("skinwin:<mount>:…"), when the skin goes away.
@@ -618,6 +639,10 @@ function registerIpc(): void {
     const bw = targetWindow(e, target);
     if (!bw || typeof x !== 'number' || typeof y !== 'number') return;
     // setBounds with the current size avoids the window creeping in size on mixed-DPI setups.
+    if (bw === win && restoreBounds) {
+      restoreBounds = { ...restoreBounds, x: Math.round(x), y: Math.round(y) };
+      return;
+    }
     const [width, height] = bw.getSize();
     const to = { x: Math.round(x), y: Math.round(y), width, height };
     // X11: a move KWin won't pull back on screen (see x11Move.ts).
@@ -666,8 +691,6 @@ function registerIpc(): void {
   // one under the pointer, where the video was double-clicked (a skin's video window can be on
   // another monitor than the main window). A native skin's own windows belong to the main
   // window, so Windows keeps them above it: they hide meanwhile.
-  let restoreBounds: Electron.Rectangle | null = null;
-  let hiddenForFullscreen: BrowserWindow[] = [];
   ipcMain.on('win:fullscreen', (e, on: unknown) => {
     const bw = sender(e);
     if (!bw || bw !== win) return;

@@ -182,7 +182,7 @@ export function registerLibraryBrowser(host: LibraryHost): void {
       await dialog.showMessageBox(browser, {
         type: 'warning',
         message: bad.length === 1 ? 'That file is not a skin the player can import' : `${bad.length} files are not skins the player can import`,
-        detail: `${bad.slice(0, 10).join('\n')}\n\nSkins: .skinamp, .wmz, .wsz, .wal, .vlt, .kjofol (or a K-Jöfol .zip).`,
+        detail: `${bad.slice(0, 10).join('\n')}\n\nSkins: .skinamp, .wmz, .wsz, .wal, .vlt, .kjofol (or a K-Jöfol .zip or .tar.gz / .tar.bz2).`,
       });
     }
   });

@@ -6,10 +6,9 @@
 //   - html/vlc.js is the shared runtime (src/skin-runtimes/vlc.ts)
 //   - preview.png is drawn from the first window's layout at its design size
 // Nothing from the skin is executed: a theme is XML plus pictures and fonts.
-import { gunzipSync, unzipSync } from 'fflate';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
-import { isTar, untar } from '../../../shared/tar';
+import { isArchive, unpackArchive } from '../../../shared/archive';
 import runtimeSource from '../../../skin-runtimes/vlc.ts?bundle';
 import {
   bitmapFontMetrics, bool, DEFAULT_FONT, evalBool, readIniConstants, num, parsePoints, Bezier, Placement,
@@ -26,26 +25,16 @@ const NO_LEAVES = /^$/;
 /** VLC shows this window only in fullscreen; we use our own fullscreen controls. */
 const FULLSCREEN_CONTROLLER = 'fullscreencontroller';
 
-const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
-const isZip = (b: Uint8Array) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b;
 const THEME_TAG = /<theme[\s>]/i;
 
-/** The archive's files (path → bytes), whatever the container. */
-function unpack(bytes: Uint8Array, limit = Infinity): Record<string, Uint8Array> | null {
-  try {
-    if (isZip(bytes)) return unzipSync(bytes, { filter: (f) => f.originalSize <= limit || /\.xml$/i.test(f.name) });
-    const raw = isGzip(bytes) ? gunzipSync(bytes) : bytes;
-    return isTar(raw) ? untar(raw) : null;
-  } catch {
-    return null;
-  }
-}
+/** The archive's files (path → bytes), whatever the container (zip: only XML beyond `limit` bytes). */
+const unpack = (bytes: Uint8Array, limit = Infinity) => unpackArchive(bytes, (name, size) => size <= limit || /\.xml$/i.test(name));
 
 const isThemeXml = (path: string, data: Uint8Array) => /\.xml$/i.test(path) && data.length < 4 << 20 && THEME_TAG.test(decodeText(data)) && /<window[\s>]/i.test(decodeText(data));
 
 /** Is this a VLC skins2 theme? */
 export function isVlt(bytes: Uint8Array): boolean {
-  if (!isGzip(bytes) && !isZip(bytes) && !isTar(bytes)) return false;
+  if (!isArchive(bytes)) return false;
   const files = unpack(bytes, 0);
   return !!files && Object.entries(files).some(([p, d]) => isThemeXml(p, d));
 }
@@ -54,7 +43,7 @@ const normPath = (p: string) => p.replace(/\\/g, '/').replace(/^\.?\//, '').repl
 
 export async function importVlt(fileName: string, bytes: Uint8Array): Promise<ImportResult> {
   const raw = unpack(bytes);
-  if (!raw) throw new Error('not a valid VLC skin archive (.vlt is a tar.gz, tar or zip)');
+  if (!raw) throw new Error('not a valid VLC skin archive (.vlt is a tar.gz, tar.bz2, tar or zip)');
   const files = new Map<string, Uint8Array>();
   const lower = new Map<string, string>();
   for (const [p, d] of Object.entries(raw)) {

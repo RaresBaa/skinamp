@@ -3,6 +3,62 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-12-07 (the sweep's findings, and the small open items)
+
+### Done
+
+- **K-Jöfol tarballs** (kipod, kipod.bmp, snes_pad): `.tar.gz` / `.tar.bz2` skins went to the WMP
+  loader ("Not a valid .wmz archive"). One archive reader (`src/shared/archive.ts`: zip, tar,
+  tar.gz, tar.bz2) for the K-Jöfol and VLC importers, with a small bzip2 decoder
+  (`src/shared/bzip2.ts`, checked byte for byte against `bzip2`). The open / import dialogs and
+  the Skin Library take tarballs; an archive with no skin in it says so.
+- **WMP `wmpenabled:` written as a call** (Plus! Aquarium, da Vinci, Nature, Space:
+  `wmpenabled:player.controls.play();`) ran `play()` whenever the bindings updated, so every
+  pause was undone 20 ms later. It's read as the method name now.
+- **WMP hit testing** skips what's faded out (alphaBlend 0) and what a parent's region mask clips
+  (the page's hit testing ignores CSS masks); and a subview's `transparencyColor` now clips an
+  effects child behind its picture (Bionic Dot ×2: the visualization filled its whole box,
+  covering the control pad and taking the pause button's presses).
+- **`.wal` visualizer** drew each bar a pixel row at a time (thousands of `fillRect`s a frame):
+  with software GL that saturated the GPU process and froze Winamp2000SP4's windows (the sweep took
+  181–240 s on it, now 12 s). Bars are cut from a pre-drawn colour strip, one `drawImage` each.
+- **Fullscreen video**: a skin re-laying out its windows (Winamp classic: Alt+G / Alt+E) resized
+  the fullscreen main window back to the skin's size. While fullscreen, the main window's size and
+  position requests become where fullscreen returns to, and skin windows opened meanwhile show
+  when it ends.
+- **Sweep harness**: VLC checkbox play / pause (one checkbox, `action1` / `action2`: 19 of the 25
+  "no controls" themes) and WMP buttons whose press is in `onmousedown` or calls the skin's own
+  `Play()` (tubeframe, holiday_skin) are found now.
+- **VLC `$F`** showed the media URL (`track/<uuid>`) where VLC shows the file: it's the file name
+  now (skins never get paths). Playlist entries sent to skins carry `fileName`, so VLC and `.wal`
+  playlists fall back to it for untagged files too. VLC skins already in the library keep their
+  old runtime until imported again.
+- **Sweep harness**, after the full VLC re-sweep: VLC controls are reported only where they're
+  the topmost control (Airflow opens with its FILE menu over the play button); WMP controls not
+  where nothing is drawn (Radio's drawer); controls are listed again before pressing play
+  (holiday_skin shows play only once paused).
+- Looked at and left (the skins' own design or bugs): the other 6 VLC themes, penguin,
+  CoversOnly, PowerToys; the console errors (see `tests/sweep/FINDINGS.md`).
+
+### Verified
+
+- typecheck, `npm test` (bzip2 / archive checks added); every item above in Xvfb with the
+  sweep or a CDP script (fullscreen: main window bounds and every window's visibility through
+  fullscreen, Alt+G twice / three times, exit; the same script shows the bug on the old build).
+- Every .wmp swept again (with the hit-test and clipping changes) and compared with the
+  2026-12-04 run, flags and sheets (against each skin's own animation noise): the six Plus!
+  fixes; Radio's pause now counts as see-through, rightly (it's in a closed drawer the view's
+  region cuts off; the old hit test ignored that); otherwise only visualizer frames and the
+  usual `static` flicker.
+- All 122 VLC themes swept again: the 19 found controls, and Airflow, which the sweep had
+  pressed under its open menu (fixed in the harness); otherwise only the title text above.
+- All .wal and K-Jöfol skins swept again and compared the same way: only Winamp2000SP4 (plays,
+  12 s) and the three tarballs changed.
+
+### Not verified
+
+- Not tried by the user in the running app. Fullscreen on a real desktop (window manager, GPU).
+
 ## 2026-12-04 (regression check and full skin sweep)
 
 ### Done

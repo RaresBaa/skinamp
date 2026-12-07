@@ -1,7 +1,7 @@
 // DOM implementations of WMP skin elements.
 import type { PlayerCore } from '../../core/player';
 import type { WmsNode } from './wmsParser';
-import { alphaAt, canvasPixels, cssColor, parseColor, pixelAt, putBitmap, putHitMask, type Bitmap, type RGB, type SkinResources } from './resources';
+import { alphaAt, canvasPixels, cssColor, parseColor, pixelAt, putBitmap, putHitMask, regionMasks, type Bitmap, type RGB, type SkinResources } from './resources';
 import type { ScriptHost } from './script';
 import { com } from './script';
 import { loadMilkdrop } from '../html/milkdropLoader';
@@ -587,7 +587,9 @@ export class SurfaceElement extends WElement {
     // Clip.png draws nothing (transparent inside the glass, the key colour outside) and is there
     // only to trim the frost; Josie's visualization is round only thanks to its black disc.
     // Not when a child sits behind the picture (zIndex < 0): it's meant to show through the
-    // holes (Beck's visualization screen, in the hole of its body). Hidden texts don't count
+    // holes (Beck's visualization screen, in the hole of its body). An effect behind it is
+    // still clipped: Bionic Dot's visMask is a white blob whose zIndex -15 visualization fills
+    // the whole box, and shows (and takes presses) only inside the blob. Hidden texts don't count
     // (Plasma Ball keeps its tooltip strings in zIndex -2 texts). And only when the picture is
     // just a shape, i.e. its children cover what it draws: Gorillaz's head is a real picture
     // and its ears are child subviews beside it, over the key colour, and WMP shows them.
@@ -595,7 +597,7 @@ export class SurfaceElement extends WElement {
       !mask &&
       this instanceof SubviewElement &&
       this.children.length &&
-      this.children.every((c) => c.zIndex >= 0 || (c instanceof TextElement && !c.visible))
+      this.children.every((c) => c.zIndex >= 0 || (c instanceof TextElement && !c.visible) || c instanceof EffectsElement)
     ) {
       mask = this.keyedRegion(w, h);
       if (mask && !this.childrenCover(mask, w, h)) mask = undefined;
@@ -605,6 +607,7 @@ export class SurfaceElement extends WElement {
       this.applyCssMask(mask, w, h);
     } else {
       this.dom.style.maskImage = '';
+      regionMasks.delete(this.dom);
     }
     putBitmap(this.canvas, img, w, h);
     this.canvas.style.width = `${w}px`;
@@ -675,7 +678,7 @@ export class SurfaceElement extends WElement {
     const raw = this.ctx.res.image(this._backgroundImage);
     const covered = new Uint8Array(w * h);
     for (const c of this.children) {
-      if (c.zIndex < 0) continue;
+      if (c.zIndex < 0 && !(c instanceof EffectsElement)) continue;
       const x0 = Math.max(0, Math.round(c.left));
       const y0 = Math.max(0, Math.round(c.top));
       const x1 = Math.min(w, Math.round(c.left + c.width));
@@ -713,6 +716,7 @@ export class SurfaceElement extends WElement {
     this.dom.style.maskImage = `url(${oc.toDataURL()})`;
     this.dom.style.maskSize = `${w}px ${h}px`;
     this.dom.style.maskRepeat = 'no-repeat';
+    regionMasks.set(this.dom, { mask, w, h });
   }
 }
 

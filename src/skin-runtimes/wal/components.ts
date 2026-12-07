@@ -18,6 +18,9 @@ export class Vis extends GuiObj {
   private wave: number[] = [];
   private subscribed = 0;
   private offs: (() => void)[] = [];
+  /** A 1-pixel-wide column of the band colours, bottom to top, that bars are cut from. */
+  private strip = document.createElement('canvas');
+  private stripKey = '';
   constructor() {
     super();
     this.canvas = document.createElement('canvas');
@@ -68,6 +71,23 @@ export class Vis extends GuiObj {
     if (all) return cssColor(all, d);
     return cssColor(this.a[`${prefix}${Math.max(1, Math.min(n, i))}`], d);
   }
+  /** colorband1 is the bottom of a bar, colorband16 its top. */
+  private bandStrip(H: number): HTMLCanvasElement {
+    const bands = Array.from({ length: 16 }, (_, i) => this.color('colorband', i + 1, 16, '#3c3'));
+    const key = `${H}|${bands.join()}`;
+    if (key !== this.stripKey) {
+      this.stripKey = key;
+      this.strip.width = 1;
+      this.strip.height = Math.max(1, H);
+      const sg = this.strip.getContext('2d')!;
+      // Row y from the bottom (drawn at H - 1 - y) takes band ceil((y + 1) / H * 16).
+      for (let y = 0; y < H; y++) {
+        sg.fillStyle = bands[Math.ceil(((y + 1) / H) * 16) - 1];
+        sg.fillRect(0, H - 1 - y, 1, 1);
+      }
+    }
+    return this.strip;
+  }
   private render(): void {
     const { g, W, H } = this;
     g.clearRect(0, 0, W, H);
@@ -76,20 +96,18 @@ export class Vis extends GuiObj {
       const n = this.bars.length;
       const bw = W / n;
       const peaksOn = this.a.peaks !== '0';
+      const strip = this.bandStrip(H);
+      g.imageSmoothingEnabled = false;
+      g.fillStyle = cssColor(this.a.colorbandpeak, '#ccc');
+      // One drawImage per bar: a fillRect per pixel row (thousands a frame on a big
+      // visualizer) swamped the GPU process with software GL, stalling the skin's windows.
       for (let i = 0; i < n; i++) {
         const h = Math.round(Math.min(1, this.bars[i] * 1.1) * H);
         this.peaks[i] = Math.max(h, (this.peaks[i] ?? 0) - 0.6);
         const x = Math.floor(i * bw);
         const w = Math.max(1, Math.floor((i + 1) * bw) - x - (bw >= 3 ? 1 : 0));
-        // colorband1 is the bottom of a bar, colorband16 its top.
-        for (let y = 0; y < h; y++) {
-          g.fillStyle = this.color('colorband', Math.ceil(((y + 1) / H) * 16), 16, '#3c3');
-          g.fillRect(x, H - 1 - y, w, 1);
-        }
-        if (peaksOn && this.peaks[i] > 1) {
-          g.fillStyle = cssColor(this.a.colorbandpeak, '#ccc');
-          g.fillRect(x, H - Math.round(this.peaks[i]), w, 1);
-        }
+        if (h > 0) g.drawImage(strip, 0, H - h, 1, h, x, H - h, w, h);
+        if (peaksOn && this.peaks[i] > 1) g.fillRect(x, H - Math.round(this.peaks[i]), w, 1);
       }
     } else if (this.mode === 2) {
       const s = this.wave;
@@ -305,7 +323,7 @@ export class PlaylistView extends GuiObj {
       if (sel) row.style.background = col.selBg;
       const name = doc.createElement('span');
       name.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis';
-      name.textContent = `${i + 1}. ${[p.artist, p.title].filter(Boolean).join(' - ') || p.url.split(/[\\/]/).pop()}`;
+      name.textContent = `${i + 1}. ${[p.artist, p.title].filter(Boolean).join(' - ') || p.fileName || p.url.split(/[\\/]/).pop()}`;
       const len = doc.createElement('span');
       len.style.paddingLeft = '6px';
       len.textContent = p.duration ? formatTime(p.duration) : '';

@@ -167,8 +167,10 @@ function textVars() {
   const s = state;
   const playing = !!s?.track && !stopped();
   return {
-    name: s?.track ? [s.track.artist, s.track.title].filter(Boolean).join(' - ') || s.track.url.split(/[\\/]/).pop() || '' : '',
-    path: s?.track ? decodeURIComponent(s.track.url.replace(/^[a-z]+:\/\/(stream\/)?/i, '')) : '',
+    name: s?.track ? [s.track.artist, s.track.title].filter(Boolean).join(' - ') || s.track.fileName || '' : '',
+    // VLC's $F is the file's path; skins never see paths, so its name (the media URL showed
+    // as "track/<uuid>").
+    path: s?.track ? s.track.fileName || s.track.title : '',
     time: playing || s?.playState === 'paused' ? s!.position : null,
     duration: s?.track && s.duration > 0 ? s.duration : null,
     volume: s?.volume ?? 0,
@@ -825,7 +827,7 @@ class ListCtl extends Ctl {
       } else {
         const i = r.item;
         const it = list[i];
-        const name = [it.artist, it.title].filter(Boolean).join(' - ') || it.url.split(/[\\/]/).pop();
+        const name = [it.artist, it.title].filter(Boolean).join(' - ') || it.fileName || it.url.split(/[\\/]/).pop();
         row.textContent = this.isTree ? `${r.depth ? it.title || name : name}` : `${i + 1}. ${name}`;
         if (item || r.depth) row.prepend(this.iconEl(item, '', r.depth * indent));
         if (i === state?.index) row.style.color = this.a.playcolor ?? '#FF0000';
@@ -1332,20 +1334,24 @@ void Promise.all([loadImages(), gotState]).then(() => {
   const out: { action: string; window: string; x: number; y: number }[] = [];
   const r = root.getBoundingClientRect();
   for (const { ctl, win } of visibleControls()) {
-    const m = /vlc\.(play|pause|stop)\(\)/i.exec(ctl.a.action ?? '');
-    if (!m) continue;
+    // A checkbox does both of its actions at the same spot (play / pause is often one checkbox).
+    const actions = (ctl instanceof CheckboxCtl ? [ctl.a.action1, ctl.a.action2] : [ctl.a.action])
+      .map((a) => /vlc\.(play|pause|stop)\(\)/i.exec(a ?? '')?.[1].toLowerCase())
+      .filter((a): a is string => !!a);
+    if (!actions.length) continue;
     const { left, top, width, height } = ctl.rect;
-    // The middle when it hits, else the first point on a coarse grid that does.
+    // The middle when it's the topmost control there, else the first point on a coarse grid
+    // where it is (Airflow opens with its FILE menu over the play button: none then).
     let p: [number, number] | null = null;
     for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]]) {
       const x = left + width * fx;
       const y = top + height * fy;
-      if (ctl.hit(x, y)) {
+      if (controlAt(win.left + x, win.top + y)?.ctl === ctl) {
         p = [x, y];
         break;
       }
     }
-    if (p) out.push({ action: m[1].toLowerCase(), window: '', x: r.left + win.left + p[0], y: r.top + win.top + p[1] });
+    if (p) for (const action of actions) out.push({ action, window: '', x: r.left + win.left + p[0], y: r.top + win.top + p[1] });
   }
   return out;
 };

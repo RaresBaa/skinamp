@@ -292,30 +292,36 @@ async function testControls(s, main) {
     if (info && !info.__error) pages.push({ c, ...info });
   }
   const found = [];
-  // WMP: the runtime in the player page lists them by view window (null = main).
-  const wmp = await main.evaluate('window.skinampSkin?.debugControls?.() ?? null');
-  if (Array.isArray(wmp)) {
-    for (const k of wmp) {
-      const pg = k.target == null ? pages.find((p) => p.c === main) : pages.find((p) => p.name === k.target);
-      if (pg) found.push({ action: k.action, page: pg, x: k.x, y: k.y, solid: () => main.evaluate(`window.skinampHitTest(${JSON.stringify(k.target)}, ${k.x}, ${k.y})`) });
+  // Listed again before each press: a skin may show play only once paused (holiday_skin).
+  const discover = async () => {
+    found.length = 0;
+    // WMP: the runtime in the player page lists them by view window (null = main).
+    const wmp = await main.evaluate('window.skinampSkin?.debugControls?.() ?? null');
+    if (Array.isArray(wmp)) {
+      for (const k of wmp) {
+        const pg = k.target == null ? pages.find((p) => p.c === main) : pages.find((p) => p.name === k.target);
+        if (pg) found.push({ action: k.action, page: pg, x: k.x, y: k.y, solid: () => main.evaluate(`window.skinampHitTest(${JSON.stringify(k.target)}, ${k.x}, ${k.y})`) });
+      }
     }
-  }
-  // Native skins: the SDK in the skin's frame lists them by window title ('' = main window).
-  const frameT = (await s.targets()).find((t) => t.type === 'iframe' && /^skin:\/\//.test(t.url));
-  if (frameT) {
-    const frame = await s.connect(frameT);
-    const list = await frame.evaluate('window.__skinampDebug?.controls() ?? null');
-    const off = await main.evaluate(`(() => { const f = document.querySelector('iframe'); if (!f) return [0, 0]; const r = f.getBoundingClientRect(); return [r.left, r.top]; })()`);
-    if (Array.isArray(list)) {
-      for (const k of list) {
-        if (k.window === '') found.push({ action: k.action, page: pages.find((p) => p.c === main), x: k.x + off[0], y: k.y + off[1], solid: () => frame.evaluate(`window.__skinampDebug.solidAt(${k.x}, ${k.y})`) });
-        else {
-          const pg = pages.find((p) => p.title === k.window && p.c !== main);
-          if (pg) found.push({ action: k.action, page: pg, x: k.x, y: k.y, solid: async () => true });
+    // Native skins: the SDK in the skin's frame lists them by window title ('' = main window).
+    const frameT = (await s.targets()).find((t) => t.type === 'iframe' && /^skin:\/\//.test(t.url));
+    if (frameT) {
+      const frame = await s.connect(frameT);
+      const list = await frame.evaluate('window.__skinampDebug?.controls() ?? null');
+      const off = await main.evaluate(`(() => { const f = document.querySelector('iframe'); if (!f) return [0, 0]; const r = f.getBoundingClientRect(); return [r.left, r.top]; })()`);
+      if (Array.isArray(list)) {
+        for (const k of list) {
+          if (k.window === '') found.push({ action: k.action, page: pages.find((p) => p.c === main), x: k.x + off[0], y: k.y + off[1], solid: () => frame.evaluate(`window.__skinampDebug.solidAt(${k.x}, ${k.y})`) });
+          else {
+            const pg = pages.find((p) => p.title === k.window && p.c !== main);
+            if (pg) found.push({ action: k.action, page: pg, x: k.x, y: k.y, solid: async () => true });
+          }
         }
       }
     }
-  }
+  };
+  await discover();
+
   const tests = [];
   const press = async (k) => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
@@ -335,8 +341,10 @@ async function testControls(s, main) {
   if ((await state()) !== 'playing') await main.evaluate(`window.skinampMenu?.('play-pause')`);
   await sleep(300);
   if (!(await tryOne('pause', ['paused']))) await tryOne('stop', ['stopped', 'idle', 'ended']);
+  const firstFound = [...found];
+  await discover();
   if (!(await tryOne('play', ['playing', 'buffering']))) await main.evaluate(`window.skinampMenu?.('play-pause')`);
-  return { found: [...new Set(found.map((f) => `${f.action}@${f.page?.title ?? '?'}`))], tests };
+  return { found: [...new Set([...firstFound, ...found].map((f) => `${f.action}@${f.page?.title ?? '?'}`))], tests };
 }
 
 const PROBE = `(() => {

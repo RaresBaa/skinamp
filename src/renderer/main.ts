@@ -14,6 +14,7 @@ import { createDefaultSkin } from './skins/defaultSkin';
 import { loadHtmlSkin } from './skins/html/htmlSkin';
 import { importWmz } from './skins/import/wmz';
 import { importKjofol, isKjofol } from './skins/import/kjofol';
+import { isArchive, isZip } from '../shared/archive';
 import { importWsz, isWsz } from './skins/import/wsz';
 import { importWal, isWal } from './skins/import/wal';
 import { importVlt, isVlt } from './skins/import/vlt';
@@ -99,6 +100,8 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
       kind = 'html';
       report = warnings;
       if (importIt) void saveImported(file.name, bytes, !dev.screenshot);
+    } else if (!isZip(file.bytes) && isArchive(file.bytes)) {
+      throw new Error('this archive holds no skin the player knows (VLC theme.xml, K-Jöfol .rc)');
     } else {
       const w = await loadWmpSkin(file, player, stage, wmpOptions);
       report = w.report;

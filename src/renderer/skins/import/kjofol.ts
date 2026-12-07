@@ -1,4 +1,4 @@
-// Imports a K-Jöfol skin (.kjofol or .zip: bitmaps plus .rc text files) into the native
+// Imports a K-Jöfol skin (.kjofol, .zip or a tarball: bitmaps plus .rc text files) into the native
 // .skinamp format, as an html-engine skin:
 //   - the main .rc file, and the dock-mode (.dck) and window-shade (.wsh) files it names,
 //     become html/config.js (window.KJ, see KjConfig); `IncludeRCFile` is followed
@@ -10,7 +10,7 @@
 //   - html/kjofol.js is the shared runtime (src/skin-runtimes/kjofol.ts)
 // Nothing from the skin is executed: it is only pictures and coordinates.
 // The .rc format is described in kjofolRc.ts.
-import { unzipSync } from 'fflate';
+import { unpackArchive } from '../../../shared/archive';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
 import type { KjButton, KjConfig, KjFont, KjFonts, KjFrames, KjMode, KjPlaylist, Rect } from '../../../skin-runtimes/kjofol';
@@ -36,15 +36,11 @@ const SUPPORTED = new Set([
 /** Not buttons, or areas K-Jöfol itself draws nothing for. */
 const NOT_BUTTONS = new Set(['volumecontrolbutton', 'pitchcontrolbutton', 'spectrumanalyzerbutton', 'oscilloscopebutton']);
 
-/** Does this zip hold a K-Jöfol .rc file? */
+/** Does this archive hold a K-Jöfol .rc file? */
 export function isKjofol(bytes: Uint8Array): boolean {
-  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return false;
-  try {
-    const rcs = unzipSync(bytes, { filter: (f) => /\.rc$/i.test(f.name) && f.originalSize < 256 * 1024 });
-    return Object.values(rcs).some((b) => parseRc(decodeText(b)).lines.has('backgroundimage'));
-  } catch {
-    return false;
-  }
+  const isRc = (name: string, size: number) => /\.rc$/i.test(name) && size < 256 * 1024;
+  const files = unpackArchive(bytes, isRc);
+  return !!files && Object.entries(files).some(([p, b]) => isRc(p, b.length) && parseRc(decodeText(b)).lines.has('backgroundimage'));
 }
 
 function keyOut(b: Bitmap, match: (r: number, g: number, bl: number) => boolean): Bitmap {
@@ -93,13 +89,9 @@ const rgb = (args: string[] | undefined, fallback: [number, number, number]): [n
   return c?.length === 3 && c.every((v) => Number.isFinite(v)) ? (c.map((v) => Math.max(0, Math.min(255, v))) as [number, number, number]) : fallback;
 };
 
-export async function importKjofol(fileName: string, zip: Uint8Array): Promise<ImportResult> {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(zip);
-  } catch (err) {
-    throw new Error(`not a valid K-Jöfol archive (${(err as Error).message})`);
-  }
+export async function importKjofol(fileName: string, archive: Uint8Array): Promise<ImportResult> {
+  const entries = unpackArchive(archive);
+  if (!entries) throw new Error('not a valid K-Jöfol archive (zip, tar, tar.gz or tar.bz2)');
   // Index by lower-case base name, preferring the shallowest copy.
   const byBase = new Map<string, Uint8Array>();
   for (const p of Object.keys(entries).sort((a, b) => a.split('/').length - b.split('/').length)) {
