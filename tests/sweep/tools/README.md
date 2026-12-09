@@ -23,6 +23,10 @@ pause / play checks).
   wraps their show/hide/alpha/target methods to log calls, toggles play/pause twice from the
   menu. For a full MAKI call trace, temporarily add a `console.log` in `host.call`
   (`src/skin-runtimes/winampModern.ts`).
+- **xclick.sh** `<skin>...` (Linux, in `xvfb-run`): presses each WMP skin's pause and play with
+  real X input (xdotool / XTEST) instead of CDP events, and logs the states and where the page
+  saw each press. Usage and its two Xvfb pitfalls (scale factor, window position) are in its
+  header. `cdp-eval.mjs <port> <expr>` evaluates in the player's page.
 - **dis.ts** `<file.maki> <from> <to>`: disassembles compiled MAKI between two code indexes and
   lists the event bindings starting there. Bundle and run:
   `npx esbuild tests/sweep/tools/dis.ts --bundle --platform=node --format=esm --outfile=dis.mjs && node dis.mjs scripts/x.maki 0 99999`

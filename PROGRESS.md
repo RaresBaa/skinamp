@@ -3,6 +3,44 @@
 What was built when, what was verified, and what is known to be missing. The README's
 Roadmap is the plan; this file is the record.
 
+## 2026-12-09 (the 2026-12-07 fixes with real mouse input)
+
+### Done
+
+- **`tests/sweep/tools/xclick.sh`**: presses a WMP skin's pause and play with real X input
+  (XTEST through xdotool, now in `nix develop`) in Xvfb, gliding onto the point first, and logs
+  the player's states and where the page saw the press. The sweep's presses are CDP events; these
+  go through the X server like a physical mouse's. `cdp-eval.mjs` beside it.
+
+### Verified
+
+- In Xvfb with `xclick.sh`: pause, then play, works in all 13 Plus! skins (Aquarium, da Vinci,
+  Nature, Space and both Bionic Dots among them), tubeframe and holiday_skin. Each press landed on
+  the exact page pixel aimed at.
+- On the desktop, driven with guictl (KDE Wayland, the app under XWayland): Plus! Aquarium's pause
+  and play with the real pointer, focused and unfocused. Two things that looked like app bugs
+  weren't:
+  - guictl lands one pixel left of the point asked for (page x = asked − 1). Aquarium's pause
+    region starts at page x 451, so a press aimed at its edge (451) missed.
+  - guictl jumps the pointer without motion; XWayland then sometimes delivered the click where the
+    pointer last was over the window (twice in five fresh launches: the press meant for pause
+    reached the next button, at (496, 334)). Gliding the pointer there first avoids it.
+- Under Xvfb, Chromium scales by ~1.04 at the default DPI (an 860 × 600 page in a 901 × 629 X
+  window) and `window.screenX` isn't where the X window is: pass `--force-device-scale-factor=1`
+  and take the window's position from the X server when aiming real input.
+- Processes at startup (Xvfb, one skin): WMP skin: one renderer (414 MB PSS for the whole app);
+  Winamp classic and `.wal`: two (the skin's `skin://` frame runs in a process of its own), and
+  the classic EQ / playlist windows share the player's renderer. YouTube Music, Navidrome, the
+  library and Ctrl+K open their windows on first use; all but Ctrl+K's are destroyed on close
+  (YouTube Music's player pages 10 min after it stops).
+
+### Not verified
+
+- The first real click on Aquarium in the guictl session (before event logging) did nothing; not
+  seen again in about 20 presses. Most likely the stale XWayland pointer above.
+- K-Jöfol tarballs, Winamp2000SP4, fullscreen and VLC `$F` with real input (still only the sweep /
+  CDP checks of 2026-12-07); `xclick.sh` only knows WMP controls.
+
 ## 2026-12-07 (the sweep's findings, and the small open items)
 
 ### Done

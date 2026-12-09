@@ -118,7 +118,8 @@
         {
           default = pkgs.mkShell {
             # xvfb-run: the skin sweep and harnesses run in a virtual display (tests/sweep/FINDINGS.md).
-            packages = [ pkgs.nodejs pkgs.ffmpeg ] ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.xvfb-run;
+            # xdotool: real X input (XTEST) in that display (tests/sweep/tools/xclick.sh).
+            packages = [ pkgs.nodejs pkgs.ffmpeg ] ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.xvfb-run pkgs.xdotool ];
             ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
             ELECTRON_OVERRIDE_DIST_PATH = "${electronDist}";
             SKINAMP_FFMPEG = "${pkgs.ffmpeg}/bin/ffmpeg";
