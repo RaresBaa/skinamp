@@ -1,6 +1,7 @@
 {
   "name": "skinamp",
   "productName": "Skinamp",
+  "desktopName": "skinamp.desktop",
   "version": "0.1.0",
   "description": "Cross-platform skinnable media player with Windows Media Player (.wmz) skin support",
   "license": "GPL-3.0-only",
@@ -110,7 +111,8 @@
           ]
         }
       ],
-      "category": "AudioVideo;Audio;Video;Player"
+      "category": "AudioVideo;Audio;Video;Player",
+      "syncDesktopName": true
     }
   }
 }

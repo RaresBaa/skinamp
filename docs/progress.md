@@ -1,22 +1,16 @@
-# Progress
+# Status
 
-What's still open: things built but not checked in the way that matters, known limitations, and
-what was decided against. What was built and verified when is in the git log (the dated session
-notes this file used to hold are in its history, up to commit ca0e101).
-
-## Where it stopped (2026-12-09)
-
-The full skin sweep's findings are fixed and checked with real X input in Xvfb
-(`tests/sweep/tools/xclick.sh`). Next: hands-on review with the user, one skin at a time, for what
-the sweep can't judge. Open per-skin items: [tests/sweep/FINDINGS.md](../tests/sweep/FINDINGS.md), "Open".
+What's still open: features not yet checked the way that matters, known limitations, and what was
+decided against. Open issues with specific skins are in
+[tests/sweep/FINDINGS.md](../tests/sweep/FINDINGS.md), under "Open".
 
 ## Not verified yet
 
 **Real input / by hand**
 
-- The 2026-12-07 fixes in the running app: K-Jöfol tarballs, Winamp2000SP4, fullscreen and VLC
-  `$F` (only sweep / CDP checks; `xclick.sh` only knows WMP controls). Fullscreen on a real
-  desktop (window manager, GPU).
+- K-Jöfol tarballs, Winamp2000SP4, fullscreen and VLC `$F` in the running app (only checked by
+  the sweep and over CDP; `xclick.sh` only knows WMP controls). Fullscreen on a real desktop
+  (window manager, GPU).
 - F11 and right-click → Fullscreen video pressed by hand.
 - The Settings menu's checkboxes with real clicks.
 - Shortcuts: the stop / next / previous media keys, Ctrl+← / → with real tracks, Ctrl+T, the
@@ -27,11 +21,15 @@ the sweep can't judge. Open per-skin items: [tests/sweep/FINDINGS.md](../tests/s
 
 **Platforms**
 
-- Linux shape / move code on a HiDPI (scaled) display and on a plain X11 session; a pure Wayland
-  session without XWayland (no relaunch then: every window at 0,0).
-- The AppImage relaunch onto X11, and the Linux packages in general (only built by the release
-  workflow, which hasn't run: no tag pushed yet).
-- macOS: nothing run there.
+- Linux on a real desktop: only KDE Plasma on Wayland (through XWayland), run from source. The
+  packages and other setups were checked in containers only (Ubuntu 24.04, Xvfb and a headless
+  Weston): the AppImage and tar.gz from a clean `npm ci && npm run dist`, the AppImage through
+  FUSE, the relaunch onto X11 from a Wayland session, input shapes and window moves at scale 2,
+  and a pure Wayland session without XWayland (the app runs on Wayland itself and the compositor
+  places its windows). Still open: the packages on a real desktop, a real HiDPI display, other
+  desktops and distributions, dragging skins on pure Wayland.
+- The release workflow hasn't run yet (no tag pushed).
+- macOS: nothing run there, and the release workflow builds no macOS package.
 - Mixed DPI (Winamp classic's separate windows).
 - Hardware encoding: VAAPI (Linux), VideoToolbox (macOS), a GPU where NVENC or AMF works.
 - Bluetooth audio: its output latency would put a YouTube Music video's picture ahead of the
