@@ -1,0 +1,416 @@
+# Where every test skin comes from. test-skins/ is not part of the public repo: fetch
+# the skins into it. One line per file: the URL, then the path under test-skins/ to save it as
+# (the rest of the line, may contain spaces). A comment above a group says when the URL is not
+# the file itself.
+
+## wmp: Internet Archive, Windows Media Player skins collection
+https://archive.org/download/windowsmediaplayerskinscollection/9SeriesDefault.wmz wmp/9SeriesDefault.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/activate.wmz wmp/activate.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Age_of_Mythology_MP7.wmz wmp/Age_of_Mythology_MP7.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Age_of_Mythology_MPXP.wmz wmp/Age_of_Mythology_MPXP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/AlienMorph.wmz wmp/AlienMorph.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Alienware_Darkstar_WMP11.wmz wmp/Alienware_Darkstar_WMP11.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Alienware_Invader_by_The_Skins_Factory.wmz wmp/Alienware_Invader_by_The_Skins_Factory.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/AlienwareTeleport.wmz wmp/AlienwareTeleport.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/ALXMorph.wmz wmp/ALXMorph.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/ALXVortex.wmz wmp/ALXVortex.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/amped2.wmz wmp/amped2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/anemone.wmz wmp/anemone.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/anime.wmz wmp/anime.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/aoe.wmz wmp/aoe.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Asimov_Radio.wmz wmp/Asimov_Radio.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Back%20to%20the%20Future%20Trilogy.wmz wmp/Back to the Future Trilogy.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Batman%20Begins.wmz wmp/Batman Begins.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Beck.wmz wmp/Beck.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Blinx.wmz wmp/Blinx.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/BlueCrush_MP7.wmz wmp/BlueCrush_MP7.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/BlueCrush_MPXP.wmz wmp/BlueCrush_MPXP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/bluegrid.wmz wmp/bluegrid.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/bruteforce.wmz wmp/bruteforce.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Cablemusic.wmz wmp/Cablemusic.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Catwoman.wmz wmp/Catwoman.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/cerulean.wmz wmp/cerulean.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Charlies_Angels_Full_Throttle.wmz wmp/Charlies_Angels_Full_Throttle.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/circle.wmz wmp/circle.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Classic.wmz wmp/Classic.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/claw.wmz wmp/claw.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Colorchooser.wmz wmp/Colorchooser.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Combat_Flight_Simulator_3.wmz wmp/Combat_Flight_Simulator_3.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/compact.wmz wmp/compact.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Constantine.wmz wmp/Constantine.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Creed.wmz wmp/Creed.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Crimson_Skies.wmz wmp/Crimson_Skies.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Crystalball.wmz wmp/Crystalball.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/cyberchannel.wmz wmp/cyberchannel.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Darkling.wmz wmp/Darkling.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/deepbluesomething.wmz wmp/deepbluesomething.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/digitaldj.wmz wmp/digitaldj.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Disney_Mix_Central.wmz wmp/Disney_Mix_Central.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Dreamcatcher.wmz wmp/Dreamcatcher.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ducky.wmz wmp/Ducky.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/elvis.wmz wmp/elvis.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Erektorset.wmz wmp/Erektorset.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Frostbite.wmz wmp/Frostbite.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/gadget.wmz wmp/gadget.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ginger%20Man.wmz wmp/Ginger Man.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ginger_man.wmz wmp/Ginger_man.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ginger_woman.wmz wmp/Ginger_woman.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/gnome.wmz wmp/gnome.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Gold.wmz wmp/Gold.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Goo.wmz wmp/Goo.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Gorillaz.wmz wmp/Gorillaz.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Grinch.wmz wmp/Grinch.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Half-Life_2.wmz wmp/Half-Life_2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Halloween.wmz wmp/Halloween.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Halo%202.wmz wmp/Halo 2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Harry_Potter_and_the_Chamber_of_Secrets.wmz wmp/Harry_Potter_and_the_Chamber_of_Secrets.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Headspace.wmz wmp/Headspace.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Heart_Butterfly.wmz wmp/Heart_Butterfly.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/HOB.wmz wmp/HOB.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/holiday_skin.wmz wmp/holiday_skin.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ice.wmz wmp/Ice.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/iMusica.wmz wmp/iMusica.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Israeli.wmz wmp/Israeli.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Jaws.wmz wmp/Jaws.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Jewel.wmz wmp/Jewel.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Josie_and_the_Pussycats.wmz wmp/Josie_and_the_Pussycats.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Kenwood_MP7.wmz wmp/Kenwood_MP7.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Kenwood_MPXP.wmz wmp/Kenwood_MPXP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Kids.wmz wmp/Kids.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/KungFuChaos.wmz wmp/KungFuChaos.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/livin_it_skate.wmz wmp/livin_it_skate.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/LostPlanet.wmz wmp/LostPlanet.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Main_Street.wmz wmp/Main_Street.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Mandalay.wmz wmp/Mandalay.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/MechAssault%20Deluxe.wmz wmp/MechAssault Deluxe.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Melvin.wmz wmp/Melvin.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Military.wmz wmp/Military.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Miniplayer.wmz wmp/Miniplayer.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/modernblue.wmz wmp/modernblue.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/MSN.wmz wmp/MSN.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Nautical.wmz wmp/Nautical.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Navigator.wmz wmp/Navigator.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Need_for_Speed_Underground.wmz wmp/Need_for_Speed_Underground.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/New%20Super%20Mario%20Bros.wmz wmp/New Super Mario Bros.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/NPR.wmz wmp/NPR.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/NVIDIA.wmz wmp/NVIDIA.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ocean.wmz wmp/Ocean.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Official_Xbox_MP71.wmz wmp/Official_Xbox_MP71.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Official_Xbox_XP.wmz wmp/Official_Xbox_XP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Optik.wmz wmp/Optik.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/pharaoh.wmz wmp/pharaoh.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Aquarium.wmz wmp/Plus! Aquarium.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Bionic%20Dot.wmz wmp/Plus! Bionic Dot.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20da%20Vinci.wmz wmp/Plus! da Vinci.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Hard%20Boiled.wmz wmp/Plus! Hard Boiled.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20HueShifter.wmz wmp/Plus! HueShifter.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Mecha.wmz wmp/Plus! Mecha.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Nature.wmz wmp/Plus! Nature.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Plasma%20Ball.wmz wmp/Plus! Plasma Ball.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Professional.wmz wmp/Plus! Professional.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Pulsar.wmz wmp/Plus! Pulsar.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20SlimLine.wmz wmp/Plus! SlimLine.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!%20Space.wmz wmp/Plus! Space.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Plus!_The_Bionic_Dot.wmz wmp/Plus!_The_Bionic_Dot.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/polygon.wmz wmp/polygon.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/portals.wmz wmp/portals.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/PowerToys.wmz wmp/PowerToys.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/PresstheGreenButton.wmz wmp/PresstheGreenButton.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Primitive.wmz wmp/Primitive.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Project%20Gotham%20Racing%202%20(1).wmz wmp/Project Gotham Racing 2 (1).wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Project%20Gotham%20Racing%202.wmz wmp/Project Gotham Racing 2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/QuantumRedshiftWMPSkin.wmz wmp/QuantumRedshiftWMPSkin.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/QuickSilver%20(2).wmz wmp/QuickSilver (2).wmz
+https://archive.org/download/windowsmediaplayerskinscollection/QuickSilver.wmz wmp/QuickSilver.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/rad.wmz wmp/rad.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Radio.wmz wmp/Radio.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Raptor.wmz wmp/Raptor.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Rave-MP.wmz wmp/Rave-MP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/raveworld.wmz wmp/raveworld.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Revert%20(1).wmz wmp/Revert (1).wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Revert.wmz wmp/Revert.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Roundlet.wmz wmp/Roundlet.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Rusty.wmz wmp/Rusty.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Science.wmz wmp/Science.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Scooby-Doo_2.wmz wmp/Scooby-Doo_2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Secura.wmz wmp/Secura.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Spider-man.wmz wmp/Spider-man.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/SplinterCellWMPSkin.wmz wmp/SplinterCellWMPSkin.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Sports.wmz wmp/Sports.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/springflower.wmz wmp/springflower.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/STALKER.wmz wmp/STALKER.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Stars%20and%20Stripes.wmz wmp/Stars and Stripes.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Stealth.wmz wmp/Stealth.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/T3-Skynet_Media_Player.wmz wmp/T3-Skynet_Media_Player.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/TDK.wmz wmp/TDK.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Television.wmz wmp/Television.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/The_Doobie_Brothers.wmz wmp/The_Doobie_Brothers.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/The_Last_Samurai.wmz wmp/The_Last_Samurai.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/The_Sentinel_v.1.0.wmz wmp/The_Sentinel_v.1.0.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/The_Unit_v3.wmz wmp/The_Unit_v3.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/TheUnit.wmz wmp/TheUnit.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Thomas.wmz wmp/Thomas.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Tomb%20Raider%202.wmz wmp/Tomb Raider 2.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Toothy.wmz wmp/Toothy.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/TripleX%20for%207.1.wmz wmp/TripleX for 7.1.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/TripleX%20for%20XP.wmz wmp/TripleX for XP.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/tubeframe.wmz wmp/tubeframe.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Ursula.wmz wmp/Ursula.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/US%20Air%20Force.wmz wmp/US Air Force.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/US%20Army.wmz wmp/US Army.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/US%20Coast%20Guard.wmz wmp/US Coast Guard.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/US%20Marine%20Corps.wmz wmp/US Marine Corps.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/US%20Navy.wmz wmp/US Navy.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Utomjording.wmz wmp/Utomjording.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/v2_underworld.wmz wmp/v2_underworld.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Vario.wmz wmp/Vario.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/WALL-E.wmz wmp/WALL-E.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Windows_XP_Media_Center_Edition.wmz wmp/Windows_XP_Media_Center_Edition.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Windows_XP_Media_Center_Edition_-_Enhanced_for_XPS9.wmz wmp/Windows_XP_Media_Center_Edition_-_Enhanced_for_XPS9.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/WoW.wmz wmp/WoW.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/WWC.wmz wmp/WWC.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/WWN_mp7.wmz wmp/WWN_mp7.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/WWN_xp.wmz wmp/WWN_xp.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Xbox%20Live%20Skin.wmz wmp/Xbox Live Skin.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/XBOX.wmz wmp/XBOX.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/XBOX_Music_Mixer.wmz wmp/XBOX_Music_Mixer.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/xsn_sports.wmz wmp/xsn_sports.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/xXx_night_vision_redx.wmz wmp/xXx_night_vision_redx.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/YIL!OMA2K.wmz wmp/YIL!OMA2K.wmz
+https://archive.org/download/windowsmediaplayerskinscollection/Zengarden.wmz wmp/Zengarden.wmz
+
+## wsz: Webamp repository
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/skin-database/fixtures/60.wsz wsz/60.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/AmigaPPC-dark.wsz wsz/AmigaPPC-dark.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/base-2.91.wsz wsz/base-2.91.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/Green-Dimension-V2.wsz wsz/Green-Dimension-V2.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/Internet-Archive.wsz wsz/Internet-Archive.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/MacOSXAqua1-5.wsz wsz/MacOSXAqua1-5.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/My_Funny_Valentine.wsz wsz/My_Funny_Valentine.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/Paper-Amp.wsz wsz/Paper-Amp.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/rei_1.wsz wsz/rei_1.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/Skinner_Atlas.wsz wsz/Skinner_Atlas.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/Sonic_Attitude.wsz wsz/Sonic_Attitude.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/TopazAmp1-2.wsz wsz/TopazAmp1-2.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/Vizor1-01.wsz wsz/Vizor1-01.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/XMMS-Turquoise.wsz wsz/XMMS-Turquoise.wsz
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-demo/skins/ZaxonRemake1-0.wsz wsz/ZaxonRemake1-0.wsz
+## wsz: BeAmp, GitHub release
+https://github.com/whyeye/BeAmp/releases/download/v2.66/beamp-v2.66.wsz wsz/beamp-v2.66.wsz
+## wsz: Internet Archive winampskins collection
+https://archive.org/download/winampskins_AMPER/AMPER.wsz wsz/AMPER.wsz
+https://archive.org/download/winampskin_Bento_Classified/Bento_Classified.wsz wsz/Bento_Classified.wsz
+https://archive.org/download/winampskin_Black_SlanXP2_Update/Black_SlanXP2_Update.wsz wsz/Black_SlanXP2_Update.wsz
+https://archive.org/download/winampskin_Cyanian/Cyanian.wsz wsz/Cyanian.wsz
+https://archive.org/download/winampskin_Expensive_HI_FI_Sony_2005/Expensive_HI_FI_Sony_2005.wsz wsz/Expensive_HI_FI_Sony_2005.wsz
+https://archive.org/download/winampskins_Frutiger_Aero/Frutiger%20Aero.wsz wsz/Frutiger_Aero.wsz
+https://archive.org/download/winampskin_Kenwood_Component/Kenwood_Component.wsz wsz/Kenwood_Component.wsz
+https://archive.org/download/winampskins_LimeAmp_3/LimeAmp.wsz wsz/LimeAmp.wsz
+https://archive.org/download/winampskin_Nightshade/Nightshade.wsz wsz/Nightshade.wsz
+https://archive.org/download/winampskin_Nucleo_NLog_v2G/Nucleo_NLog_v102_.wsz wsz/Nucleo_NLog_v102.wsz
+https://archive.org/download/winampskin_Old_Mac-OS/Old_Mac-OS.wsz wsz/Old_Mac-OS.wsz
+https://archive.org/download/winampskin_v2_technics_white_resting_by_johnnyg0/v2_technics_white_resting_by_johnnyg0.wsz wsz/v2_technics_white_resting_by_johnnyg0.wsz
+https://archive.org/download/winampskin_Winamp5_Classified_v5.5/Winamp5_Classified_v5.5.wsz wsz/Winamp5_Classified_v5.5.wsz
+https://archive.org/download/winampskin_Winamp_Classic_CM/Winamp_Classic_CM.wsz wsz/Winamp_Classic_CM.wsz
+https://archive.org/download/winampskin_Winamp_Vista_Classic/Winamp_Vista_Classic.wsz wsz/Winamp_Vista_Classic.wsz
+https://archive.org/download/winampskin_Windows_Classic/Windows_Classic.wsz wsz/Windows_Classic.wsz
+https://archive.org/download/winampskin_zlomp/zlomp.wsz wsz/zlomp.wsz
+
+## wal: Webamp repository
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/CornerAmp_Redux.wal wal/CornerAmp_Redux.wal
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/Default_winamp3_build499.wal wal/Default_winamp3_build499.wal
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/MMD3.wal wal/MMD3.wal
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/resources/SimpleTutorial.wal wal/SimpleTutorial.wal
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/WinampModern566.wal wal/WinampModern566.wal
+## wal: Winamp 2000 SP4 (MIT licence), GitHub release
+https://github.com/0x5066/Winamp2000SP4/releases/download/v1.4-RC2/Nullsoft.Winamp.2000.SP4.v1.4-RC2-lite.wal wal/Winamp2000SP4-v1.4-RC2-lite.wal
+## wal: Internet Archive winampskinsmodern collection
+https://archive.org/download/winampskin_1933_Philco/1933_Philco.wal wal/1933_Philco.wal
+https://archive.org/download/winampskin_Act_3_Scene_1/Act_3_Scene_1_.wal wal/Act_3_Scene_1_.wal
+https://archive.org/download/winampskin_Apill/Apill.wal wal/Apill.wal
+https://archive.org/download/winampskin_AudioRack/AudioRack.wal wal/AudioRack.wal
+https://archive.org/download/winampskin_BLAKK/BLAKK.wal wal/BLAKK.wal
+https://archive.org/download/winampskin_Braun_CC_4-2/Braun_CC_42.wal wal/Braun_CC_42.wal
+https://archive.org/download/winampskin_Chronabie/Chronabie.wal wal/Chronabie.wal
+https://archive.org/download/winampskin_ClipUp_101/ClipUp_101.wal wal/ClipUp_101.wal
+https://archive.org/download/winampskin_Compact/Compact.wal wal/Compact.wal
+https://archive.org/download/winampskin_Copperdeck_II/Copperdeck_II.wal wal/Copperdeck_II.wal
+https://archive.org/download/winampskin_CoversOnly/CoversOnly.wal wal/CoversOnly.wal
+https://archive.org/download/winampskin_cPro_Windows_XP/cPro__Windows_XP.wal wal/cPro__Windows_XP.wal
+https://archive.org/download/winampskin_Cpro_Winamp_Modern/Cpro_Winamp_Modern.wal wal/Cpro_Winamp_Modern.wal
+https://archive.org/download/winampskin_Cyanian_2010/Cyanian_2010.wal wal/Cyanian_2010.wal
+https://archive.org/download/winampskin_D-Reliction/D-Reliction.wal wal/D-Reliction.wal
+https://archive.org/download/winampskin_Echo/Echo.wal wal/Echo.wal
+https://archive.org/download/winampskin_Electrolium/Electrolium.wal wal/Electrolium.wal
+https://archive.org/download/winampskin_EMP/EMP.wal wal/EMP.wal
+https://archive.org/download/winampskin_Epsilux/Epsilux.wal wal/Epsilux.wal
+https://archive.org/download/winampskin_Winamp_Media_Tower/Winamp_Media_Tower.wal wal/Winamp_Media_Tower.wal
+https://archive.org/download/winampskin_ZDL_Reel-To-Reel_Analog_Tape_Machine/ZDL_Reel-To-Reel_Analog_Tape_Machine.wal wal/ZDL_Reel-To-Reel_Analog_Tape_Machine.wal
+
+## vlc: VideoLAN skins gallery (all of these are also in https://www.videolan.org/vlc/skins2/vlc-skins.zip)
+https://www.videolan.org/vlc/skins2/Airflow.vlt vlc/Airflow.vlt
+https://www.videolan.org/vlc/skins2/argenta.vlt vlc/argenta.vlt
+https://www.videolan.org/vlc/skins2/ASkin.vlt vlc/ASkin.vlt
+https://www.videolan.org/vlc/skins2/ASNO3.vlt vlc/ASNO3.vlt
+https://www.videolan.org/vlc/skins2/avs_0_95_beta.vlt vlc/avs_0_95_beta.vlt
+https://www.videolan.org/vlc/skins2/Bblue.vlt vlc/Bblue.vlt
+https://www.videolan.org/vlc/skins2/blackpearl.vlt vlc/blackpearl.vlt
+https://www.videolan.org/vlc/skins2/Blend.vlt vlc/Blend.vlt
+https://www.videolan.org/vlc/skins2/Blend_0-1-4.vlt vlc/Blend_0-1-4.vlt
+https://www.videolan.org/vlc/skins2/Blended-e.vlt vlc/Blended-e.vlt
+https://www.videolan.org/vlc/skins2/Blissta.vlt vlc/Blissta.vlt
+https://www.videolan.org/vlc/skins2/BlueSteel.vlt vlc/BlueSteel.vlt
+https://www.videolan.org/vlc/skins2/bone-deep.vlt vlc/bone-deep.vlt
+https://www.videolan.org/vlc/skins2/Carbon.vlt vlc/Carbon.vlt
+https://www.videolan.org/vlc/skins2/chaos.vlt vlc/chaos.vlt
+https://www.videolan.org/vlc/skins2/chelseaVLC.vlt vlc/chelseaVLC.vlt
+https://www.videolan.org/vlc/skins2/classic_look.vlt vlc/classic_look.vlt
+https://www.videolan.org/vlc/skins2/colibri2.vlt vlc/colibri2.vlt
+https://www.videolan.org/vlc/skins2/Colibri_1.0.vlt vlc/Colibri_1.0.vlt
+https://www.videolan.org/vlc/skins2/CompactBlack.vlt vlc/CompactBlack.vlt
+https://www.videolan.org/vlc/skins2/crossover_leopard.vlt vlc/crossover_leopard.vlt
+https://www.videolan.org/vlc/skins2/crux.vlt vlc/crux.vlt
+https://www.videolan.org/vlc/skins2/D-GFX_Dark_Skin.vlt vlc/D-GFX_Dark_Skin.vlt
+https://www.videolan.org/vlc/skins2/Dalin_Media_Player.vlt vlc/Dalin_Media_Player.vlt
+https://www.videolan.org/vlc/skins2/Dark.vlt vlc/Dark.vlt
+https://www.videolan.org/vlc/skins2/darklounge_vlc_1.0.vlt vlc/darklounge_vlc_1.0.vlt
+https://www.videolan.org/vlc/skins2/darkvoodoo.vlt vlc/darkvoodoo.vlt
+https://www.videolan.org/vlc/skins2/darkvoodoo2.vlt vlc/darkvoodoo2.vlt
+https://www.videolan.org/vlc/skins2/DD63.vlt vlc/DD63.vlt
+https://www.videolan.org/vlc/skins2/default_0.8.5.vlt vlc/default_0.8.5.vlt
+https://www.videolan.org/vlc/skins2/default_ebony.vlt vlc/default_ebony.vlt
+https://www.videolan.org/vlc/skins2/default_mod_mentalrey.vlt vlc/default_mod_mentalrey.vlt
+https://www.videolan.org/vlc/skins2/DefaultRemix.vlt vlc/DefaultRemix.vlt
+https://www.videolan.org/vlc/skins2/DestroyVLC.vlt vlc/DestroyVLC.vlt
+https://www.videolan.org/vlc/skins2/dno_black.vlt vlc/dno_black.vlt
+https://www.videolan.org/vlc/skins2/DPlayer.vlt vlc/DPlayer.vlt
+https://www.videolan.org/vlc/skins2/dzfn-neon.vlt vlc/dzfn-neon.vlt
+https://www.videolan.org/vlc/skins2/earth_red.vlt vlc/earth_red.vlt
+https://www.videolan.org/vlc/skins2/Ecco_1.0_(SilverEdition)_0.8.6.vlt vlc/Ecco_1.0_(SilverEdition)_0.8.6.vlt
+https://www.videolan.org/vlc/skins2/Ecco_1.0_(UbuntuEdition)_0.8.6.vlt vlc/Ecco_1.0_(UbuntuEdition)_0.8.6.vlt
+https://www.videolan.org/vlc/skins2/eivx-wmp12.vlt vlc/eivx-wmp12.vlt
+https://www.videolan.org/vlc/skins2/electrix.vlt vlc/electrix.vlt
+https://www.videolan.org/vlc/skins2/Eminence.vlt vlc/Eminence.vlt
+https://www.videolan.org/vlc/skins2/FlatScreen.vlt vlc/FlatScreen.vlt
+https://www.videolan.org/vlc/skins2/ftouch100.vlt vlc/ftouch100.vlt
+https://www.videolan.org/vlc/skins2/GGGrey.vlt vlc/GGGrey.vlt
+https://www.videolan.org/vlc/skins2/giga08.vlt vlc/giga08.vlt
+https://www.videolan.org/vlc/skins2/Glow.vlt vlc/Glow.vlt
+https://www.videolan.org/vlc/skins2/GNS.vlt vlc/GNS.vlt
+https://www.videolan.org/vlc/skins2/Heaven.vlt vlc/Heaven.vlt
+https://www.videolan.org/vlc/skins2/homecinema.vlt vlc/homecinema.vlt
+https://www.videolan.org/vlc/skins2/hx_1.1_0.9.0.vlt vlc/hx_1.1_0.9.0.vlt
+https://www.videolan.org/vlc/skins2/hx_milky_1.1_0.9.0.vlt vlc/hx_milky_1.1_0.9.0.vlt
+https://www.videolan.org/vlc/skins2/indigo-deep.vlt vlc/indigo-deep.vlt
+https://www.videolan.org/vlc/skins2/Inspired.vlt vlc/Inspired.vlt
+https://www.videolan.org/vlc/skins2/iphone3g.vlt vlc/iphone3g.vlt
+https://www.videolan.org/vlc/skins2/iPod.vlt vlc/iPod.vlt
+https://www.videolan.org/vlc/skins2/itunes.vlt vlc/itunes.vlt
+https://www.videolan.org/vlc/skins2/JVC-VLC3.vlt vlc/JVC-VLC3.vlt
+https://www.videolan.org/vlc/skins2/kastenhaut.vlt vlc/kastenhaut.vlt
+https://www.videolan.org/vlc/skins2/LCARSx32.vlt vlc/LCARSx32.vlt
+https://www.videolan.org/vlc/skins2/marmor.vlt vlc/marmor.vlt
+https://www.videolan.org/vlc/skins2/MediaPlayer.vlt vlc/MediaPlayer.vlt
+https://www.videolan.org/vlc/skins2/miniMatrix.vlt vlc/miniMatrix.vlt
+https://www.videolan.org/vlc/skins2/mirror.vlt vlc/mirror.vlt
+https://www.videolan.org/vlc/skins2/MM515.vlt vlc/MM515.vlt
+https://www.videolan.org/vlc/skins2/MM616.vlt vlc/MM616.vlt
+https://www.videolan.org/vlc/skins2/Modern.vlt vlc/Modern.vlt
+https://www.videolan.org/vlc/skins2/MonsteR_DSi.vlt vlc/MonsteR_DSi.vlt
+https://www.videolan.org/vlc/skins2/mpui.vlt vlc/mpui.vlt
+https://www.videolan.org/vlc/skins2/my_PSP-black.vlt vlc/my_PSP-black.vlt
+https://www.videolan.org/vlc/skins2/my_PSP-purple.vlt vlc/my_PSP-purple.vlt
+https://www.videolan.org/vlc/skins2/MySimpleSkin.vlt vlc/MySimpleSkin.vlt
+https://www.videolan.org/vlc/skins2/MyVLCtheme.vlt vlc/MyVLCtheme.vlt
+https://www.videolan.org/vlc/skins2/neon.vlt vlc/neon.vlt
+https://www.videolan.org/vlc/skins2/neXum.vlt vlc/neXum.vlt
+https://www.videolan.org/vlc/skins2/Night.vlt vlc/Night.vlt
+https://www.videolan.org/vlc/skins2/OL.vlt vlc/OL.vlt
+https://www.videolan.org/vlc/skins2/Orangeade_1.1.vlt vlc/Orangeade_1.1.vlt
+https://www.videolan.org/vlc/skins2/pardus.vlt vlc/pardus.vlt
+https://www.videolan.org/vlc/skins2/pardus_white.vlt vlc/pardus_white.vlt
+https://www.videolan.org/vlc/skins2/Presume.vlt vlc/Presume.vlt
+https://www.videolan.org/vlc/skins2/psvlc.vlt vlc/psvlc.vlt
+https://www.videolan.org/vlc/skins2/QuickTime.vlt vlc/QuickTime.vlt
+https://www.videolan.org/vlc/skins2/raptor.vlt vlc/raptor.vlt
+https://www.videolan.org/vlc/skins2/redcoast.vlt vlc/redcoast.vlt
+https://www.videolan.org/vlc/skins2/relaxed.vlt vlc/relaxed.vlt
+https://www.videolan.org/vlc/skins2/sandkastenhaut.vlt vlc/sandkastenhaut.vlt
+https://www.videolan.org/vlc/skins2/serpentine.vlt vlc/serpentine.vlt
+https://www.videolan.org/vlc/skins2/shiftieVLC.vlt vlc/shiftieVLC.vlt
+https://www.videolan.org/vlc/skins2/SIMPLy_1.0.vlt vlc/SIMPLy_1.0.vlt
+https://www.videolan.org/vlc/skins2/SimplyWhite.vlt vlc/SimplyWhite.vlt
+https://www.videolan.org/vlc/skins2/skin-deep.vlt vlc/skin-deep.vlt
+https://www.videolan.org/vlc/skins2/sleektouch.vlt vlc/sleektouch.vlt
+https://www.videolan.org/vlc/skins2/solar.vlt vlc/solar.vlt
+https://www.videolan.org/vlc/skins2/sony_psp_go.vlt vlc/sony_psp_go.vlt
+https://www.videolan.org/vlc/skins2/sony_psp_go_black_blue.vlt vlc/sony_psp_go_black_blue.vlt
+https://www.videolan.org/vlc/skins2/sony_psp_XL.vlt vlc/sony_psp_XL.vlt
+https://www.videolan.org/vlc/skins2/STRYPER-VLC.vlt vlc/STRYPER-VLC.vlt
+https://www.videolan.org/vlc/skins2/subX.vlt vlc/subX.vlt
+https://www.videolan.org/vlc/skins2/truc-2.vlt vlc/truc-2.vlt
+https://www.videolan.org/vlc/skins2/uDeluxe.vlt vlc/uDeluxe.vlt
+https://www.videolan.org/vlc/skins2/universe.vlt vlc/universe.vlt
+https://www.videolan.org/vlc/skins2/vlc_lcars.vlt vlc/vlc_lcars.vlt
+https://www.videolan.org/vlc/skins2/vlcforkids.vlt vlc/vlcforkids.vlt
+https://www.videolan.org/vlc/skins2/vlcosx.vlt vlc/vlcosx.vlt
+https://www.videolan.org/vlc/skins2/vlctch.vlt vlc/vlctch.vlt
+https://www.videolan.org/vlc/skins2/void-r1.vlt vlc/void-r1.vlt
+https://www.videolan.org/vlc/skins2/void.vlt vlc/void.vlt
+https://www.videolan.org/vlc/skins2/vplayer.vlt vlc/vplayer.vlt
+https://www.videolan.org/vlc/skins2/WB.vlt vlc/WB.vlt
+https://www.videolan.org/vlc/skins2/Whiteout.vlt vlc/Whiteout.vlt
+https://www.videolan.org/vlc/skins2/Win_VLC_11.vlt vlc/Win_VLC_11.vlt
+https://www.videolan.org/vlc/skins2/winamp5.vlt vlc/winamp5.vlt
+https://www.videolan.org/vlc/skins2/windows_media_player_12.vlt vlc/windows_media_player_12.vlt
+https://www.videolan.org/vlc/skins2/WMP11.vlt vlc/WMP11.vlt
+https://www.videolan.org/vlc/skins2/wmp11deskband.vlt vlc/wmp11deskband.vlt
+https://www.videolan.org/vlc/skins2/wmp12.vlt vlc/wmp12.vlt
+https://www.videolan.org/vlc/skins2/WMP_B_2.vlt vlc/WMP_B_2.vlt
+## vlc: these two are inside this zip (named .vlt but holding both themes)
+https://www.videolan.org/vlc/skins2/Ecco_1.0_(ColdBlue_and_FreshGreen)_0.8.6.vlt vlc/Ecco_1.0_(ColdBlue)_0.8.6.vlt
+https://www.videolan.org/vlc/skins2/Ecco_1.0_(ColdBlue_and_FreshGreen)_0.8.6.vlt vlc/Ecco_1.0_(FreshGreen)_0.8.6.vlt
+## vlc: VLC 3.0's own skin, skins/default.vlt in a VLC install (generated at build time, not in VLC's repo)
+https://www.videolan.org/vlc/ vlc/default.vlt
+
+## kjofol: Webamp repository
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/Default.kjofol kjofol/Default.kjofol
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/Illusion1-0.kjofol kjofol/Illusion1-0.kjofol
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/K-Nine05r.kjofol kjofol/K-Nine05r.kjofol
+https://raw.githubusercontent.com/captbaritone/webamp/master/packages/webamp-modern/assets/skins/Limus2-0.zip kjofol/Limus2-0.zip
+## kjofol: Debian's xmms-kjofol source tarball, in its skins/ folder
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/bulb-0.2-2.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/hexobronx-1.0.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/k-skin.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/penguin.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/polar.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/silver1-0.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/stroemmen.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/stroemmen2.zip
+http://archive.debian.org/debian-archive/debian/pool/main/x/xmms-kjofol/xmms-kjofol_0.95.0debian3.orig.tar.gz kjofol/tritium.zip
+## kjofol: Noatun (Trinity tdemultimedia) skin folders, zipped by hand
+https://mirror.git.trinitydesktop.org/gitea/TDE/tdemultimedia/src/branch/master/noatun/modules/kjofol-skin/skins/phong kjofol/phong.zip
+https://mirror.git.trinitydesktop.org/gitea/TDE/tdemultimedia/src/branch/master/noatun/modules/kjofol-skin/skins/vibrocentric kjofol/vibrocentric.zip
+## kjofol: KDE Store product pages (downloads there need a browser)
+https://store.kde.org/p/1124060 kjofol/maegashira.zip
+https://store.kde.org/p/1124061 kjofol/ahum.zip
+https://store.kde.org/p/1124062 kjofol/Aluminotic1-0.zip
+https://store.kde.org/p/1124063 kjofol/XL-Size1-0.zip
+https://store.kde.org/p/1124064 kjofol/X-ray1-0.zip
+https://store.kde.org/p/1124065 kjofol/Blob0.zip
+https://store.kde.org/p/1124067 kjofol/Amd1-0.zip
+https://store.kde.org/p/1124068 kjofol/oOo1-0.zip
+https://store.kde.org/p/1124069 kjofol/steel_forged_1.1.zip
+https://store.kde.org/p/1124070 kjofol/Arika.zip
+https://store.kde.org/p/1124073 kjofol/KiMpeg.zip
+https://store.kde.org/p/1124074 kjofol/tritium-kdestore.zip
+https://store.kde.org/p/1124075 kjofol/kipod.tar.gz
+https://store.kde.org/p/1124076 kjofol/thang_v121.zip
+https://store.kde.org/p/1124077 kjofol/kipod.bmp.tar.bz2
+https://store.kde.org/p/1124079 kjofol/Wintermute2-0.zip
+https://store.kde.org/p/1124080 kjofol/Dalinux.skin
+https://store.kde.org/p/1124081 kjofol/homero.zip
+https://store.kde.org/p/1124082 kjofol/snes_pad.tar.gz
+https://store.kde.org/p/1124084 kjofol/sophistik2.zip
+https://store.kde.org/p/1219686 kjofol/iJofol-1.0.zip
+https://store.kde.org/p/1219755 kjofol/XMMP.zip

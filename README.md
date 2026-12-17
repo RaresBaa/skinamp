@@ -39,6 +39,7 @@ F1 lists the keyboard shortcuts.
 | [docs/features.md](docs/features.md) | What each importer, runtime and service supports |
 | [docs/development.md](docs/development.md) | Build and test commands, source layout, security model, releases |
 | [docs/progress.md](docs/progress.md) | What's still open or unverified |
+| [docs/test-skin-links.txt](docs/test-skin-links.txt) | Where to download each skin in `test-skins/` |
 | [tests/sweep/FINDINGS.md](tests/sweep/FINDINGS.md) | The skin sweep: how to run it, and per-skin findings |
 
 ## License

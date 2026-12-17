@@ -15,8 +15,8 @@ samples/*.avi
 samples/*.wma
 samples/*.srt
 
-# per-machine state of test-skins/wmp/Start-RandomSkin.ps1
-test-skins/wmp/used-skins.txt
+# third-party skins, not ours to redistribute; sources in docs/test-skin-links.txt
+test-skins/
 release/
 sweep-out*/
 sweep-*.log

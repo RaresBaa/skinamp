@@ -2,7 +2,7 @@
 
 What's still open: things built but not checked in the way that matters, known limitations, and
 what was decided against. What was built and verified when is in the git log (the dated session
-notes this file used to hold are in its history, up to commit 02ee9ee).
+notes this file used to hold are in its history, up to commit ca0e101).
 
 ## Where it stopped (2026-12-09)
 
