@@ -255,18 +255,18 @@ const tarFiles = untar(tarBytes);
 check('tar: regular files and GNU long names', isTar(tarBytes) && new TextDecoder().decode(tarFiles['skin/a.txt']) === 'hello' && new TextDecoder().decode(tarFiles[long]) === 'xml' && Object.keys(tarFiles).length === 2);
 check('tar: a zip is not a tar', !isTar(readFileSync(process.argv[2])));
 
-// bzip2 and the archive reader: the same K-Jöfol skin as .tar.bz2 and .tar.gz.
+// bzip2 and the archive reader: the same files as .tar.bz2 and .tar.gz.
 {
-  const bz = new Uint8Array(readFileSync('test-skins/kjofol/kipod.bmp.tar.bz2'));
-  const gz = new Uint8Array(readFileSync('test-skins/kjofol/kipod.tar.gz'));
+  const bz = new Uint8Array(readFileSync('tests/fixtures/sample.tar.bz2'));
+  const gz = new Uint8Array(readFileSync('tests/fixtures/sample.tar.gz'));
   const fromBz = unpackArchive(bz);
   const fromGz = unpackArchive(gz);
   const sha = (b: Uint8Array | undefined) => (b ? createHash('sha1').update(b).digest('hex') : 'none');
   check('bzip2: stream header', isBzip2(bz) && !isBzip2(gz));
-  check('bzip2: a .tar.bz2 unpacks', !!fromBz && Object.keys(fromBz).sort().join() === 'kipod-pressed.bmp,kipod.bmp,kipod.rc,text.png');
-  // (sha1 from GNU tar; the .tar.gz is another version of the skin, only text.png is the same.)
-  check('bzip2: contents match tar xj', !!fromBz && sha(fromBz['kipod.bmp']) === '836f4687f50a4a9b2d06897bff92d804347fe168' && sha(fromBz['kipod.rc']) === '78700005ba2f30cda0fd3e80a6b387ee2e720959');
-  check('archive: .tar.gz too', !!fromBz && !!fromGz && sha(fromBz['text.png']) === sha(fromGz['kipod/text.png']));
+  check('bzip2: a .tar.bz2 unpacks', !!fromBz && Object.keys(fromBz).sort().join() === 'data.txt,runs.bin,skin.rc');
+  // Made with bzip2 -1 so the stream has two blocks; sha1s from GNU tar.
+  check('bzip2: contents match tar xj', !!fromBz && sha(fromBz['data.txt']) === '818ac619c43ed05abf64afdee2772c4e535a3998' && sha(fromBz['runs.bin']) === '219f1d5a767cb0334fd772561c2fe51181e40e2d' && sha(fromBz['skin.rc']) === '52f021d97010032c7c402a53d5b325c4bf38f3fe');
+  check('archive: .tar.gz too', !!fromBz && !!fromGz && ['data.txt', 'runs.bin', 'skin.rc'].every((n) => sha(fromBz[n]) === sha(fromGz[`skin/${n}`])));
   check('bzip2: corrupt data is no archive', unpackArchive(bz.slice(0, 200)) === null);
   check('archive: zip passes its filter through', Object.keys(unpackArchive(readFileSync(process.argv[2]), (n) => n.endsWith('.wms')) ?? {}).every((n) => n.endsWith('.wms')));
 }
