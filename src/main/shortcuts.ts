@@ -1,6 +1,5 @@
-// The player's keyboard shortcuts (src/shared/shortcuts.ts), caught before any page sees the
-// key, so they work whatever has focus: a skin, its iframe, a view window or another app window.
-// The media keys are registered system-wide.
+// Shortcuts are caught before any page sees the key, so they work whatever has focus: a skin,
+// its iframe, a view window or another app window. Media keys are registered system-wide.
 import { app, BrowserWindow, dialog, globalShortcut, session } from 'electron';
 import { matchShortcut, OTHER_KEYS, SHORTCUTS, type ShortcutAction } from '../shared/shortcuts';
 import { services } from './settings';

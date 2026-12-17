@@ -1,4 +1,4 @@
-// MilkDrop engine (dist/renderer/milkdrop.js) in headless Chrome: frames come out, they move with
+// MilkDrop engine in headless Chrome: frames come out, they move with
 // the audio, presets switch and blend, resizing works, and a strip of frames is saved to look at.
 //   npm run build && node tests/harness/milkdrop.mjs [out.png]
 import { spawn } from 'node:child_process';

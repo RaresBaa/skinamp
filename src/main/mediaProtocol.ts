@@ -1,8 +1,7 @@
 // Serves local media to the renderer through `media://track/<id>`, and, for formats Chromium
 // can't play, a live ffmpeg remux/transcode through `media://stream/<id>?t=<start>&a=<audio>`.
-// Only files the user explicitly opened or dropped are registered, so skin
-// scripts running in the renderer cannot read arbitrary files. Other hosts (serveMediaHost)
-// proxy remote sources: `media://nd/<songId>` and `media://nd-art/<id>` (navidrome/index.ts).
+// Only files the user opened or dropped are registered, so skin scripts can't read arbitrary
+// files. Other hosts (serveMediaHost) proxy remote sources such as `media://nd/<songId>`.
 import { protocol } from 'electron';
 import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
@@ -18,7 +17,7 @@ export const NATIVE_EXTENSIONS = [
   'mp3', 'flac', 'ogg', 'oga', 'opus', 'wav', 'm4a', 'aac', 'weba', 'webm', 'mp4', 'm4v', 'mkv', 'mov',
 ];
 
-/** Formats that play through ffmpeg (see ffmpeg.ts). */
+/** Formats that play through ffmpeg. */
 export const FFMPEG_EXTENSIONS = [
   'avi', 'wmv', 'asf', 'flv', 'f4v', 'mpg', 'mpeg', 'm2v', 'vob', 'ts', 'm2ts', 'mts', '3gp', '3g2', 'ogv',
   'divx', 'xvid', 'rm', 'rmvb', 'mxf', 'wtv', 'dv',
@@ -58,12 +57,12 @@ export function pathForUrl(url: unknown): string | undefined {
   return m ? registered.get(m[1]) : undefined;
 }
 
-/** Privileges for the media scheme (registered together with the others in main.ts). */
+/** Privileges for the media scheme. */
 export function mediaScheme(): Electron.CustomScheme {
   return { scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } };
 }
 
-/** Other hosts of the scheme, served elsewhere (media://nd/… streams from Navidrome). */
+/** Other hosts of the scheme, served elsewhere (e.g. media://nd/… from Navidrome). */
 const remoteHosts = new Map<string, (request: Request, url: URL) => Promise<Response>>();
 export function serveMediaHost(host: string, fn: (request: Request, url: URL) => Promise<Response>): void {
   remoteHosts.set(host, fn);

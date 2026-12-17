@@ -1,12 +1,6 @@
-// Imports a Windows Media Player .wmz into the native .skinamp format.
-//
-// The skin keeps running on the "wmp" engine, but in normalized form:
-//   - the .wms (often UTF-16, sloppy XML) becomes wmp/theme.json (the parsed tree)
-//   - script files become UTF-8 wmp/scripts/*.js
-//   - BMP/GIF art becomes lossless PNG (exact colours: colour keys and mapping images
-//     depend on them); PNG/JPEG and other files are copied as they are
-//   - a static preview.png is drawn from the layout alone
-// Nothing from the skin is executed during import.
+// Normalizes a .wmz for the wmp engine: the .wms (often UTF-16, sloppy XML) is parsed once,
+// scripts become UTF-8, and BMP/GIF become lossless PNG because colour keys and mapping images
+// need exact colours. Nothing from the skin is executed during import.
 import { unzipSync } from 'fflate';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
@@ -58,7 +52,6 @@ export async function importWmz(fileName: string, wmz: Uint8Array): Promise<Impo
   const theme = findFirst(doc, 'THEME') ?? doc;
   const files = new Map<string, Uint8Array>();
 
-  // Scripts referenced by the theme and its views.
   const scripts: Record<string, string> = {};
   const scriptRefs = new Set<string>();
   const collect = (n: WmsNode) => {
@@ -208,7 +201,6 @@ async function renderPreview(theme: WmsNode, image: (name: string) => Bitmap | u
   };
   walk(view, 0, 0, []);
 
-  // Scale down large previews.
   const max = 256;
   const s = Math.min(1, max / Math.max(w, h));
   const out = new OffscreenCanvas(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));

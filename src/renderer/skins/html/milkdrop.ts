@@ -1,10 +1,6 @@
-// MilkDrop visualizations through Butterchurn (MIT, github.com/jberg/butterchurn), with its
-// default preset pack (butterchurn-presets, MIT). Built as its own file (dist/renderer/milkdrop.js)
-// and loaded only when a skin shows a [data-milkdrop] region (see htmlSkin.ts).
-//
-// It runs in the player's page, not the skin's: presets are compiled with `new Function`, which the
-// skins' content security policy doesn't allow. Frames are sent to the skin as ImageBitmaps, the
-// way video goes to a skin's own windows.
+// MilkDrop through Butterchurn (MIT) and butterchurn-presets (MIT). It runs in the player's page,
+// not the skin's: presets are compiled with `new Function`, which the skins' CSP forbids, so
+// frames go to the skin as ImageBitmaps.
 // @ts-expect-error: no type declarations
 import butterchurn from 'butterchurn';
 // @ts-expect-error: no type declarations
@@ -50,8 +46,8 @@ export interface Milkdrop {
 
 export function createMilkdrop(width: number, height: number): Milkdrop {
   const canvas = new OffscreenCanvas(width, height);
-  // Butterchurn builds its analysers on the context it's given; the samples come from the player
-  // (local files, YouTube Music and Navidrome alike), so a silent offline context is enough.
+  // Butterchurn builds its analysers on this context, but the samples come from the player, so a
+  // silent offline context is enough.
   const ctx = new OfflineAudioContext(2, 128, 44100);
   const vis = (butterchurn.default ?? butterchurn).createVisualizer(ctx, canvas, { width, height, pixelRatio: 1 }) as Visualizer;
   const levels = new Uint8Array(SAMPLES).fill(128);

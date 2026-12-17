@@ -1,7 +1,6 @@
 // Stand-ins for the frame and button bitmaps Winamp supplied itself (wasabi.frame.*,
-// wasabi.titlebar.*, wasabi.button.*). Skins written against Winamp's own Wasabi files use these
-// ids without defining them; their pictures belong to Winamp, so plain ones are drawn here
-// instead: a dark frame, a title streak, and buttons with simple glyphs.
+// wasabi.titlebar.*, wasabi.button.*), which skins use without defining. The originals belong
+// to Winamp, so plain ones are drawn instead.
 import type { WalBitmap } from './config';
 
 const FRAME = '#3b4048';

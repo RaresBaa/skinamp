@@ -35,10 +35,7 @@ export class SkinResources {
     return SkinResources.fromFiles(Object.entries(entries));
   }
 
-  /**
-   * From (original name → bytes) pairs. For .skinamp packages the names are the original
-   * WMP asset names (manifest.assets / scripts), so skins find files exactly as before.
-   */
+  /** From (original name → bytes) pairs; packages keep the original WMP asset names. */
   static async fromFiles(entries: Iterable<[string, Uint8Array]>): Promise<SkinResources> {
     const res = new SkinResources();
     for (const [path, data] of entries) {
@@ -60,7 +57,7 @@ export class SkinResources {
     return res;
   }
 
-  /** All paths in the archive (normalised). */
+  /** Normalised. */
   list(): string[] {
     return [...this.files.keys()];
   }
@@ -233,7 +230,7 @@ export function putBitmap(canvas: HTMLCanvasElement, bmp: Bitmap | ImageData | u
   canvasPixels.set(canvas, ctx.getImageData(0, 0, width, height));
 }
 
-/** Sets the pixels that take the mouse on a canvas putBitmap just drew (see hitPixels). */
+/** Sets the pixels that take the mouse on a canvas putBitmap just drew. */
 export function putHitMask(canvas: HTMLCanvasElement, bmp: Bitmap): void {
   hitPixels.set(canvas, fitImage(bmp, canvas.width, canvas.height));
 }

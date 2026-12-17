@@ -19,7 +19,7 @@ window.addEventListener('drop', (e) => {
   const files = Array.from(e.dataTransfer?.files ?? []);
   void handleDrop(files.map((f) => webUtils.getPathForFile(f)).filter(Boolean));
 });
-// Drops on extra view windows, forwarded by the main process (see viewPreload.ts).
+// Drops on extra view windows, forwarded by the main process.
 ipcRenderer.on('drop:paths', (_e, paths: string[]) => void handleDrop(paths));
 
 async function handleDrop(paths: string[]): Promise<void> {

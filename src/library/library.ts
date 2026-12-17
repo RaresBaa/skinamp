@@ -1,5 +1,5 @@
-// The skin library browser window. Lists the library through window.library (see
-// src/preload/libraryPreload.ts); clicking a card loads that skin in the player.
+// The skin library browser window. Lists the library through window.library; clicking a card
+// loads that skin in the player.
 import type { LibraryBrowserApi, LibraryEntry } from '../shared/api';
 
 declare global {
@@ -99,10 +99,10 @@ function render(): void {
   }
 }
 
-// The list is read again whenever the window gets focus, which the click that focuses it also
-// does: rebuilding the cards between that click's mousedown and mouseup swapped the button
-// under the pointer, and the click was lost (the skin loaded on the second try). So nothing is
-// rebuilt while a button is held, nor when nothing changed.
+// The list is read again whenever the window gets focus, including from the click that focuses
+// it. Rebuilding the cards between that click's mousedown and mouseup would swap the button
+// under the pointer and lose the click, so nothing is rebuilt while a button is held, nor when
+// nothing changed.
 let lastList = '';
 let held = false;
 let pending = false;

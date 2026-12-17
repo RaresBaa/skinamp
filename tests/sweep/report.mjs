@@ -1,6 +1,5 @@
-// Summarises a skin sweep (tests/sweep/sweep.mjs): counts per kind and flag, the flagged skins
-// with their first errors, and writes <out>/index.html, a gallery of every skin's window sheets
-// to look through in a browser.
+// Summarises a skin sweep: counts per kind and flag, the flagged skins with their first errors,
+// and writes <out>/index.html, a gallery of every skin's window sheets.
 //   node tests/sweep/report.mjs [--out sweep-out] [--flag <name>] [--kind <kind>]
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

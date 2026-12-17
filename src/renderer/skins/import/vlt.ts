@@ -1,11 +1,6 @@
-// Imports a VLC skins2 theme (.vlt: a tar.gz, tar or zip with a theme.xml and its images and
-// fonts) into the native .skinamp format, as an html-engine skin:
-//   - every <Bitmap> and <SubBitmap> becomes its own PNG, with its alphacolor made transparent
-//   - <Font> files are packaged and loaded with @font-face
-//   - the <Window> trees, bitmaps, fonts and popup menus become html/config.js (window.VLT)
-//   - html/vlc.js is the shared runtime (src/skin-runtimes/vlc.ts)
-//   - preview.png is drawn from the first window's layout at its design size
-// Nothing from the skin is executed: a theme is XML plus pictures and fonts.
+// Imports a VLC skins2 theme (.vlt: tar.gz, tar or zip) as an html-engine skin: bitmaps become
+// PNGs with their alphacolor keyed out, and the window trees become window.VLT for the shared
+// VLC runtime.
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
 import { isArchive, unpackArchive } from '../../../shared/archive';
@@ -81,7 +76,6 @@ export async function importVlt(fileName: string, bytes: Uint8Array): Promise<Im
   const decoded = new Map<string, Bitmap>(); // bitmap id → its pixels (frames stacked), for the preview
   const constants = new Map<string, string>(); // <IniFile> values, "<id>.<section>.<key>" lower-cased
 
-  // Bitmaps and sub-bitmaps: one PNG each, alphacolor keyed out.
   let n = 0;
   const savePng = async (img: Bitmap | ImageData, id: string) => {
     const path = `img/${String(n++).padStart(3, '0')}-${id.replace(/[^a-z0-9]+/gi, '').slice(-24) || 'bmp'}.png`;
@@ -160,7 +154,6 @@ export async function importVlt(fileName: string, bytes: Uint8Array): Promise<Im
     }
   }
 
-  // Windows (the fullscreen controller is VLC-specific: our fullscreen mode has its own controls).
   for (const w of theme.children.filter((c) => c.tag === 'WINDOW')) {
     if ((w.attrs.id ?? '').toLowerCase() === FULLSCREEN_CONTROLLER) continue;
     if (!w.children.some((c) => c.tag === 'LAYOUT')) continue;

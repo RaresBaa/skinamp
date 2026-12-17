@@ -1,6 +1,5 @@
-// Fullscreen video, shared by every skin engine. The main window is resized to cover its
-// display, and the player's single <video> is moved into a black overlay with auto-hiding
-// controls. Exiting puts the window and the <video> back where they were.
+// The window is resized to cover its display rather than made fullscreen, and the single <video>
+// moves into an overlay; exiting puts both back.
 import { getMainShell } from '../shell/windowShell';
 import { formatTime, type PlayerCore } from './player';
 
@@ -86,7 +85,6 @@ export function installVideoFullscreen(core: PlayerCore): void {
     render();
     renderTracks();
 
-    // Controls and cursor hide after a moment without mouse movement.
     let idle = 0;
     const wake = () => {
       overlay?.classList.remove('idle');

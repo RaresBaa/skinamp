@@ -59,50 +59,12 @@ The ones that mean something: `control-dead`, `control-click-through`, `no-contr
 | 7 | full sweep, all 393 (`--kinds wmp,vlc,kjofol,wsz,wal --by-kind`, Xvfb, `--mute-audio`) | 2026-12-04 | 7 control-dead (6 Plus!, digitaldj), 38 no-controls-found (25 VLC), 1 not-playing; wsz all clean |
 | 8 | the batch 7 flags fixed; all .wmp, .wal, K-Jöfol again, the 25 VLC themes | 2026-12-07 | .wmp: control-dead only digitaldj, nothing worse; VLC 19 of 25 now tested, all pass |
 
-`sweep-out/` isn't committed (`sweep-out.2026-11-27/` is the earlier Linux run): on another machine the sweep starts from scratch (`state.json`
+`sweep-out/` isn't committed: on another machine the sweep starts from scratch (`state.json`
 is what makes it resumable). Debugging tools for one skin: `tests/sweep/tools/README.md`.
 
-## Where it stopped (2026-12-07), and next steps
-
-1. **Regression check of the 2026-11-27 fixes: done.** All 174 .wmp screenshotted with e819232
-   and c663342 (Xvfb, `--no-milkdrop --no-controls`), each pair diffed with
-   `magick compare -metric AE -fuzz 3%` and set against the skin's own a→b animation noise; the
-   18 that changed beyond it were looked at by eye. Better: TDK, portals, elvis, Plus! HueShifter,
-   the six US military skins, Plus! Hard Boiled. Worse, fixed (see Fixed): Gorillaz,
-   springflower, Plus! Plasma Ball, and window placement in the sweep itself. The fixed build was
-   screenshotted again and diffed: only those skins changed.
-2. **Full sweep: done** (batch 7, all 393, with MilkDrop and the controls test; Xvfb, muted).
-   `node tests/sweep/report.mjs` for the gallery. No blank windows, failed runs or
-   click-through. What it flagged, all looked at on 2026-12-07:
-   1. **Plus! pause dead: fixed.** Aquarium, da Vinci, Nature, Space: `wmpenabled:` written as a
-      call; Bionic Dot ×2: the visualization's box over the pause button (see Fixed).
-   2. **K-Jöfol tarballs: fixed** (kipod, kipod.bmp, snes_pad load and play).
-   3. **wal/Winamp2000SP4-v1.4-RC2-lite: fixed.** Not a script: the visualizer's per-row drawing
-      saturated software GL; the skin's windows didn't answer for seconds at a time.
-   4. **no-controls-found in 25 VLC themes:** the harness, as guessed (play / pause as one
-      checkbox): 19 now found, all pass. The other 6 are the themes: dno_black and the three
-      sony_psp start in a layout without the controls (compact bar, closed slider); mpui and OL
-      start in a small layout whose `main_small.png` isn't in the archive (VLC refuses such
-      themes).
-   5. no-controls-found elsewhere: tubeframe (`onmousedown`) and holiday_skin (`onclick="Play()"`)
-      were the harness, now found and pass. PowerToys and penguin have no transport buttons;
-      CoversOnly hides its button case until its arrow is clicked.
-      wmp/Radio now flags `control-click-through`: its pause button is in a drawer (zIndex -2)
-      that the view's region cuts off until it slides out, so nothing is drawn there; the hit
-      test reads region masks since 2026-12-07. The sweep's CDP press still reached it, so
-      `debugControls()` now leaves out controls whose point is see-through (Radio tests stop),
-      and the sweep lists controls again before pressing play (holiday_skin's play shows only
-      once paused).
-   6. console-errors: the skins' own bugs. Every "X is not a function" names a function the skin
-      never defines; every "Cannot set properties of undefined" checked is an element id the skin
-      never declares (HOB's `pl` is `Apl`, Secura's `position_slider`, the US military family's
-      template ids). The only one that was ours: the K-Jöfol tarballs.
-3. Then the hands-on review with the user (one skin at a time, see the memory notes) for what
-   the sweep can't judge.
-
-Earlier (2026-11-27, evening), hands-on with the user, all working now: Grinch, Ice (one layout
-question open), Josie_and_the_Pussycats, Colorchooser, holiday_skin, elvis, MSN, Beck,
-Spider-man, Disney_Mix_Central. Darkling is Party Mode (not a bug).
+Every flag from batches 7 and 8 has been looked at: fixed (see Fixed), still open (see Open) or
+the skin's own doing (see Looked at, not a bug). Next is the hands-on review with the user, one
+skin at a time, for what the sweep can't judge.
 
 **Comparing two builds**: check the other commit out with `git worktree add --detach <dir> <sha>`,
 symlink `node_modules`, `npm run build` there, and run the sweep from inside that directory (it
@@ -117,7 +79,7 @@ their visualization while a video plays, so open them with an audio file first:
     ffmpeg -i test-video.mp4 -vn -c:a copy test-audio.m4a
     npx electron . --remote-debugging-port=9333 --user-data-dir=$(mktemp -d) --skin=test-skins/wmp/X.wmz --autoplay test-audio.m4a test-video.mp4
 
-## Fixed (uncommitted fixes are listed in the commit that adds this file)
+## Fixed
 
 - **WMP `wmpenabled:` written as a call** (Plus! Aquarium, da Vinci, Nature, Space):
   `tabStop="wmpenabled:player.controls.play();"` didn't match the method-name form, so it was
@@ -136,7 +98,8 @@ their visualization while a video plays, so open them with an audio file first:
   are now drawn from a pre-rendered colour strip; the skin's windows answer in milliseconds.
   Found with a CPU profile (JS 93 % idle) and a Chrome trace (`CommandBuffer::Flush` in the
   GPU process, `GPU backpressure` in the skin's renderer).
-- **K-Jöfol tarballs** (`src/shared/archive.ts`, `src/shared/bzip2.ts`): see PROGRESS 2026-12-07.
+- **K-Jöfol tarballs** (kipod, kipod.bmp, snes_pad) went to the WMP loader; one archive reader
+  (zip, tar, tar.gz, tar.bz2, with a small bzip2 decoder) now serves K-Jöfol and VLC.
 - **All native-skin popup windows**: logged a CSP violation on open (a `<base>` the skin CSP
   blocks). Removed; the popup inherits the opener's base URL anyway.
 - **WMP magenta** (Age_of_Mythology_MP7/MPXP, Back to the Future): `<buttongroup>` and button
@@ -174,7 +137,7 @@ their visualization while a video plays, so open them with an audio file first:
   the topmost painted pixel. Mouse events are now re-aimed in a capture listener on the view
   root at what the window hit test (`paintedAt()` in `runtime.ts`) finds, with a synthetic
   `mouseleave` for hover. Verified by re-sweeping the first 55 .wmp: 10 of 13 fixed, no new
-  failures except 9SeriesDefault (harness, see above).
+  failures except 9SeriesDefault (harness).
 - **WMP `<view visible="false">`** (gnome) hid the whole window; VIEW ignores `visible` now
   (WMP must, gnome never shows itself). Re-swept on Linux: controls pass (its script warning
   about `bgPlay` is the skin's own).
@@ -184,7 +147,7 @@ their visualization while a video plays, so open them with an audio file first:
   (`height="jscript:view.height - top"`) was 0 px high: no transport controls once a song started.
   10 skins use such expressions (static scan); before/after sweep of all 10: Classic's controls
   work, compact's visualizer has a width, 9SeriesDefault's status text, rad's time and Revert's
-  seek slider show; nothing got worse. (The view resize in "Where it stopped" 1 was fine.)
+  seek slider show; nothing got worse.
 - **WMP view with an empty clipping region** (Gorillaz): its tiled `background.gif` is all
   `clippingColor`, so the region was empty and hid every subview (the whole skin). A view whose
   region comes out empty now gets none (the background stays keyed). Tried first: no region
@@ -284,7 +247,7 @@ their visualization while a video plays, so open them with an audio file first:
 - **wmp/activate** — 2 missing images are missing from the .wmz itself; the black panel with a
   logo is the design (the visualizer is in the EQ subview).
 - **wmp/9SeriesDefault** — 859×468 window, mostly transparent and click-through: the view's size.
-  Its REWBUTTON is disabled while paused, as it should be (see Where it stopped, 5).
+  Its REWBUTTON is disabled while paused, as it should be.
 - **wmp/digitaldj** — `control-dead` is the skin's first-run screen: `theme.loadPreference('ACC')`
   is `'--'` on a fresh profile (as in WMP), so it disables its transport buttons and shows the
   Media Library access-rights panel until one of its three links is clicked. (Side note, not
@@ -296,6 +259,18 @@ their visualization while a video plays, so open them with an audio file first:
 - **wmp Skins Factory skins** (AlienMorph, Alienware*, ALX*, Batman Begins) — a 32×39 empty
   main window: their first view is an invisible `controlView` that opens `mainView` as its own
   window. No longer flagged.
+
+- **VLC dno_black, the three sony_psp, mpui, OL** (no-controls-found): the first four start in a
+  layout without the controls (compact bar, closed slider); mpui and OL start in a small layout
+  whose `main_small.png` isn't in the archive (VLC refuses such themes).
+- **wmp/PowerToys, penguin** have no transport buttons; **CoversOnly** hides its button case until
+  its arrow is clicked.
+- **wmp/Radio** (`control-click-through`): its pause button is in a drawer (zIndex -2) that the
+  view's region cuts off until it slides out, so nothing is drawn there.
+- **console-errors** across the sweep: the skins' own bugs. Every "X is not a function" names a
+  function the skin never defines; every "Cannot set properties of undefined" checked is an
+  element id the skin never declares (HOB's `pl` is `Apl`, Secura's `position_slider`, the US
+  military family's template ids).
 
 ## Clean so far (looks right; controls tested where marked ✓)
 

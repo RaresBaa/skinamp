@@ -1,13 +1,12 @@
 // Runtime for imported Winamp 2 classic skins (.wsz).
 //
-// The .wsz importer (src/renderer/skins/import/wsz.ts) turns the skin's BMPs into PNGs
-// and writes an html-engine .skinamp package: index.html, config.js (window.WSZ, see
-// WszConfig) and this file, bundled. It runs inside the native skin sandbox and talks to
-// the player only through the skinamp SDK, like any hand-written native skin.
+// The importer hands over window.WSZ (WszConfig), the skin's BMPs as PNGs. It runs inside the
+// native skin sandbox and talks to the player only through the skinamp SDK, like any
+// hand-written native skin.
 //
 // The classic windows (main, equalizer, playlist, and a video window framed with gen.bmp
 // that opens while a video plays) are separate windows, as in Winamp, through
-// skinamp.window.open (see "windows" below); the EQ / PL buttons show or hide them. Hosts
+// skinamp.window.open; the EQ / PL buttons show or hide them. Hosts
 // without it get them stacked in one window. Sprite coordinates follow the classic skin
 // layout (as documented by Webamp, MIT).
 import type { PlayerSnapshot, SnapshotTrack } from '../shared/skinProtocolTypes';

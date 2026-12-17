@@ -17,7 +17,7 @@ export interface Track {
   fileName: string;
   /** data: URL of embedded cover art, if any. */
   cover?: string;
-  /** Remote artwork (YouTube Music, or a media:// URL for Navidrome), fetched into `cover` when the track plays. */
+  /** Remote artwork (YouTube Music, or media:// for Navidrome), fetched into `cover` on play. */
   art?: string;
   /** Audio bitrate in kbps, sample rate in Hz and channel count, when the file says. */
   bitrate?: number;
@@ -95,7 +95,7 @@ export interface SkinFile {
 export interface LibraryEntry {
   name: string;
   path: string;
-  /** Where it came from: a WMP .wmz, a Winamp classic .wsz, a K-Jöfol skin, a VLC .vlt, or made as a .skinamp. */
+  /** Source format: WMP .wmz, Winamp classic .wsz, K-Jöfol, VLC .vlt, or a native .skinamp. */
   kind: 'native' | 'wmp' | 'winamp' | 'kjofol' | 'vlc';
   author?: string;
   description?: string;
@@ -112,7 +112,7 @@ export interface LibraryBrowserApi {
   apply(path: string | null): void;
   /** Asks for confirmation, then moves the package to the trash. */
   remove(path: string): Promise<boolean>;
-  /** The import dialog. Dropping skin files on the window imports them too (libraryPreload.ts). */
+  /** The import dialog. Dropping skin files on the window imports them too. */
   importSkins(): void;
   openFolder(): void;
   onChanged(cb: () => void): void;
@@ -193,11 +193,11 @@ export interface YtPlayerApi {
   /** Tracks sent from the YouTube Music window; `continuation` extends a radio. */
   onQueue(cb: (tracks: Track[], mode: YtQueueMode, start: number, continuation?: string) => void): void;
   openWindow(): void;
-  /** Starts a radio from a YouTube Music song, or from the first song a search finds; resolves to the number of tracks. */
+  /** Starts a radio from a song, or from a search's first hit; resolves to the number of tracks. */
   radio(seed: { videoId?: string; query?: string }): Promise<number>;
   /** Likes the song, or unlikes it if it's liked; resolves to the new status. Rejects when signed out. */
   toggleLike(videoId: string): Promise<boolean>;
-  /** Browsing for the panel inside skins: account, home, search, browse, library, more, lyrics, enqueue. */
+  /** In-skin library panel calls: account, home, search, browse, library, more, lyrics, enqueue. */
   lib(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
@@ -299,9 +299,9 @@ export interface NdPlayerApi {
   /** The Navidrome window's lyrics page wants the position (on) or no longer does (off). */
   onWatchPosition(cb: (on: boolean) => void): void;
   position(songId: string, seconds: number): void;
-  /** Opens the Navidrome window to save these songs (the player's playlist) as a playlist on the server. */
+  /** Opens the Navidrome window to save the player's playlist as a server playlist. */
   saveQueue(songIds: string[]): void;
-  /** The in-skin library panel's calls for Navidrome (src/main/navidrome/panel.ts). */
+  /** In-skin library panel calls for Navidrome. */
   lib(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
@@ -426,7 +426,7 @@ export interface PlayerApi {
      */
     trackDrag(on: boolean): void;
     setSkipTaskbar(skip: boolean, target?: string): void;
-    /** After filling a view window's document: lets its file drops work again (viewPreload.ts). */
+    /** Re-enables file drops in a view window after its document is filled. */
     armDrops(target: string): void;
     minimize(target?: string): void;
     close(target?: string): void;

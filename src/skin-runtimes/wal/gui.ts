@@ -1,6 +1,6 @@
 // The GUI objects of modern skins: every XML element of a layout becomes one of these, with a
 // <div> in the page and the MAKI methods scripts call on it (methods named `m_<lower-case MAKI
-// name>`; the host in winampModern.ts calls them). Geometry follows Wasabi: x / y / w / h in
+// name>`). Geometry follows Wasabi: x / y / w / h in
 // pixels, or with relatx / relaty / relatw / relath = 1 counted from the parent's right / bottom
 // edge (relat = 2: percent of the parent), and the computed box is kept in L / T / W / H.
 import type { WalNode } from './config';
@@ -221,7 +221,6 @@ export abstract class GuiObj {
     return this.region.contains((cx - r.left) / sx, (cy - r.top) / sy);
   }
 
-  /** The layout this object is in. */
   layout(): Layout | null {
     let o: GuiObj | null = this;
     while (o && !(o instanceof Layout)) o = o.parent;
@@ -325,9 +324,8 @@ export abstract class GuiObj {
         if (!bool(m)) return;
         break;
       }
-      // Controls never move the window. Objects a script reacts to clicks on still do, as in
-      // Wasabi: skins that don't want that say move="0" (CornerAmp's script watches its
-      // background layers' clicks to snap the moved window to a screen corner).
+      // Objects a script reacts to clicks on still move the window, as in Wasabi; skins that
+      // don't want that say move="0".
       if (o.interactive) return;
       const rz = o.a.resize;
       if (rz && rz !== '0') {
@@ -898,7 +896,7 @@ export class Button extends GuiObj {
       case 'hoverimage': this.hover = value; break;
       case 'activeimage': this.active = value; break;
       case 'action':
-        this.el.dataset.action = value; // (read by debug runs: tests/sweep)
+        this.el.dataset.action = value; // read by debug runs
         break;
       case 'param': case 'action_target': case 'cbtarget': case 'borders': case 'retcode': case 'text': case 'style':
         break;

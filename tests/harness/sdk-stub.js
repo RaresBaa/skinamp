@@ -1,4 +1,4 @@
-// Stand-in for the skinamp SDK (src/skin-sdk/sdk.ts) used by tests/harness/skinpage.mjs: a fake
+// Stand-in for the skinamp SDK used by the skin-page harness: a fake
 // player that applies the commands it receives and records them in window.__commands.
 // The page's query string picks the start state: ?state=playing|paused|stopped&tracks=N&video=1&cover=1&albums=1
 (() => {

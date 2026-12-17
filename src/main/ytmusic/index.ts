@@ -83,7 +83,7 @@ const likes = new Map<string, boolean>();
 
 const FILTERS: YtSearchFilter[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'];
 const MODES: YtQueueMode[] = ['play', 'next', 'queue'];
-/** Off (right-click → Settings): no windows, no hidden page, no requests to YouTube. */
+/** Off: no windows, no hidden page, no requests to YouTube. */
 const enabled = () => services().ytMusic;
 export const YTM_OFF = 'YouTube Music is turned off (right-click → Settings)';
 
@@ -385,7 +385,7 @@ export function registerYtMusic(host: YtMusicHost): void {
     return { tracks: more.items.map(itemToTrack).filter((t): t is Track => !!t), continuation: more.continuation };
   });
   ipcMain.on('ytm:open-window', (e) => fromMain(e) && openYtMusicWindow());
-  // The YouTube Music panel inside skins (src/skin-sdk/libraryPanel.ts), through the player.
+  // The YouTube Music panel inside skins, through the player.
   ipcMain.handle('ytm:lib', (e, method: unknown, ...args: unknown[]) => {
     if (!fromMain(e)) throw new Error('not allowed');
     if (!enabled()) throw new Error(YTM_OFF);

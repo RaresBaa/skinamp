@@ -219,7 +219,7 @@ export interface StreamOptions {
   audio: number;
   /** Re-encode the video even if it could be copied, so it can start between keyframes. */
   exact?: boolean;
-  /** Use a hardware video encoder when one works (right-click → Settings). */
+  /** Use a hardware video encoder when one works. */
   hardware?: boolean;
 }
 

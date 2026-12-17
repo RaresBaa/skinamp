@@ -7,7 +7,7 @@ export interface Settings {
   lastSkinPath?: string;
   alwaysOnTop?: boolean;
   windowPosition?: [number, number];
-  /** The Navidrome / Subsonic login (navidrome/index.ts): `token` is encrypted when `enc`. */
+  /** The Navidrome / Subsonic login: `token` is encrypted when `enc`. */
   navidrome?: { server: string; user: string; salt: string; token: string; enc?: boolean };
   /** false: YouTube Music is off (no hidden page, no requests to YouTube, its menus hidden). */
   ytMusicEnabled?: boolean;

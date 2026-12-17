@@ -1,5 +1,4 @@
-// What the .wal importer (src/renderer/skins/import/wal.ts) hands the modern-skin runtime
-// (src/skin-runtimes/winampModern.ts), as window.WAL in html/config.js.
+// What the .wal importer hands the modern-skin runtime, as window.WAL.
 
 /** An XML element: lower-cased tag and attribute names, children in order. */
 export interface WalNode {

@@ -1,4 +1,4 @@
-// Runs compiled MAKI scripts (see makiParser.ts). A stack machine: values are cells
+// Runs compiled MAKI scripts. A stack machine: values are cells
 // {t, v}; variables are cells too, and `push` puts the variable's own cell on the stack, so
 // `mov` can write through it. There are no call frames: user functions share the script's
 // variable table (MAKI has no recursion). Scripts react to events through their bindings:

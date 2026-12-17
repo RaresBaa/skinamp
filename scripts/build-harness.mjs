@@ -1,4 +1,4 @@
-// Builds the browser harness (tests/harness) into dist/harness.
+// Builds the browser harness into dist/harness.
 import * as esbuild from 'esbuild';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -16,7 +16,7 @@ await esbuild.build({
   logLevel: 'warning',
   plugins: [bundleText],
 });
-// The importers, for tests/harness/skinpage.mjs.
+// The importers, for the skin-page harness.
 await esbuild.build({
   entryPoints: ['tests/harness/importer.ts'],
   outfile: 'dist/harness/importer.js',

@@ -27,7 +27,7 @@ let nowPlaying: { id: string; starred?: boolean; rating?: number } = { id: '' };
 let watchingPosition = false;
 let hostRef: NavidromeHost | null = null;
 
-/** Off (right-click → Settings): no window, no requests to the server. The login is kept. */
+/** Off: no window, no requests to the server. The login is kept. */
 const enabled = () => services().navidrome;
 export const ND_OFF = 'Navidrome is turned off (right-click → Settings)';
 
@@ -551,7 +551,7 @@ export function registerNavidrome(host: NavidromeHost): void {
   // ── The player (main window) ──
   const fromMain = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => e.sender === host.mainWindow()?.webContents;
   ipcMain.on('nd:open-window', (e) => fromMain(e) && openNavidromeWindow());
-  // The library panel inside skins (src/skin-sdk/libraryPanel.ts), in YouTube Music's shapes.
+  // The library panel inside skins, in YouTube Music's shapes.
   const panelCalls: Record<string, (...args: unknown[]) => Promise<unknown>> = {
     account: async () => {
       const c = enabled() ? await api() : null;

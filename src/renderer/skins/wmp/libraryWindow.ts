@@ -1,6 +1,5 @@
-// YouTube Music inside a WMP skin (Ctrl+B): a window of the skin's, coloured like its PLAYLIST
-// element (its colours, selection colours and font), or, when it has none, with a palette
-// taken from the skin's own images. WMP skins have no library view of their own to borrow.
+// YouTube Music inside a WMP skin (Ctrl+B), styled like the skin's PLAYLIST element or, without
+// one, with a palette from its images. WMP skins have no library view of their own to borrow.
 import { mountLibraryPanel, type LibraryPanel, type LibraryTheme } from '../../../skin-sdk/libraryPanel';
 import { paletteOfDocument } from '../../../skin-sdk/palette';
 import type { PlayerCore } from '../../core/player';
@@ -75,7 +74,7 @@ export class WmpLibraryWindow {
     });
     host.shell.setHitTest(() => true);
     this.panel = mountLibraryPanel(holder, rendererLibrarySource(this.core), theme);
-    // YouTube Music turned on or off meanwhile (or its state only just arrived): show that.
+    // YouTube Music may be toggled (or its state arrive) after mounting.
     let first = true;
     this.offServices = onServices(() => {
       if (!first) this.panel?.refresh();

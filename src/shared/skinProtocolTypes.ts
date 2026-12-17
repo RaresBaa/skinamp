@@ -1,4 +1,4 @@
-// Messages between the player and native skins (see src/skin-sdk/sdk.ts).
+// Messages between the player and native skins (via the skin SDK).
 
 export interface SnapshotTrack {
   url: string;

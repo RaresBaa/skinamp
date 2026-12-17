@@ -1,7 +1,6 @@
-// YouTube Music (and Navidrome) browsing inside a skin: a compact, text-only panel (search, home,
-// the library, album / artist / playlist pages, lyrics) that takes the skin's colours and font.
-// Used by the SDK in native skins ([data-library], or a window of the skin's own) and by the WMP
-// runtime. Navidrome answers the same calls ("nd." in front) in YouTube Music's shapes.
+// YouTube Music (and Navidrome) browsing inside a skin: a compact, text-only panel that takes the
+// skin's colours and font. Used by native skins and the WMP runtime. Navidrome answers the same
+// calls ("nd." in front) in YouTube Music's shapes.
 // It builds everything with DOM calls and sets text as text; it only touches `root`.
 import type { YtEnqueueRequest } from '../shared/api';
 import type { YtAccount, YtItem, YtLyrics, YtMore, YtPage, YtQueueMode, YtSearchFilter, YtSection } from '../shared/ytmusic';

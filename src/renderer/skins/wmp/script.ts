@@ -1,15 +1,12 @@
 // Runs WMP skin JScript.
 //
-// WMP gives every view one script engine: all scriptFile sources share one scope,
-// element ids are globals, and `player`, `theme`, `view`, `mediacenter` are
-// COM objects whose member names are case-insensitive. We reproduce that with:
+// WMP gives every view one script engine: all scriptFile sources share one scope, element ids
+// are globals, and COM objects (`player`, `theme`, …) have case-insensitive members. Reproduced as:
 //   with (scopeProxy) { (function () { <all script files>; return evaluator })() }
-// The evaluator does a direct eval, so inline handlers ("JScript: foo();") see
-// the script's functions and variables.
+// The evaluator does a direct eval so inline handlers see the script's functions and variables.
 //
-// NOTE: this isolates skin code from accidental access to app globals, but it is
-// not a security sandbox. What actually limits a hostile skin is that the
-// renderer is sandboxed and window.api only exposes harmless operations.
+// This only keeps skin code off app globals by accident; it is not a security sandbox. The
+// sandboxed renderer and the harmless window.api are what limit a hostile skin.
 
 import { wmpString } from './wmpStrings';
 
@@ -37,7 +34,7 @@ export function com<T extends object>(target: T): T {
   if (existing) return existing as T;
   const realKey = (key: string | symbol): string | symbol => {
     if (typeof key !== 'string' || key in target) return key;
-    // Members added at runtime (expando props) are picked up by rebuilding the map.
+    // Rebuilt so members added at runtime (expandos) are found.
     const k = memberMap(target).get(key.toLowerCase());
     if (k) return k;
     caseMaps.delete(target);
@@ -77,10 +74,10 @@ export class ScriptHost {
   /** Implicit globals created by sloppy-mode assignments. */
   private store = new Map<string, unknown>();
   private evaluator: (code: string) => unknown = () => undefined;
-  /** Last resort for names nothing else defines (see setFallback). */
+  /** Last resort for names nothing else defines. */
   private fallback: (name: string) => unknown = () => undefined;
   private comEvents = new Map<string, string>();
-  /** The skin's own function names by lower case (see lookup). */
+  /** The skin's own function names by lower case. */
   private functionsLower = new Map<string, string>();
   readonly errors: string[] = [];
 
@@ -96,18 +93,16 @@ export class ScriptHost {
     if (key in globalThis) return (globalThis as Record<string, unknown>)[key];
     const hk = this.hostLower.get(key.toLowerCase());
     if (hk) return this.host.get(hk);
-    // A call to one of the skin's own functions with the wrong case (elvis's UpdateMetaData()
-    // for UpdateMetadata, holiday_skin's Startvideo()): WMP passes names JScript can't find to its
-    // host, which matches them without regard to case, so these work there.
+    // A skin function called with the wrong case (UpdateMetaData() for UpdateMetadata): WMP
+    // passes names JScript can't find to its host, which matches them case-insensitively.
     const fk = this.functionsLower.get(key.toLowerCase());
     if (fk && fk !== key) return this.evaluator(fk);
     return this.fallback(key);
   }
 
   /**
-   * Resolves names that neither the skin nor the host defines. Skins read the player's
-   * sub-objects unqualified (`network.bufferingProgress` in a NETWORK handler), which WMP allows.
-   * Anything the skin declares, including element ids, still wins.
+   * Resolves names neither the skin nor the host defines: WMP lets skins read the player's
+   * sub-objects unqualified (`network.bufferingProgress`). Anything the skin declares still wins.
    */
   setFallback(fn: (name: string) => unknown): void {
     this.fallback = fn;
@@ -115,7 +110,7 @@ export class ScriptHost {
 
   private assign(key: string, value: unknown): void {
     if (this.host.has(key)) {
-      // e.g. `myText = …` is rare; keep host objects intact but allow overriding plain values.
+      // Rare; keeps host objects intact but allows overriding plain values.
       this.host.set(key, value);
       return;
     }
@@ -167,8 +162,8 @@ export class ScriptHost {
 
   /**
    * Runs a handler attribute (e.g. `JScript: player.controls.play();`). Errors are logged, not thrown.
-   * `elementScope` (a restricted view of the element) makes the element's own properties
-   * resolvable unqualified, as WMP does: `value_onchange="player.settings.volume = value"`.
+   * `elementScope` makes the element's own properties resolve unqualified, as in WMP:
+   * `value_onchange="player.settings.volume = value"`.
    */
   run(code: string | undefined, context?: Record<string, unknown>, elementScope?: object): unknown {
     if (!code) return undefined;
@@ -198,9 +193,8 @@ export class ScriptHost {
   }
 
   /**
-   * Evaluates an expression; throws on error (bindings decide what to do).
-   * With `elementScope`, the element's own properties resolve unqualified, as in handlers:
-   * Classic.wmz's `height="jscript:view.height - top"` means the subview's own top.
+   * Evaluates an expression; throws on error. With `elementScope`, the element's own properties
+   * resolve unqualified, as in handlers: `height="jscript:view.height - top"` means its own top.
    */
   evaluate(expr: string, elementScope?: object): unknown {
     // Skins often end expressions with ';' (left="jscript:eq1.left+15;").
@@ -212,7 +206,7 @@ export class ScriptHost {
       try {
         return this.evaluator(scoped(`(${e}\n)`));
       } catch (err) {
-        // Not a single expression (e.g. "a; b"): evaluate as statements, keep the last value.
+        // Not a single expression (e.g. "a; b"): keep the last statement's value.
         if (err instanceof SyntaxError) return this.evaluator(scoped(e));
         throw err;
       }
@@ -271,15 +265,14 @@ const COM_EVENT = /function\s+([A-Za-z_$][\w$]*)::([A-Za-z_$][\w$]*)\s*\(/g;
 
 /** Smooths over JScript-only syntax. */
 function preprocess(code: string): string {
-  // JScript COM event binding syntax: `function player::PlayStateChange(x) { … }`.
-  // (Conditional compilation /*@cc_on … @*/ is left alone: it is just a comment to us.)
+  // JScript COM event binding: `function player::PlayStateChange(x) { … }`. Conditional
+  // compilation (/*@cc_on … @*/) is left alone: it's just a comment to JS.
   return comPropertyCalls(code.replace(COM_EVENT, 'function __evt_$1_$2('));
 }
 
 /**
- * Through COM, JScript lets a property getter be invoked like a method:
- * `mediacenter.effectType()` reads the property. mediacenter only has properties, so
- * dropping the empty parentheses is exact.
+ * Through COM, JScript lets a property getter be called like a method (`mediacenter.effectType()`).
+ * mediacenter only has properties, so dropping the empty parentheses is exact.
  */
 function comPropertyCalls(code: string): string {
   return code.replace(/\bmediacenter\.([A-Za-z_$][\w$]*)\s*\(\s*\)/gi, 'mediacenter.$1');

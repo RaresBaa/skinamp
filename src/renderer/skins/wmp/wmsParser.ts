@@ -1,6 +1,5 @@
-// Tolerant parser for .wms skin definitions.
-// Real-world .wms files are "XML-ish": often UTF-16, case-insensitive, with stray
-// ampersands, unquoted attributes and unclosed tags, so DOMParser is not usable.
+// Tolerant parser for .wms skin definitions: real ones are often UTF-16, case-insensitive,
+// with stray ampersands, unquoted attributes and unclosed tags, so DOMParser can't be used.
 
 export interface WmsNode {
   /** Upper-cased tag name, e.g. "BUTTONGROUP". */
@@ -52,7 +51,7 @@ export function decodeEntities(s: string): string {
  */
 const LEAF_TAG = /(BUTTON|ELEMENT|SLIDER|TEXT|VIDEO|EFFECTS|PLAYLIST|SETTINGS|PLAYER|PROGRESSBAR)$/;
 
-/** Parses the whole document and returns a synthetic root whose children are the top-level elements. */
+/** Returns a synthetic root whose children are the top-level elements. */
 /**
  * Parses loose XML. `leaf` names tags that never have children even when not self-closed
  * (WMP skins write <BUTTON …> without closing it); other dialects pass their own.
@@ -85,7 +84,7 @@ export function parseWms(text: string, leaf: RegExp = LEAF_TAG): WmsNode {
     }
 
     if (text[i + 1] === '/') {
-      // Closing tag: pop to the nearest matching open element (ignores strays).
+      // Pop to the nearest matching open element, ignoring strays.
       const end = text.indexOf('>', i);
       const name = text.slice(i + 2, end < 0 ? len : end).trim().toUpperCase();
       i = end < 0 ? len : end + 1;
@@ -98,7 +97,6 @@ export function parseWms(text: string, leaf: RegExp = LEAF_TAG): WmsNode {
       continue;
     }
 
-    // Opening tag.
     i++;
     const nameMatch = /^[A-Za-z_][\w:.-]*/.exec(text.slice(i, i + 64));
     if (!nameMatch) continue; // a stray '<' in text
@@ -170,8 +168,8 @@ export function findAll(node: WmsNode, tag: string, out: WmsNode[] = []): WmsNod
 
 /**
  * WMP also runs the script named like the skin definition (Kids.wms → Kids.js) in views that
- * name no scriptFile; several skins, Microsoft's samples among them, rely on it. The loaders
- * record that file on the THEME node under this attribute, so imported packages keep it too.
+ * name no scriptFile, and several skins rely on it. Recorded on the THEME node so imported
+ * packages keep it.
  */
 export const IMPLICIT_SCRIPT_ATTR = 'skinamp:implicitscript';
 

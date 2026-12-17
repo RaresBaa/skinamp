@@ -51,8 +51,7 @@ class Media {
     if (a === 'sourceurl') return this.track.url;
     if (a === 'filetype') return this.track.fileName.split('.').pop() ?? '';
     if (a === 'duration') return String(Math.round(this.duration));
-    // WMP always fills these in. Disney_Mix_Central's metadata ticker calls itself forever when
-    // MediaType, FileType, Bitrate and Author all come back empty.
+    // WMP always fills these in; some metadata tickers loop forever when they're all empty.
     if (a === 'mediatype') return this.isVideo() ? 'video' : 'audio';
     if (a === 'bitrate') return this.track.bitrate ? String(this.track.bitrate * 1000) : '';
     return '';
@@ -102,8 +101,7 @@ export function createPlayerObject(core: PlayerCore) {
     openState = WMP_LIBRARY_GLOBALS.osMediaOpen;
   });
   const mediaCache = new WeakMap<Track, object>();
-  // WMP never hands skins a null currentMedia (dozens of skins read
-  // player.currentMedia.name / ImageSourceWidth unguarded at load): use an empty item.
+  // WMP never hands skins a null currentMedia; many read it unguarded at load.
   const emptyMedia = com(new Media({ url: '', title: '', artist: '', album: '', duration: 0, fileName: '' }, core));
   const media = (t: Track | undefined) => {
     if (!t) return emptyMedia;
@@ -124,8 +122,8 @@ export function createPlayerObject(core: PlayerCore) {
     get currentPosition() { return core.position; },
     set currentPosition(v: number) {
       const t = Number(v) || 0;
-      // Skins often write the position straight back from currentPosition_onchange /
-      // value_onchange; ignoring no-op seeks keeps that from stuttering playback.
+      // Skins often write the position straight back from its onchange; ignoring no-op seeks
+      // keeps that from stuttering playback.
       if (Math.abs(t - core.position) < 0.3) return;
       core.seek(t);
     },
@@ -231,7 +229,7 @@ export function createPlayerObject(core: PlayerCore) {
     getPlaylistNames: () => com({ count: 0, item: () => '' }),
     getByQuery: () => currentPlaylist,
     newQuery: () => com({ addCondition: () => {}, beginNextGroup: () => {} }),
-    // A detached, empty playlist: we keep no media library, so nothing is ever saved.
+    // There's no media library, so nothing is ever saved.
     newPlaylist: (name: unknown) => detachedPlaylist(String(name ?? '')),
     importPlaylist: (pl: unknown) => pl,
     remove: () => {},

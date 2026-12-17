@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# xclick.sh <skin>... — pause / play pressed with real X input (XTEST, via xdotool) in a virtual
-# display, for each WMP skin: the press reaches the app the way a physical mouse's does, which the
-# sweep's CDP presses don't. Never touches the desktop. Needs `npm run build` first; run it from the
-# repo in the dev shell:
+# xclick.sh <skin>... — presses pause / play with real X input (XTEST, via xdotool) in a virtual
+# display, for each WMP skin: unlike CDP presses, these reach the app like a physical mouse's.
+# Never touches the desktop. Needs `npm run build`; run from the repo in the dev shell:
 #
 #   nix develop --command xvfb-run -a -s "-screen 0 1920x1080x24" tests/sweep/tools/xclick.sh test-skins/wmp/X.wmz …
 #
-# Test media: test-audio.m4a / test-video.mp4 in $SKINAMP_MEDIA (default: the repo root; recipe in
-# tests/sweep/FINDINGS.md). Prints each press's point (page px), the player's states and the
-# mousedown points the page saw.
+# Test media: test-audio.m4a / test-video.mp4 in $SKINAMP_MEDIA (default: the repo root).
+# Prints each press's point (page px), the player's states and the mousedown points the page saw.
 #
 # --force-device-scale-factor=1: Xvfb's default DPI makes Chromium scale by ~1.04, so page and X
 # coordinates differ. The window's position comes from the X server, not window.screenX.

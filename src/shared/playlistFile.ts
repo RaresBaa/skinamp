@@ -1,5 +1,5 @@
 // Playlist files: M3U / M3U8 (with #EXTINF), PLS and XSPF in; M3U8 or PLS out.
-// Pure text handling. The main process resolves the locations (playlists.ts).
+// Pure text handling; the main process resolves the locations.
 
 export interface PlaylistEntry {
   /** As written in the file: a path (absolute or relative), a file:// URL or a web URL. */

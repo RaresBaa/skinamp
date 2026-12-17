@@ -1,13 +1,6 @@
-// Imports a Winamp 3 / 5 "modern" skin (.wal: a zip with skin.xml, more XML pulled in by
-// <include>, images, fonts and compiled MAKI scripts) into the native .skinamp format, as an
-// html-engine skin:
-//   - <include>s are expanded (paths relative to the including file) into one element tree
-//   - every image file an <elements> entry uses is packaged once, as PNG (BMPs: magenta keyed out)
-//   - <bitmap>, <bitmapfont>, <color> and <truetypefont> become tables in html/config.js (window.WAL)
-//   - .maki scripts are packaged as they are (html/maki/*); the runtime interprets the bytecode
-//     in the skin sandbox (src/skin-runtimes/wal/makiVm.ts), nothing is run at import
-//   - html/modern.js is the shared runtime (src/skin-runtimes/winampModern.ts)
-//   - preview.png is the skin's own screenshot when it has one
+// Imports a Winamp 3 / 5 "modern" skin (.wal) as an html-engine skin: includes are expanded into
+// one tree, images become PNG, and element tables become window.WAL. MAKI bytecode is packaged
+// as is and only interpreted in the skin sandbox, never at import.
 import { unzipSync } from 'fflate';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
@@ -313,7 +306,7 @@ export async function importWal(fileName: string, bytes: Uint8Array): Promise<Im
 
   out.set('html/config.js', textFile(`window.WAL = ${JSON.stringify(config)};\n`));
   out.set('html/modern.js', textFile(runtimeSource));
-  // The rest of the styling comes with the runtime (modern.js), so it updates with it.
+  // The rest of the styling comes with the runtime, so it updates with it.
   out.set('html/style.css', textFile(`${fontFaces.join('\n')}\n`));
   const readme = [...files.keys()].find((p) => p.startsWith(base) && /\.txt$/i.test(p) && !p.slice(base.length).includes('/'));
   if (readme) out.set('readme.txt', files.get(readme)!);
@@ -362,7 +355,7 @@ function rowHasInk(b: Bitmap, x: number, y: number, w: number, h: number): boole
   return false;
 }
 
-/** The runtime files every imported .wal carries (refreshed on load, see runtimes.ts). */
+/** The runtime files every imported .wal carries (refreshed on load). */
 export const walRuntimeFiles = (): [string, Uint8Array][] => [['html/modern.js', textFile(runtimeSource)]];
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);

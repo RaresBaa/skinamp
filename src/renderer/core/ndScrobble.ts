@@ -1,7 +1,5 @@
-// Tells the Navidrome server what the player plays: "now playing" when a Navidrome song starts,
-// and a scrobble once it has played for half its length or 4 minutes (Last.fm's rule; songs
-// under 30 seconds don't count). Seeking doesn't count as listening: only playing time adds up.
-// While the Navidrome window shows lyrics, it also reports the position (for synced lyrics).
+// Scrobbles after half the song or 4 minutes of actual playing time (Last.fm's rule; songs under
+// 30 seconds don't count), so seeking doesn't count as listening.
 import type { NdPlayerApi } from '../../shared/api';
 import { ndSongId } from '../../shared/navidrome';
 import type { PlayerCore } from './player';

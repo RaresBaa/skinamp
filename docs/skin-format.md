@@ -55,7 +55,7 @@ my-skin/
 ```
 
 Pack it with `npm run pack-skin -- my-skin my-skin.skinamp`, then drop the file on the
-player. [`skins/aurora`](skins/aurora) is a complete example.
+player. [`skins/aurora`](../skins/aurora) is a complete example.
 
 ### The window and its shape
 

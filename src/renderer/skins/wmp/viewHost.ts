@@ -1,7 +1,6 @@
-// An OS window a skin view renders into: the main window, or an extra view window.
-// Extra windows are same-origin about:blank windows opened from this renderer, so
-// their DOM is driven directly from here and every view shares one player and one
-// script world. The main process only positions/sizes them (by frame name).
+// An OS window a skin view renders into. Extra view windows are same-origin about:blank
+// windows, so their DOM is driven from here and every view shares one player and script world;
+// the main process only positions and sizes them (by frame name).
 import { getMainShell, WindowShell } from '../../shell/windowShell';
 
 export class ViewHost {
@@ -49,8 +48,8 @@ export class ViewHost {
     );
     d.close();
     d.title = title;
-    // Drops never navigate; the window's preload turns them into the main window's drops,
-    // once its listeners (removed by the write above) are back.
+    // Drops never navigate; the preload forwards them to the main window once its listeners
+    // (removed by the write above) are back.
     w.addEventListener('dragover', (e) => e.preventDefault());
     w.addEventListener('drop', (e) => e.preventDefault());
     window.api.window.armDrops(name);

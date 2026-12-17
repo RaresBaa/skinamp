@@ -3,13 +3,10 @@ import type { BrowserWindow, Rectangle } from 'electron';
 /**
  * Linux: click-through by window shape instead of setIgnoreMouseEvents.
  *
- * Elsewhere a window turns click-through over its transparent parts and the main process polls
- * the cursor to notice it coming back over the skin. Under XWayland that can't work: X11 clients
- * only see the pointer while it's over an X11 window, so once ours ignores the mouse the cursor
- * position never changes again and the skin stays unclickable for good. Instead the window's
- * X11 shape is kept to its painted pixels, and the compositor routes clicks on the rest to
- * whatever is below. The shape is rebuilt from the window's own frames a few times a second, so
- * a skin that changes its outline (drawers, mode switches) is clipped for at most that long.
+ * Under XWayland, X11 clients only see the pointer while it's over an X11 window, so a window
+ * that ignores the mouse never learns the cursor came back and stays unclickable. Instead the
+ * X11 shape is kept to the painted pixels and clicks elsewhere fall through. The shape is rebuilt
+ * from captured frames a few times a second, so an outline change is clipped for at most that long.
  */
 export const shapeClickThrough = process.platform === 'linux';
 
@@ -43,8 +40,7 @@ async function refresh(bw: BrowserWindow, t: Tracker): Promise<void> {
     const { width, height } = img.getSize();
     const [cw, ch] = bw.getContentSize();
     const rects = paintedRects(img.toBitmap(), width, height, cw / width, ch / height);
-    // Nothing painted yet (or a capture of an unpainted frame): an empty list would make the
-    // window rectangular again, so keep the previous shape.
+    // An empty list would make the window rectangular again, so keep the previous shape.
     if (!rects.length) return;
     const key = rects.map((r) => `${r.x},${r.y},${r.width},${r.height}`).join(';');
     if (key === t.key) return;

@@ -123,7 +123,6 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
     setTimeout(() => window.api.window.close(), 450);
   });
 
-  // Click anywhere on the ring to seek.
   hit.addEventListener('mousedown', (e) => {
     e.stopPropagation();
     const r = disc.getBoundingClientRect();
@@ -132,7 +131,6 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
     if (player.duration) player.seek(frac * player.duration);
   });
 
-  // Mouse wheel = volume.
   let volTimer = 0;
   root.addEventListener('wheel', (e) => {
     player.setVolume(player.volume + (e.deltaY < 0 ? 0.05 : -0.05));
@@ -253,7 +251,6 @@ export function createDefaultSkin(stage: HTMLElement, player: PlayerCore): SkinI
   renderTime();
   renderVideo();
 
-  // Radial spectrum around the disc.
   const ctx = viz.getContext('2d')!;
   const bins = new Uint8Array(player.analyserBins);
   const BARS = 96;

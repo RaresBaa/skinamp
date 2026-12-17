@@ -1,8 +1,5 @@
-// Host for native ("html" engine) skins.
-//
-// The skin is served by the main process at skin://<random-id>/… and embedded in a
-// sandboxed iframe on that origin, so it can't reach this page or window.api. It talks
-// to the player only through the SDK's postMessage protocol, validated here.
+// Native skins run in a sandboxed iframe on their own skin://<random-id> origin, so they can't
+// reach this page or window.api; their postMessage protocol is validated here.
 import type { SkinManifest } from '../../../shared/skinFormat';
 import { SKIN_COMMANDS, VIDEO_FITS, skinArgOk, type SkinArgType, type PlayerSnapshot, type SkinCommand, type VideoFit } from '../../../shared/skinProtocolTypes';
 import type { PlayerCore } from '../../core/player';
@@ -15,7 +12,7 @@ import { drawSubtitle } from '../wmp/elements';
 import { onServices } from '../../core/services';
 import { loadMilkdrop } from './milkdropLoader';
 
-/** What skinamp.library may ask of the player (main/ytmusic/index.ts checks the arguments). */
+/** What skinamp.library may ask of the player (the main process checks the arguments). */
 const LIB_METHODS = new Set(['account', 'home', 'search', 'browse', 'library', 'more', 'lyrics', 'enqueue']);
 /** "nd.home"…: the same calls for Navidrome. */
 const libMethod = (m: string): ['ytm' | 'nd', string] | null => {
@@ -32,10 +29,9 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   const shell = getMainShell();
   const frame = document.createElement('iframe');
   frame.className = 'html-skin-frame';
-  // Own origin (skin://id) + scripts. allow-same-origin keeps that origin (so the skin can
-  // read its own images for shaped hit-testing); it is never the app's origin. allow-popups is
-  // for skinamp.window.open: the main process only lets it open blank "skinwin:<mount>:…"
-  // windows, which keep this sandbox and origin.
+  // allow-same-origin keeps the skin:// origin (never the app's) so the skin can read its own
+  // images for shaped hit-testing. allow-popups is for skinamp.window.open, which the main
+  // process limits to blank windows that keep this sandbox and origin.
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
   frame.setAttribute('allow', '');
   frame.src = url;
@@ -175,7 +171,7 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     send({ type: 'video-frame', bitmap }, [bitmap]);
   };
 
-  // ── MilkDrop: a [data-milkdrop] region gets Butterchurn's frames (milkdrop.ts, loaded on first use). ──
+  // ── MilkDrop: a [data-milkdrop] region gets Butterchurn's frames. ──
   type MilkdropRun = { vis: import('./milkdrop').Milkdrop | null; width: number; height: number; raf: number; wave: Uint8Array<ArrayBuffer>; drawn: boolean; until: number };
   let md: MilkdropRun | null = null;
   let mdRandom = true;
@@ -189,8 +185,8 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     if (!m) return;
     m.raf = requestAnimationFrame(milkdropLoop);
     if (!m.vis) return;
-    // Nothing plays: the region keeps its last frame instead of animating to silence (a new
-    // or resized region still gets one, and a preset picked meanwhile gets its blend in).
+    // Nothing plays: keep the last frame rather than animating to silence, except for a new
+    // region or a preset still blending in.
     if (!core.isPlaying && m.drawn && performance.now() > m.until) return;
     const bitmap = m.vis.frame(core.waveform(m.wave) ? m.wave : null);
     m.drawn = true;
@@ -229,7 +225,6 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
     }),
   );
 
-  // Spectrum / waveform streams while the skin is subscribed.
   let spectrumRaf = 0;
   let wantSpectrum = false;
   let wantWave = false;
@@ -258,10 +253,9 @@ export async function loadHtmlSkin(bytes: Uint8Array, manifest: SkinManifest, co
   };
 
   /**
-   * A drag the skin started. A fast drag can leave the window before the skin's frame sees a
-   * mousemove, and then the frame gets no more mouse events (the mouseup comes here). So while
-   * it runs the main process polls the cursor: we move the window from that, or (`self`: the
-   * skin places its windows) hand it to the skin, and pass the mouseup on.
+   * A drag the skin started. A fast drag can leave the window before the frame sees a
+   * mousemove, after which the frame gets no mouse events, so the main process polls the cursor
+   * meanwhile. `self`: the skin places its windows itself.
    */
   let drag: { offX: number; offY: number; self: boolean; release: () => void } | null = null;
   const endDrag = () => {

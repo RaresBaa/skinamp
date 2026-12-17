@@ -1,11 +1,9 @@
-// Hosts the hidden music.youtube.com pages that play YouTube Music tracks (see
-// preload/ytPlayerPreload.ts) and relays between them and the player in the main window.
+// Hosts the hidden music.youtube.com pages that play YouTube Music tracks and relays between
+// them and the player in the main window.
 //
-// Gapless: while a track plays in the active page, a second, muted page (the standby) loads
-// the next track the player will play and holds it paused at the start. When the player moves
-// on to that track, the pages swap roles: the standby page starts at once instead of a page
-// load (about a second). Ads are never played in the background: one that turns up in the
-// standby page waits, paused, and plays as usual once that page becomes the active one.
+// Gapless: while the active page plays, a second, muted standby page loads the next track and
+// holds it paused at the start. When the player moves on, the pages swap roles, saving a page
+// load (about a second). An ad in the standby page waits, paused, until that page is active.
 import { BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import type { YtPlayerCommand, YtPlayerStatus, YtVideoSignal } from '../../shared/ytmusic';

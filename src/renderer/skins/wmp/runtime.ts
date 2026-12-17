@@ -1,9 +1,8 @@
 // Loads a .wmz and runs it: builds views from the .wms, wires scripts, bindings and player events.
 //
-// A skin is a set of VIEWs. The first one opens in the main window; theme.openView()
-// opens others in their own windows (playlist, EQ, video panels…), and
-// theme.currentViewID = "x" swaps the view shown in the calling window. Some skins use
-// an invisible first "controller" view that only opens the real ones.
+// A skin is a set of VIEWs. The first opens in the main window; theme.openView() opens others in
+// their own windows, and theme.currentViewID = "x" swaps the view in the calling window. Some
+// skins use an invisible first "controller" view that only opens the real ones.
 import type { SkinFile } from '../../../shared/api';
 import { WmpLibraryWindow } from './libraryWindow';
 import { readText, type SkinPackage } from '../../../shared/skinPackage';
@@ -58,7 +57,7 @@ export async function loadWmpPackage(pkg: SkinPackage, core: PlayerCore, stage: 
   }
   const res = await SkinResources.fromFiles(pairs);
   const theme = fromJson(JSON.parse(readText(files.get(manifest.entry)!)) as WmsJson);
-  // Preferences/positions are keyed by name: keep the original file name so they survive import.
+  // Preferences and positions are keyed by name, so they survive import.
   const name = manifest.source?.file.replace(/\.wmz$/i, '') ?? manifest.name;
   return start(name, res, theme, core, stage, opts);
 }
@@ -82,7 +81,7 @@ class WmpSkin implements WmpSkinInstance {
   private offs: (() => void)[] = [];
   private videoStarted = false;
   private cascade = 0;
-  /** Views whose window is still being created (openView called twice in a row opens one). */
+  /** Views whose window is still being created, so openView twice in a row opens one. */
   private opening = new Set<WmsNode>();
   /** Ctrl+B: YouTube Music in a window dressed like the skin. */
   private library: WmpLibraryWindow;
@@ -109,7 +108,6 @@ class WmpSkin implements WmpSkinInstance {
     };
     this.offs.push(core.on('state', checkVideo), core.on('opened', checkVideo));
 
-    // WMPImage_AlbumArtSmall / Large follow the current track's cover art.
     const updateArt = async () => {
       const track = core.current;
       let bmp: Bitmap | undefined;
@@ -140,23 +138,22 @@ class WmpSkin implements WmpSkinInstance {
     this.show(this.views[0], this.mainHost);
   }
 
-  /** Debug runs (tests/sweep): where the play / pause / stop controls are on screen, per window. */
+  /** Debug runs: where the play / pause / stop controls are on screen, per window. */
   debugControls(): { action: string; target: string | null; x: number; y: number }[] {
     const out: { action: string; target: string | null; x: number; y: number }[] = [];
     for (const rt of this.open.values()) {
       for (const el of rt.elements) {
         const tag = el.tag.toLowerCase();
-        // Only plain buttons: a REWBUTTON's onclick also calls controls.play() (9SeriesDefault).
-        // Their press handler calls controls.play() etc. (tubeframe's in onmousedown), or a skin
-        // function of that name (holiday_skin's onclick="Play();").
+        // Only plain buttons: a REWBUTTON's onclick may also call controls.play(). Their onclick
+        // or onmousedown calls controls.play() etc., or a skin function of that name.
         const press = /^(button|buttonelement)$/.test(tag) ? `${el.handlers.onclick ?? ''};${el.handlers.onmousedown ?? ''}` : '';
         const action =
           /^(play|pause|stop)(element|button)$/.exec(tag)?.[1] ??
           (/controls\.(play|pause|stop)\s*\(/i.exec(press) ?? /(?:^|[;\s])(?:jscript:\s*)?(play|pause|stop)\s*\(\s*\)/i.exec(press))?.[1]?.toLowerCase();
         if (!action) continue;
         const p = el.controlPoint();
-        // Not where nothing is drawn: no one can press it there (wmp/Radio's pause, in a drawer
-        // the view's region cuts off until it slides out).
+        // Not where nothing is drawn: no one can press it there (e.g. in a drawer the view's
+        // region cuts off until it slides out).
         if (p && rt.hitTest(p[0], p[1])) out.push({ action, target: rt.host.target ?? null, x: p[0], y: p[1] });
       }
     }
@@ -207,7 +204,6 @@ class WmpSkin implements WmpSkinInstance {
       const saved = this.viewPosition(id);
       let pos = saved;
       if (!pos) {
-        // First time: just below the main window's view, cascading if several open.
         const [mx, my] = await this.mainHost.getPosition();
         const main = [...this.open.values()].find((r) => r.host.isMain);
         const below = main && main.view.height > 2 ? main.view.height + 6 : 0;
@@ -300,9 +296,9 @@ class WmpSkin implements WmpSkinInstance {
         if (url) void new Audio(url).play().catch(() => {});
       },
       showErrorDialog: () => {},
-      // WMP's dialog is synchronous and returns the path for the skin to put in player.URL, but
-      // skins can't set player.URL here (only files the user opened play). So FILE_OPEN runs
-      // the app's own Open (dialog, add, play) and the skin gets '' (Grinch's "Select a File").
+      // WMP's dialog returns a path for the skin to put in player.URL, but skins can't set
+      // player.URL here (only files the user opened play), so this runs the app's own Open and
+      // the skin gets ''.
       openDialog: (type: unknown) => {
         if (String(type).toUpperCase() === 'FILE_OPEN') void window.api.openFiles().then((t) => skin.core.add(t));
         return '';
@@ -403,14 +399,13 @@ class ViewRuntime {
     this.elements.push(this.view);
     this.buildChildren(this.view, this.node);
 
-    // Scripts: one shared scope per view.
     const s = this.script;
     for (const [k, v] of Object.entries(WMP_LIBRARY_GLOBALS)) s.define(k, v);
     s.define('player', skin.player);
     s.define('theme', skin.themeFor(this));
     s.define('view', com(this.view));
     s.define('mediacenter', skin.mediacenter);
-    // Outside an input handler `event` still exists: bindings read event.screenWidth / screenHeight.
+    // Bindings read event.screenWidth / screenHeight outside input handlers too.
     s.define('event', com({ screenWidth: screen.availWidth, screenHeight: screen.availHeight, x: 0, y: 0, keyCode: 0, button: 0, shiftKey: false, ctrlKey: false, altKey: false, returnValue: true, cancelBubble: false }));
     const ambient = new Set(['controls', 'settings', 'network', 'currentmedia', 'currentplaylist', 'closedcaption', 'playlistcollection', 'mediacollection', 'cdromcollection', 'dvd']);
     s.setFallback((name) => (ambient.has(name.toLowerCase()) ? (skin.player as unknown as Record<string, unknown>)[name] : undefined));
@@ -425,7 +420,6 @@ class ViewRuntime {
     // Attributes, bindings, change handlers and built-in defaults.
     for (const el of this.elements) this.applyAttributes(el);
 
-    // First render.
     this.ctx.initializing = false;
     for (const el of this.elements) {
       try {
@@ -440,7 +434,6 @@ class ViewRuntime {
     // An invisible controller view shouldn't leave an empty button in the taskbar.
     if (host.isMain) host.setSkipTaskbar(this.view.width * this.view.height <= 4);
 
-    // Window behaviour.
     host.shell.setHitTest((x, y) => this.hitTest(x, y));
     this.reaimMouse();
     host.shell.onMoved = host.isMain ? undefined : (x, y) => skin.saveViewPosition(this.view.id, x, y);
@@ -448,7 +441,7 @@ class ViewRuntime {
       if (e.button !== 0) return;
       const el = ownerElement(e.target);
       // Disabled elements take no input, so they drag like the background: skins use disabled
-      // BUTTONs as pictures (Combat Flight Simulator 3's whole face, the US forces' shields).
+      // BUTTONs as pictures.
       if (!el || !el.enabled || el.dragsWindow) host.shell.startDrag(e);
     });
     this.listen(host.win, 'keydown', (e) => {
@@ -457,7 +450,6 @@ class ViewRuntime {
       this.view.fire('onkeypress', e);
     });
     this.listen(host.win, 'keyup', (e) => this.view.fire('onkeyup', e));
-    // focusObjectID: the element that has the keyboard first.
     const firstId = String(this.view.focusObjectID ?? '').toLowerCase();
     this.elements.find((el) => firstId && el !== this.view && el.id.toLowerCase() === firstId)?.setFocus();
     if (host.target) host.onClosedExternally = () => this.close(true);
@@ -595,7 +587,7 @@ class ViewRuntime {
       .filter(Boolean);
     const out: { name: string; code: string }[] = [];
     for (const f of [...new Set(files)]) {
-      if (WMP_SHARED_LIBRARY.test(f)) continue; // provided natively (WMP_LIBRARY_GLOBALS)
+      if (WMP_SHARED_LIBRARY.test(f)) continue; // provided natively
       if (/^res:/i.test(f)) {
         this.skin.note(`built-in WMP script not available: ${f}`);
         continue;
@@ -693,8 +685,8 @@ class ViewRuntime {
   private applyAttr(el: WElement, name: string, raw: string): void {
     const target = com(el) as unknown as Record<string, unknown>;
     const prop = el.node.attrNames[name] ?? name;
-    // A blank yes/no or number attribute leaves the default (Beck's shrinkToFit="" would
-    // otherwise turn shrinking off and show a corner of the video).
+    // A blank yes/no or number attribute leaves the default (shrinkToFit="" would otherwise turn
+    // shrinking off and show a corner of the video).
     if (!raw.trim() && ['boolean', 'number'].includes(typeof target[prop])) return;
     const m = BINDING.exec(raw);
     if (m) {
@@ -726,8 +718,8 @@ class ViewRuntime {
       if (b.kind === 'prop') {
         v = this.script.evaluate(b.expr);
       } else {
-        // A method name; skins also write it as a call (Plus! skins: "wmpenabled:player.controls.play();"),
-        // which must not run: evaluated, it called play() whenever the bindings updated, undoing every pause.
+        // A method name; skins also write it as a call ("wmpenabled:player.controls.play();"), which
+        // must not run, or play() would fire on every binding update and undo every pause.
         const ctl = /^player\.(controls|settings)\.(\w+)\s*(?:\(\s*\))?\s*;?$/i.exec(b.expr);
         v = ctl ? this.script.evaluate(`player.${ctl[1]}.isAvailable('${ctl[2]}')`) : !!this.script.evaluate(b.expr);
         if (b.kind === 'disabled') v = !v;
@@ -837,9 +829,8 @@ class ViewRuntime {
   }
 
   /**
-   * Whether an ancestor hides the node at this point: one faded out completely (alphaBlend 0;
-   * Bionic Dot fades its visualization in over the pause button) or one whose region mask
-   * clips it there (the page's hit testing ignores CSS masks).
+   * Whether an ancestor hides the node at this point: one faded out completely (alphaBlend 0) or
+   * one whose region mask clips it there (the page's hit testing ignores CSS masks).
    */
   private hiddenAt(n: Element, x: number, y: number): boolean {
     const win = this.host.doc.defaultView;
@@ -858,9 +849,8 @@ class ViewRuntime {
 
   /**
    * WMP sends mouse input to the topmost element painted at the point; the page sends it to the
-   * topmost box. A subview whose picture has a see-through hole (Gold's body over its button
-   * drawer, zIndex -1) would take every press meant for the buttons showing through. Mouse events
-   * are re-aimed at what paintedAt() finds.
+   * topmost box, so a subview with a see-through hole would take every press meant for the
+   * buttons showing through. Mouse events are re-aimed at what paintedAt() finds.
    */
   private reaimMouse(): void {
     const synthetic = new WeakSet<Event>();

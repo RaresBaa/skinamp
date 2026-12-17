@@ -1,4 +1,4 @@
-// Ctrl+K: matching the player's playlist against what was typed (main/quickSearch.ts).
+// Ctrl+K: matching the player's playlist against what was typed.
 import type { QuickResult, Track } from './api';
 
 const words = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{Mn}/gu, '').split(/\s+/).filter(Boolean);

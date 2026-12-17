@@ -1,14 +1,10 @@
-// Runtime for imported Winamp 3 / 5 modern skins (.wal).
-//
-// The .wal importer (src/renderer/skins/import/wal.ts) writes an html-engine .skinamp package:
-// index.html, config.js (window.WAL: the skin's XML with includes expanded, its bitmaps, fonts
-// and colours, see wal/config.ts), the compiled .maki scripts, and this file, bundled. It runs
-// inside the native skin sandbox and reaches the player only through the skinamp SDK.
+// Runtime for imported Winamp 3 / 5 modern skins (.wal). It runs inside the native skin sandbox
+// and reaches the player only through the skinamp SDK.
 //
 // At start it builds every <container> (a window) with its <layout>s from the XML: groups are
 // instantiated from their <groupdef>s, XUI tags (<Wasabi:StandardFrame:Status …>) from the
-// groupdef that declares them, and each <script> gets a MAKI interpreter (wal/makiVm.ts) whose
-// System object knows the group it belongs to. Then the scripts' System.onScriptLoaded run,
+// groupdef that declares them, and each <script> gets a MAKI interpreter whose System object
+// knows the group it belongs to. Then the scripts' System.onScriptLoaded run,
 // the windows open, and player changes flow to the objects (texts, sliders, buttons) and to the
 // scripts as System events (onPlay, onTitleChange, onVolumeChanged…). Behaviour follows Winamp's
 // skinning documentation and Webamp's modern-skin engine (MIT) where the documentation is thin.
@@ -487,8 +483,8 @@ function onState(): void {
     systemEvent('oninfochange', [t ? [t.bitrate ? `${t.bitrate}kbps` : '', t.sampleRate ? `${Math.round(t.sampleRate / 1000)}khz` : ''].filter(Boolean).join(' ') : '']);
   }
   // A video starting opens the skin's video window, as Winamp does; when the picture goes
-  // (an ad before an audio-only YouTube Music song, the next track), a window opened that way
-  // closes again. One the user opened or left open stays.
+  // (e.g. an ad before an audio-only song), a window opened that way closes again. One the user
+  // opened or left open stays.
   if (s.video && !p.video) {
     const c = videoContainer();
     if (c && !c.visible) {
@@ -590,8 +586,8 @@ async function start(): Promise<void> {
   const main = pickMain();
   setMain(main);
   if (!main) {
-    // ClassicPro skins build their windows with the ClassicPro plugin's engine
-    // (@COLORTHEMESPATH@/../../Plugins/classicPro/engine/load.xml), which isn't in the skin file.
+    // ClassicPro skins build their windows with the ClassicPro plugin's engine, which isn't in
+    // the skin file.
     const plugin = cfg.missingIncludes?.map((p) => /plugins[\\/]+([^\\/]+)/i.exec(p)?.[1]).find(Boolean);
     document.body.textContent = plugin
       ? `This skin needs Winamp's ${/^classicpro$/i.test(plugin) ? 'ClassicPro' : plugin} plugin, which isn't part of the skin file, so it has no windows of its own.`

@@ -1,6 +1,5 @@
-// Windows Media Player's string table (en-US), for skins that reference it as
-// res://wmploc.dll/RT_STRING/#n (also res://wmploc/… and res://-/…): tooltips, labels and the
-// format strings some Microsoft skins load with theme.loadString. Only the ranges skins use.
+// WMP's en-US string table, for skins that reference res://wmploc.dll/RT_STRING/#n (also
+// res://wmploc/… and res://-/…) or load strings with theme.loadString. Only the ranges skins use.
 export const WMP_STRINGS: Record<number, string> = {
   210: "Next Frame",
   211: "Previous frame",

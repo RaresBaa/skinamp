@@ -1,5 +1,4 @@
-// Ctrl+K: a small search box over the player that finds songs in the player's playlist, on
-// YouTube Music and on the Navidrome server at once. Enter plays the pick, Shift+Enter queues it (see src/quicksearch/).
+// Ctrl+K: a search box over the player that searches the playlist, YouTube Music and Navidrome at once.
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
 import type { QuickResult, Track } from '../shared/api';
@@ -71,8 +70,7 @@ export function registerQuickSearch(h: QuickSearchHost): void {
   });
   ipcMain.handle('qs:youtube', async (e, query: unknown) => {
     if (!fromWin(e) || typeof query !== 'string' || !query.trim() || query.length > 200 || !services().ytMusic) return [];
-    // Unfiltered, like YouTube Music's own search box: songs and music videos, in its order
-    // (the Songs filter only has album tracks, which are audio only).
+    // Unfiltered: the Songs filter only has album tracks, which are audio only.
     const page = await innerTube().search(query.trim(), 'all');
     const seen = new Set<string>();
     const items: YtItem[] = page.sections
@@ -88,7 +86,6 @@ export function registerQuickSearch(h: QuickSearchHost): void {
     if (!fromWin(e) || typeof query !== 'string' || !query.trim() || query.length > 200 || !services().navidrome) return [];
     return ndQuickSearch(query.trim());
   });
-  // The pick goes to the player; the box closes.
   ipcMain.on('qs:choose', (e, r: unknown, queue: unknown) => {
     if (!fromWin(e) || !r || typeof r !== 'object') return;
     const res = r as QuickResult;

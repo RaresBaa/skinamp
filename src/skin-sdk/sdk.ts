@@ -1,6 +1,6 @@
 // The skinamp SDK: injected into every native ("html" engine) skin as window.skinamp.
 // Skins run in a sandboxed iframe on their own origin; this is their only link to the
-// player, via postMessage. See SKIN_FORMAT.md for the documented API.
+// player, via postMessage.
 import type { PlayerSnapshot, VideoFit } from '../shared/skinProtocolTypes';
 import { mountLibraryPanel, type LibraryPanel, type LibrarySource, type LibraryTheme } from './libraryPanel';
 import { paletteOfDocument } from './palette';
@@ -13,9 +13,9 @@ const spectrumListeners = new Set<{ bands: number; cb: SpectrumListener }>();
 const waveListeners = new Set<{ samples: number; cb: SpectrumListener }>();
 let state: PlayerSnapshot | null = null;
 let solid = true;
-/** skinamp.storage: the player sends it before the first state; set/remove update it here at once. */
+/** skinamp.storage: sent before the first state; set/remove update it here at once. */
 let stored: Record<string, string> = Object.create(null);
-/** YouTube Music is turned on (the player says so after 'ready', and when it changes). */
+/** YouTube Music is on (sent after 'ready' and on change). */
 let ytMusicOn = false;
 let navidromeOn = false;
 /** skinamp.library calls waiting for the player's answer. */
@@ -195,10 +195,9 @@ document.addEventListener('mousemove', (e) => {
 
 // ── window dragging: mousedown on anything with data-drag moves the window ──
 /**
- * Moves the window the mousedown happened in (the main one or one from window.open) with the
- * mouse. With `move`, nothing moves by itself: `move(x, y)` gets the window's proposed top-left
- * in screen coordinates on every mouse move, and the skin places its windows (to snap them, or
- * to move several together).
+ * Moves the window the mousedown happened in with the mouse. With `move`, nothing moves by
+ * itself: `move(x, y)` gets the proposed top-left in screen coordinates on every mouse move, and
+ * the skin places its windows (to snap them, or move several together).
  */
 function startDrag(e: MouseEvent, move?: (x: number, y: number) => void): void {
   if (e.button !== 0) return;
@@ -220,15 +219,14 @@ function startDrag(e: MouseEvent, move?: (x: number, y: number) => void): void {
   };
   const drag = { move: () => {}, end: up };
   activeDrag = drag;
-  // Captured: a skin that stops mouseups from bubbling (its own controls) mustn't leave the
-  // window following the mouse after the button is released.
+  // Captured, so a skin that stops mouseups from bubbling doesn't leave the window following the mouse.
   document.addEventListener('mousemove', onMove, true);
   document.addEventListener('mouseup', up, true);
 }
 /**
- * The drag in progress. A fast drag can leave the window before its mousemoves arrive, and
- * after that this frame gets no mouse events at all (not even the mouseup). So the player also
- * polls the cursor during a drag ('drag-pointer') and passes on the mouseup ('drag-up').
+ * The drag in progress. A fast drag can leave the window, after which this frame gets no mouse
+ * events at all (not even mouseup), so the player polls the cursor ('drag-pointer') and passes
+ * on the mouseup ('drag-up').
  */
 let activeDrag: { move: (screenX: number, screenY: number) => void; end: () => void } | null = null;
 function startOwnDrag(e: MouseEvent, view: Window, move?: (x: number, y: number) => void): void {
@@ -318,10 +316,9 @@ document.addEventListener('contextmenu', (e) => {
 });
 
 // ── video region: the player draws its <video> under the first visible [data-video] element ──
-// The region must stay transparent (the picture shows through it). Anything the skin
-// paints on top, such as controls, stays visible and clickable.
-// In one of the skin's own windows the player can't put its <video> under the region, so it
-// sends the picture there instead, frame by frame, drawn into a canvas in the region.
+// The region must stay transparent; anything painted on top stays visible and clickable.
+// In the skin's own windows the player can't put its <video> under the region, so it sends
+// the frames there, drawn into a canvas in the region.
 let lastRect = '';
 let lastFrames = '';
 let frameCanvas: HTMLCanvasElement | null = null;
@@ -436,10 +433,9 @@ function trackMilkdropRegion(): void {
 requestAnimationFrame(trackMilkdropRegion);
 
 // ── YouTube Music inside the skin (skinamp.library) ──
-// The panel (libraryPanel.ts) mounts into every [data-library] element, coloured by the
-// element's --library-* CSS variables (else its own colour, background and font). Ctrl+B /
-// right-click → YouTube Music → Browse in the skin calls the skin's onToggle handler, or
-// focuses the region's search box, or opens a window of the skin's own in the skin's colours.
+// The panel mounts into every [data-library] element, coloured by its --library-* CSS
+// variables (else its own colour, background and font). Ctrl+B calls the skin's onToggle
+// handler, or focuses the region's search box, or opens a skin-coloured window with the panel.
 
 function libCall(method: string, ...args: unknown[]): Promise<any> {
   const id = ++libSeq;
@@ -515,7 +511,7 @@ function openLibraryWindow(): boolean {
   const y = window.screenY;
   const w = api.window.open('library', { x, y, width, height }, 'YouTube Music');
   if (!w) return false;
-  // The skin's main window and its other windows (VLC's playlist and equalizer, K-Jöfol's playlist).
+  // Colours from the skin's main window and its other windows.
   const theme = paletteOfDocument(document, ...livePopups().filter(([n]) => n !== 'library').map(([, p]) => p.document));
   const d = w.document;
   d.body.style.cssText = 'margin:0;overflow:hidden;background:transparent';
@@ -876,10 +872,10 @@ const ready = () => {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(ready));
 else requestAnimationFrame(ready);
 
-// Debug runs (tests/sweep): where the play / pause / stop controls are (each with the title of
-// the window it's in, '' for the main one) and whether a press there reaches the skin.
-// Elements say what they are with data-action="play|pause|stop" (or a title of just that word);
-// runtimes whose controls aren't elements (drawn on a canvas) add a list as __skinampControlsExtra.
+// For skin sweeps: where the play / pause / stop controls are (with the title of their window,
+// '' for the main one) and whether a press there reaches the skin. Controls are elements with
+// data-action="play|pause|stop" (or a title of just that word); runtimes that draw controls on a
+// canvas add a list as __skinampControlsExtra.
 type DebugControl = { action: string; window: string; x: number; y: number };
 const CONTROL = /^(?:vlc\.)?(play|pause|stop)(?:\(\))?$/i;
 Object.defineProperty(window, '__skinampDebug', {

@@ -1,8 +1,7 @@
 // Runtime for imported K-Jöfol skins (.kjofol / .zip).
 //
-// The importer (src/renderer/skins/import/kjofol.ts) reads the skin's .rc files, turns the
-// bitmaps into PNGs (magenta = transparent), crops what each control needs and writes
-// window.KJ (KjConfig). This file, bundled, draws it and talks to the player only through
+// The importer hands over window.KJ (KjConfig): the skin's .rc files read, bitmaps cropped
+// per control (magenta = transparent). This draws it and talks to the player only through
 // the skinamp SDK, like any hand-written native skin. Behaviour follows K-Jöfol as
 // re-implemented by Noatun's K-Jöfol loader:
 //   - seek bar, volume and pitch knobs use a grey "value map": each grey pixel's level
@@ -12,8 +11,8 @@
 //     and scrolling when long
 //   - the dock-mode and window-shade layouts replace the main one (DockModeButton /
 //     UnDockModeButton; double-clicking the background toggles window shade). Noatun's dock
-//     mode follows other applications' windows; here it is just the compact layout (on
-//     purpose: that needs a native module per OS and is impossible on Wayland).
+//     mode follows other applications' windows; here it is just the compact layout, since
+//     that needs a native module per OS and is impossible on Wayland.
 //   - the playlist window (PlaylistButton) opens below the main window
 //   - clicking the analyzer cycles spectrum → oscilloscope → off
 //   - pitch is playback speed, 0.8–1.2 (Noatun's range); clicking the pitch text resets it
@@ -119,7 +118,7 @@ declare global {
 
 const cfg = window.KJ;
 const sk = window.skinamp;
-// Packages from importer v2 have no fonts.pitch etc.; the main config is always a mode.
+// Older packages have no fonts.pitch etc.; the main config is always a mode.
 const app = document.createElement('div');
 app.id = 'app';
 document.body.appendChild(app);
@@ -470,8 +469,8 @@ async function setupSeek(m: KjMode, gen: number): Promise<void> {
     g.putImageData(out, 0, 0);
   };
   let dragging: number | null = null;
-  // The seek region is a big rectangle (K-Jöfol's default skin: 209 × 105 px, over the analyzer
-  // and the text windows), but only its map pixels seek. The canvas ignores the mouse; presses
+  // The seek region can be a big rectangle (over the analyzer and the text windows in the
+  // default skin), but only its map pixels seek. The canvas ignores the mouse; presses
   // on the bare background that land on a map pixel seek, everything else reaches its control.
   g.canvas.style.pointerEvents = 'none';
   const local = (e: MouseEvent) => {

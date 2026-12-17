@@ -1,7 +1,6 @@
 // Pure parts of the VLC skins2 engine, shared by the .vlt importer (static preview) and the
-// runtime (src/skin-runtimes/vlc.ts): the package config types, VLC's control-placement
-// rules, boolean variable expressions, Bézier slider paths and text variables.
-// Behaviour follows VLC's skins2 module (builder.cpp, position.cpp, bezier.cpp, var_text.cpp).
+// runtime. Behaviour follows VLC's skins2 module (builder.cpp, position.cpp, bezier.cpp,
+// var_text.cpp).
 
 // ───────────── package config (window.VLT) ─────────────
 

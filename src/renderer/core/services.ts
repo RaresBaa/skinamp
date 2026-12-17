@@ -1,5 +1,5 @@
-// Which online services are on (right-click → Settings), for parts of the renderer that come and
-// go with the skin. One IPC listener for the whole run; skins subscribe and unsubscribe here.
+// Which online services are on. One IPC listener for the whole run; skins come and go, so they
+// subscribe and unsubscribe here.
 import type { ServiceSettings } from '../../shared/api';
 
 let current: ServiceSettings = { ytMusic: false, navidrome: false };

@@ -124,7 +124,7 @@ async function session(skinPath) {
   const profile = join(work, `profile-${Date.now()}`);
   const env = { ...process.env, SKINAMP_LOG: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
-  // SWEEP_ELECTRON_ARGS: extra switches, e.g. software WebGL for a display without a GPU (see FINDINGS.md).
+  // SWEEP_ELECTRON_ARGS: extra switches, e.g. software WebGL for a display without a GPU.
   const extra = (process.env.SWEEP_ELECTRON_ARGS ?? '').split(' ').filter(Boolean);
   const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []), ...extra, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--skin=${skinPath}`, '--autoplay', TRACK], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const stdout = [];
@@ -277,10 +277,9 @@ async function captureWindows(s, main, dir, tag) {
 
 // ---- do the controls work? ----
 /**
- * Finds the skin's play / pause / stop controls (each engine says where they are: see
- * debugControls in the WMP runtime and __skinampDebug in the skin SDK), presses pause (or stop)
- * with a real mouse event in its window and checks the player paused, then presses play.
- * Also asks the window whether a press there would reach it or fall through to the desktop.
+ * Finds the skin's play / pause / stop controls (each engine lists them), presses pause (or
+ * stop) with a real mouse event and checks the player paused, then presses play. Also asks the
+ * window whether a press there would reach it or fall through to the desktop.
  */
 async function testControls(s, main) {
   const state = () => main.evaluate('window.skinampPlayer?.state');
@@ -292,7 +291,7 @@ async function testControls(s, main) {
     if (info && !info.__error) pages.push({ c, ...info });
   }
   const found = [];
-  // Listed again before each press: a skin may show play only once paused (holiday_skin).
+  // Listed again before each press: a skin may show play only once paused.
   const discover = async () => {
     found.length = 0;
     // WMP: the runtime in the player page lists them by view window (null = main).

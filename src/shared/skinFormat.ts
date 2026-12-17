@@ -1,4 +1,4 @@
-// The native skin package format (.skinamp). See SKIN_FORMAT.md.
+// The native skin package format (.skinamp).
 //
 // A .skinamp file is a zip archive with a `skin.json` manifest at its root. The manifest
 // names an *engine* that knows how to run the rest of the package:

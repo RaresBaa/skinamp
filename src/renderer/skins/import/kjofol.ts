@@ -1,15 +1,5 @@
-// Imports a K-Jöfol skin (.kjofol, .zip or a tarball: bitmaps plus .rc text files) into the native
-// .skinamp format, as an html-engine skin:
-//   - the main .rc file, and the dock-mode (.dck) and window-shade (.wsh) files it names,
-//     become html/config.js (window.KJ, see KjConfig); `IncludeRCFile` is followed
-//   - bitmaps become PNGs; pure magenta (255, 0, 255) becomes transparent, which also
-//     shapes the window
-//   - each button's pressed look is cropped from its BackgroundImagePressedN
-//   - the seek, volume and pitch "value maps" (grey levels) are cropped to their controls
-//   - the playlist window (PlaylistBmp, PlaylistWindow…) keeps its own background and buttons
-//   - html/kjofol.js is the shared runtime (src/skin-runtimes/kjofol.ts)
-// Nothing from the skin is executed: it is only pictures and coordinates.
-// The .rc format is described in kjofolRc.ts.
+// Imports a K-Jöfol skin (.kjofol, .zip or tarball) as an html-engine skin: the .rc files become
+// window.KJ, and bitmaps become PNGs with pure magenta transparent, which also shapes the window.
 import { unpackArchive } from '../../../shared/archive';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';
@@ -22,7 +12,7 @@ import { encodePng, type ImportResult } from './wmz';
 
 export const KJOFOL_IMPORTER = 'skinamp-kjofol@3';
 
-/** Character rows of K-Jöfol's bitmap fonts (as Noatun's kjfont.cpp lays them out). */
+/** Character rows of K-Jöfol's bitmap fonts (as Noatun lays them out). */
 const TEXT_ROWS = ['abcdefghijklmnopqrstuvwxyz"@', "0123456789;_:()-'!_+\\/[]*&%.=$#", 'åöä?*,'];
 const TIME_ROWS = ['0123456789: '];
 const VOLUME_ROWS = ['0123456789% '];

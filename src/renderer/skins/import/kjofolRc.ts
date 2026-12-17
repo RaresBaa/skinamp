@@ -1,5 +1,4 @@
-// Parser for K-Jöfol .rc files (see kjofol.ts). Kept apart so tests can load it without
-// the bundled skin runtime.
+// Parser for K-Jöfol .rc files, kept apart so tests can load it without the bundled skin runtime.
 //
 // The format, as K-Jöfol and Noatun's K-Jöfol loader read it: one `Key arg arg…` per line,
 // case-insensitive, `#` starts a comment line, and a repeated key replaces the earlier one
@@ -19,7 +18,7 @@ export interface Rc {
 
 /**
  * Parses an .rc file. `IncludeRCFile name` reads another file in place (K-Jöfol's default skin
- * keeps its playlist window in kjofol.pl); `include` returns that file's text.
+ * keeps its playlist window in a separate file); `include` returns that file's text.
  */
 export function parseRc(src: string, include?: (name: string) => string | undefined, depth = 0): Rc {
   const lines = new Map<string, RcLine>();

@@ -1,6 +1,5 @@
 // Reads compiled MAKI scripts (.maki), the bytecode of Winamp 3 / 5 modern skins. The format was
-// reverse engineered by the Webamp project (MIT; packages/webamp-modern/src/maki/maki-bytecode.md):
-// header, class GUIDs, methods, variables, string constants, event bindings, code. All little endian.
+// reverse engineered by the Webamp project (MIT). All little endian.
 import table from './makiClasses.json';
 
 export type MakiType = 'i' | 'f' | 'b' | 's' | 'o' | '';
@@ -49,7 +48,7 @@ export interface MakiInstr {
 
 export interface MakiScript {
   version: number;
-  /** Class GUIDs, in the key format of makiClasses.json. */
+  /** Class GUIDs, in the class table's key format. */
   classes: string[];
   methods: MakiMethod[];
   variables: MakiVariable[];
@@ -124,7 +123,7 @@ class Reader {
 
 const hex8 = (n: number) => n.toString(16).padStart(8, '0');
 
-/** The GUID as written in the file (four u32s), in makiClasses.json's key format. */
+/** The GUID as written in the file (four u32s), in the class table's key format. */
 function guidKey(r: Reader): string {
   const raw = hex8(r.u32()) + hex8(r.u32()) + hex8(r.u32()) + hex8(r.u32());
   return raw.replace(/(........)(....)(....)(..)(..)(..)(..)(..)(..)(..)(..)/, '$1$3$2$7$6$5$4$11$10$9$8').toLowerCase();

@@ -7,16 +7,13 @@ import type { BrowserWindow } from 'electron';
 /**
  * Linux/X11 window moves that the window manager doesn't pull back on screen.
  *
- * KWin keeps a window that its program moves (a plain ConfigureWindow, which is what Electron's
- * setPosition sends) inside the screen, so a skin dragged by its own code can't hang off an
- * edge: Ice's video window, with its empty drawer space below the art, stops well short of the
- * bottom. Moves requested the way pagers and taskbars do (_NET_MOVERESIZE_WINDOW, source
- * "tool") aren't limited. Electron has no API for that client message, so this speaks just
- * enough of the X11 protocol to send it: connect, intern one atom, SendEvent to the root.
+ * KWin keeps a window moved by its own program (a plain ConfigureWindow, as setPosition sends)
+ * inside the screen, so a skin can't be dragged partly off an edge. Moves requested the way
+ * pagers do (_NET_MOVERESIZE_WINDOW, source "tool") aren't limited. Electron has no API for that
+ * client message, so this speaks just enough X11 to send it.
  *
- * x11Move() returns false until the connection is up (and for good if it can't be made, or the
- * window manager doesn't list _NET_MOVERESIZE_WINDOW in _NET_SUPPORTED: with no window manager,
- * as in Xvfb, nobody would act on the message); the caller then moves the window the usual way.
+ * x11Move() returns false until the connection is up, and for good if it can't be made or the
+ * window manager doesn't support _NET_MOVERESIZE_WINDOW; the caller then moves the window itself.
  */
 
 let sock: Socket | null = null;

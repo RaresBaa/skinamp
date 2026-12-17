@@ -1,6 +1,4 @@
-// The skin library browser: a normal (framed) window listing the library's skins with
-// their previews. Picking one asks the main window to load it, through the same path as
-// the context menu's Skins submenu.
+// The skin library browser: a framed window listing the library's skins with previews.
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';

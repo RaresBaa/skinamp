@@ -37,8 +37,7 @@ export const elementOfDom = new WeakMap<Element, WElement>();
 
 const isBlank = (v: unknown) => typeof v === 'string' && !v.trim();
 
-// Views may live in other windows (other JS realms for DOM classes), so DOM type
-// checks use duck typing instead of `instanceof`.
+// Views may live in other windows (other JS realms), so DOM type checks are duck-typed.
 const isElementNode = (t: unknown): t is Element => !!t && (t as Node).nodeType === 1;
 const isMouseEvent = (e: unknown): e is MouseEvent => !!e && typeof (e as MouseEvent).clientX === 'number';
 const isKeyEvent = (e: unknown): e is KeyboardEvent => !!e && typeof (e as KeyboardEvent).keyCode === 'number' && !isMouseEvent(e);
@@ -170,7 +169,7 @@ export class WElement {
   get explicitHeight(): number | undefined { return this._height; }
   set width(v: unknown) {
     const old = this.width;
-    // width="" (MSN's EQ sliders) means unset: the element's natural size, not 0.
+    // width="" means unset: the element's natural size, not 0.
     this._width = isBlank(v) ? undefined : Math.max(0, num(v));
     this.applyBox();
     this.invalidate();
@@ -298,9 +297,8 @@ export class WElement {
   }
 
   /**
-   * Clipping colours of enclosing views/subviews. WMP drew skins into color-keyed layered
-   * windows, so a pixel in the clipping colour is transparent no matter which image drew
-   * it; skins rely on this (e.g. button-group art cut from a pure-red background).
+   * Clipping colours of enclosing views/subviews. WMP drew skins into color-keyed layered windows,
+   * so a pixel in the clipping colour is transparent whichever image drew it.
    */
   protected inheritedKeys(): (RGB | null)[] {
     const keys: (RGB | null)[] = [];
@@ -417,9 +415,8 @@ export class WElement {
 }
 
 /**
- * Names an element exposes unqualified inside its own handlers. Deliberately a whitelist
- * (plus the element's own attribute names): our internal members (render, destroy,
- * state…) must never shadow skin functions with the same name.
+ * Names an element exposes unqualified inside its own handlers. A whitelist (plus its attribute
+ * names) so internal members (render, destroy…) never shadow skin functions of the same name.
  */
 const SCOPE_NAMES = new Set(
   ('id left top width height visible enabled alphablend zindex tooltip uptooltip cursor value min max ' +
@@ -528,9 +525,8 @@ export class SurfaceElement extends WElement {
   }
 
   /**
-   * A subview with no size and no picture is as big as its children: Disney_Mix_Central's time
-   * digits sit in sized boxes inside one. Text without a size counts for nothing, so a bare
-   * container of strings stays empty and hidden (Disney's tooltip strings in `locSub`).
+   * A subview with no size and no picture is as big as its children. Text without a size counts
+   * for nothing, so a bare container of strings stays empty and hidden.
    */
   private childExtent(axis: 'x' | 'y'): number {
     if (!(this instanceof SubviewElement)) return 0;
@@ -578,21 +574,16 @@ export class SurfaceElement extends WElement {
     const img = g.getImageData(0, 0, w, h);
 
     // Region clipping: everything outside the region is fully transparent, children included.
-    // A view whose region comes out empty gets none (the window stays whole; the background is
-    // still keyed): Gorillaz tiles an all-clipping-colour background and draws everything with
-    // subviews, which an empty region would hide.
+    // A view whose region comes out empty gets none (the background is still keyed): some skins
+    // tile an all-clipping-colour background and draw everything with subviews.
     let mask = this.regionMask(w, h, bg, clipKey, hasClipImage);
     if (mask && this instanceof ViewElement && !mask.includes(1)) mask = undefined;
-    // A subview's transparencyColor also clips its children to the rest of its picture: Ice's
-    // Clip.png draws nothing (transparent inside the glass, the key colour outside) and is there
-    // only to trim the frost; Josie's visualization is round only thanks to its black disc.
-    // Not when a child sits behind the picture (zIndex < 0): it's meant to show through the
-    // holes (Beck's visualization screen, in the hole of its body). An effect behind it is
-    // still clipped: Bionic Dot's visMask is a white blob whose zIndex -15 visualization fills
-    // the whole box, and shows (and takes presses) only inside the blob. Hidden texts don't count
-    // (Plasma Ball keeps its tooltip strings in zIndex -2 texts). And only when the picture is
-    // just a shape, i.e. its children cover what it draws: Gorillaz's head is a real picture
-    // and its ears are child subviews beside it, over the key colour, and WMP shows them.
+    // A subview's transparencyColor also clips its children to the rest of its picture: skins use
+    // such pictures only to shape their children (a round visualization behind a black disc).
+    // Not when a child sits behind the picture (zIndex < 0), meant to show through its holes, unless
+    // it's an effect: a mask can shape a visualization behind it. Hidden texts don't count. And only
+    // when the picture is just a shape, i.e. its children cover what it draws: WMP shows child
+    // subviews beside a real picture, over the key colour.
     if (
       !mask &&
       this instanceof SubviewElement &&
@@ -669,10 +660,8 @@ export class SurfaceElement extends WElement {
   }
 
   /**
-   * Whether the children's boxes (hidden ones too: Josie's visualization starts hidden) cover
-   * nearly all of the region the picture draws, so the picture only gives them their shape.
-   * Pixels that draw nothing (alpha 0, as in Ice's Clip.png, or past the picture's edge) don't
-   * need covering.
+   * Whether the children's boxes (hidden ones too) cover nearly all of the region the picture
+   * draws, so the picture only gives them their shape. Pixels that draw nothing needn't be covered.
    */
   private childrenCover(region: Uint8Array, w: number, h: number): boolean {
     const raw = this.ctx.res.image(this._backgroundImage);
@@ -694,8 +683,7 @@ export class SurfaceElement extends WElement {
         if (raw) {
           const sx = this._tiled ? x % raw.width : x;
           const sy = this._tiled ? y % raw.height : y;
-          // Beyond the picture (Hard_Boiled's 150×145 shell mask in a 190×253 subview) or a
-          // transparent pixel of it: nothing drawn there.
+          // Beyond the picture, or a transparent pixel of it: nothing drawn there.
           if (sx >= raw.width || sy >= raw.height || raw.data[(sy * raw.width + sx) * 4 + 3] === 0) continue;
         }
         drawn++;
@@ -743,15 +731,14 @@ export class ViewElement extends SurfaceElement {
     super(ctx, node);
     this.dom.classList.add('wmp-view');
   }
-  /** The view's key handlers get the window's keys (runtime.ts), whatever has focus. */
+  /** The view's key handlers get the window's keys, whatever has focus. */
   protected override wireKeys(): void {}
-  // VIEW has no visible attribute: the window shows whatever it says. gnome.wmz has
-  // visible="false" on its view and nothing that ever shows it, so WMP must ignore it.
+  // WMP ignores a VIEW's visible attribute: skins set visible="false" on views nothing ever shows.
   override get visible(): boolean { return true; }
   override set visible(_v: unknown) {}
 
-  // No size and no background: an invisible "controller" view (e.g. Halo 2's controlView)
-  // that only runs script and opens the real views.
+  // No size and no background: an invisible "controller" view that only runs script and opens
+  // the real views.
   protected override naturalWidth() {
     return super.naturalWidth();
   }
@@ -908,7 +895,7 @@ export class ButtonElement extends ButtonBase {
 
   override render(): void {
     const name = this.imageFor(this.state);
-    // No transparencyColor: magenta is see-through all the same (see ButtonGroupElement.render).
+    // No transparencyColor: magenta is see-through all the same, as in button groups.
     const key = this.transparencyColor ? parseColor(this.transparencyColor) : ([255, 0, 255] as RGB);
     const keys = [key, parseColor(this.clippingColor), ...this.inheritedKeys()];
     const bmp = this.ctx.res.keyed(name, keys);
@@ -917,8 +904,8 @@ export class ButtonElement extends ButtonBase {
       this.fallback = undefined;
       this.canvas.style.display = '';
       putBitmap(this.canvas, bmp, this.width, this.height);
-      // transparencyColor only stops pixels being drawn; they still take the mouse (Grinch's
-      // buttons are all transparencyColor over art in the background, with a hover image).
+      // transparencyColor only stops pixels being drawn; they still take the mouse (skins put such
+      // buttons over art in the background).
       if (this.transparencyColor) {
         const hit = this.ctx.res.keyed(name, [parseColor(this.clippingColor), ...this.inheritedKeys()]);
         if (hit) putHitMask(this.canvas, hit);
@@ -1118,8 +1105,7 @@ export class ButtonGroupElement extends WElement {
     this.regions ??= this.computeRegions();
     const res = this.ctx.res;
     // Without a transparencyColor, magenta is still see-through: the SDK lists no default, but
-    // published skins (Age of Mythology, Darkling, Back to the Future…) ship button-group images
-    // on a #FF00FF background with no key and look right in WMP.
+    // published skins ship button-group images on #FF00FF with no key and look right in WMP.
     const key = this.transparencyColor ? parseColor(this.transparencyColor) : ([255, 0, 255] as RGB);
     const keys = [key, parseColor(this.clippingColor), ...this.inheritedKeys()];
     const out = new ImageData(w, h);
@@ -1168,8 +1154,8 @@ export class ButtonGroupElement extends WElement {
   }
 
   /**
-   * Button groups stacked on the same spot (Back to the Future has two identical ones, each with
-   * half the buttons): a point that isn't one of this group's buttons belongs to the group below.
+   * Button groups may be stacked on the same spot, each with some of the buttons: a point that
+   * isn't one of this group's buttons belongs to the group below.
    */
   private groupBelow(e: MouseEvent): ButtonGroupElement | undefined {
     let past = false;
@@ -1281,7 +1267,7 @@ export class SliderElement extends WElement {
   thumbDisabledImage = '';
   disabledImage = '';
   transparencyColor = '';
-  /** Keyed out of every slider picture too (springflower's volume bar is red around its wedge). */
+  /** Keyed out of every slider picture too (a bar may be drawn on the key colour). */
   clippingColor = '';
   borderSize = 0;
   tiled = false;
@@ -1302,8 +1288,8 @@ export class SliderElement extends WElement {
     this.fg.className = 'wmp-slider-fg';
     this.thumb.className = 'wmp-slider-thumb';
     d.append(this.bg, this.fg, this.thumb);
-    // A slider takes presses anywhere in its box, painted or not (Grinch's seek bar is just a
-    // thumb over art in the background, with see-through corners).
+    // A slider takes presses anywhere in its box, painted or not (a seek bar may be just a thumb
+    // over art in the background).
     d.classList.add('wmp-solid');
     return d;
   }
@@ -1413,9 +1399,8 @@ export class SliderElement extends WElement {
   }
 
   /**
-   * How close the thumb's centre comes to either end. borderSize is that distance in WMP (most
-   * skins set it to half the thumb: Beck's 95 px video sliders with a 32 px thumb and border 16,
-   * 9SeriesDefault's EQ); a smaller border still keeps the thumb inside the slider.
+   * How close the thumb's centre comes to either end. In WMP that's borderSize (most skins set it
+   * to half the thumb); a smaller border still keeps the thumb inside the slider.
    */
   private thumbMargin(thumb: number): number {
     return Math.max(num(this.borderSize), thumb / 2);
@@ -1540,8 +1525,8 @@ export class CustomSliderElement extends WElement {
 
   override render(): void {
     const img = this.ctx.res.keyed(this.image, [parseColor(this.transparencyColor), ...this.inheritedKeys()]);
-    // One frame is positionImage's size when there is one (Ice's EQ: 5x65 frames in a 5x715
-    // strip, on sliders declared 20x140); else the element's.
+    // One frame is positionImage's size when there is one (frames can be smaller than the
+    // declared slider); else the element's.
     const pos = this.ctx.res.image(this.positionImage);
     const w = Math.round(pos?.width ?? this.width);
     const h = Math.round(pos?.height ?? this.height);
@@ -1614,9 +1599,8 @@ export class CustomSliderElement extends WElement {
 // ───────── text ─────────
 
 /**
- * Windows symbol fonts that skins draw buttons with (Colorchooser's transport is Webdings text:
- * " 4 " is play). Other systems don't have them, so their media and window glyphs are drawn as
- * Unicode symbols in an ordinary font instead.
+ * Windows symbol fonts that skins draw buttons with (in Webdings, " 4 " is play). Other systems
+ * lack them, so their media and window glyphs are drawn as Unicode symbols instead.
  */
 const SYMBOL_FONTS: Record<string, Record<string, string>> = {
   webdings: {
@@ -1768,8 +1752,8 @@ export class VideoElement extends WElement {
   private _bg = 'black';
   maintainAspectRatio = true;
   shrinkToFit = true;
-  // WMP defaults this to false (small videos stay at their native size). We default to
-  // filling the area, which is what people expect today; skins that say false get WMP's look.
+  // WMP defaults this to false (small videos stay native size); filling the area is what people
+  // expect today. Skins that say false get WMP's look.
   stretchToFit = true;
   /** Percent of the native size. Applied only when the video isn't shrunk or stretched to fit. */
   zoom = 100;
@@ -1777,9 +1761,8 @@ export class VideoElement extends WElement {
   get fullScreen(): boolean { return this.ctx.core.fullscreen; }
   set fullScreen(v: unknown) { this.ctx.core.requestFullscreen(v === true || v === 'true' || v === 1); }
 
-  // Skins often have several VIDEO elements (a hidden one in the main view that only
-  // fires onvideostart, a real one in a video window), so each one mirrors the single
-  // playback element onto its own canvas instead of re-parenting it.
+  // Skins often have several VIDEO elements (e.g. a hidden one that only fires onvideostart), so
+  // each mirrors the single playback element onto its own canvas instead of re-parenting it.
   private canvas!: HTMLCanvasElement;
   private raf = 0;
 
@@ -1845,8 +1828,8 @@ export class VideoElement extends WElement {
   }
 }
 
-// MilkDrop (Butterchurn, see skins/html/milkdrop.ts) stands in for WMP's own plug-in
-// visualizations; its presets are the effect's presets. The chosen effect is remembered.
+// MilkDrop (Butterchurn) stands in for WMP's own plug-in visualizations; its presets are the
+// effect's presets. The chosen effect is remembered.
 const EFFECT_TYPES = ['Bars', 'Ocean Mist', 'Scope', 'MilkDrop'];
 const MILKDROP = EFFECT_TYPES.indexOf('MilkDrop');
 const EFFECT_KEY = 'wmp.effect';
@@ -1877,7 +1860,7 @@ export class EffectsElement extends WElement {
   fullScreen = false;
   private _clippingImage = '';
   private _clippingColor = '';
-  /** Shapes the effect (holiday_skin's snow globe): see applyClip(). */
+  /** Shapes the effect (e.g. into a snow globe): see applyClip(). */
   get clippingImage(): string { return this._clippingImage; }
   set clippingImage(v: unknown) { this._clippingImage = str(v); this.invalidate(); }
   get clippingColor(): string { return this._clippingColor; }
@@ -2028,7 +2011,7 @@ export class EffectsElement extends WElement {
       return;
     }
     if (!core.frequencies(this.bins)) return;
-    // Bars at least ~6 device px wide: small effect areas (Goo's is 63 px) get fewer bars.
+    // Bars at least ~6 device px wide, so small effect areas get fewer bars.
     const n = Math.max(4, Math.min(64, Math.floor(w / 6)));
     if (this.peaks.length !== n) this.peaks = new Float32Array(n);
     const bw = w / n;
@@ -2125,7 +2108,7 @@ export class EffectsElement extends WElement {
   }
 }
 
-/** The skin's PLAYLIST elements: their colours dress the YouTube Music panel (libraryWindow.ts). */
+/** The skin's PLAYLIST elements: their colours dress the YouTube Music panel. */
 export const livePlaylists = new Set<PlaylistElement>();
 
 export class PlaylistElement extends WElement {
@@ -2319,7 +2302,7 @@ export class EqualizerSettingsElement extends NonVisualElement {
     this._preset = 0;
   }
 }
-// gainLevel1 … gainLevel10 (and the WMP 11 alias gainLevel0-based "gain" isn't used by skins).
+// gainLevel1 … gainLevel10 (skins don't use WMP 11's 0-based alias).
 for (let i = 1; i <= 10; i++) {
   Object.defineProperty(EqualizerSettingsElement.prototype, `gainLevel${i}`, {
     get(this: EqualizerSettingsElement) {

@@ -1,6 +1,4 @@
-// Per-window behaviour shared by every skin: dragging by the skin body, letting clicks
-// fall through the transparent parts of a non-rectangular window, and the context menu.
-// One WindowShell exists per OS window (the main window, plus one per extra skin view).
+// Dragging, click-through on transparent parts, and the context menu, one per OS window.
 
 export type HitTest = (x: number, y: number) => boolean;
 
@@ -8,7 +6,7 @@ export type HitTest = (x: number, y: number) => boolean;
 let debugInput = false;
 export function setInputDebug(on: boolean): void {
   debugInput = on;
-  // Debug runs: the skin sweep (tests/sweep) asks each window where it takes clicks.
+  // The skin sweep asks each window where it takes clicks.
   if (on) (window as unknown as { skinampHitTest: (target: string | null, x: number, y: number) => boolean | null }).skinampHitTest = (target, x, y) => shells.get(target)?.hitTestAt(x, y) ?? null;
 }
 
@@ -34,10 +32,8 @@ export class WindowShell {
       win.addEventListener(type, fn as EventListener);
       this.offs.push(() => win.removeEventListener(type, fn as EventListener));
     };
-    // While solid, normal mousemoves decide when to become click-through. While
-    // click-through the page gets no events at all; the main process polls the cursor
-    // and calls probe() instead. (Don't react to mouseleave: turning click-through on
-    // itself makes Chromium report a leave, which used to flip it straight back off.)
+    // While click-through the page gets no events; the main process polls the cursor and calls
+    // probe() instead. Ignore mouseleave: turning click-through on makes Chromium report one.
     on('mousemove', (e) => {
       this.lastX = e.clientX;
       this.lastY = e.clientY;

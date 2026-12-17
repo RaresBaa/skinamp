@@ -1,18 +1,13 @@
 // Preload of the hidden music.youtube.com page that plays YouTube Music tracks for the player.
 // It runs in an isolated world, so YouTube's scripts can't reach it or the IPC channel. It:
-//  - follows the page's <video> element and reports its state, position and duration;
-//  - routes its audio through the player's 10-band EQ, preamp and balance, and an analyser
-//    whose frames feed the skins' visualizers (Web Audio; YouTube plays through MediaSource,
-//    so the audio is same-origin and readable);
-//  - streams the picture of music videos (and ads) to the player over a local WebRTC
-//    connection, so skins show it where they show local videos;
-//  - loads videos with the page's own player API and stops YouTube Music from moving on to
-//    tracks of its own queue: the player's playlist decides what plays next;
-//  - as the standby page (gapless, see main/ytmusic/player.ts): holds the player's next track
-//    loaded and paused at its start, muted, until it's told to play it. An ad that comes up
-//    there is paused too, and plays as usual once this page is the one playing.
-// Ads play like they do on the site and are never blocked; YouTube's own "Skip ad" button is
-// pressed as soon as YouTube shows it (ads it doesn't offer to skip play to the end).
+//  - reports the <video>'s state, position and duration;
+//  - routes its audio through the player's EQ, preamp, balance and visualizer analyser
+//    (YouTube plays through MediaSource, so the audio is same-origin and readable);
+//  - streams the picture to the player over local WebRTC, so skins show it like local video;
+//  - stops YouTube Music moving on through its own queue: the player's playlist decides;
+//  - as the gapless standby page, holds the next track paused and muted until told to play
+//    (ads there wait too).
+// Ads are never blocked; YouTube's own "Skip ad" button is pressed as soon as it shows.
 import { ipcRenderer, webFrame } from 'electron';
 import type { YtPlayerCommand, YtPlayerStatus, YtVideoSignal } from '../shared/ytmusic';
 
@@ -96,8 +91,7 @@ let capturedAt = 0;
 
 /**
  * The <video>'s picture as a track. A capture stops getting frames when YouTube swaps the
- * element's media (an ad, then the song) while its track still says 'live', so new media
- * (see attach) drops it, and so does a track that ended.
+ * element's media while its track still says 'live', so new media drops it, as does an ended track.
  */
 function pictureTrack(): MediaStreamTrack | null {
   const v = video;
@@ -187,22 +181,20 @@ let contentPos = 0;
 let contentDur = 0;
 
 /**
- * At the end of a track YouTube Music often goes straight into the ads of its own next
- * video, and the <video> element never fires 'ended'. An ad right at the end = track over.
+ * At a track's end YouTube Music often goes straight into the ads of its own next video
+ * without 'ended' firing. An ad right at the end = track over.
  */
 function checkEndedByAd(): void {
   if (!isAd()) {
     const v = video;
     if (v && Number.isFinite(v.duration) && v.duration > 0) {
-      // While YouTube swaps an ad in, the element can already carry the ad's time and length
-      // before the page marks it as an ad: only trust samples of the same media (or of
-      // something that has clearly been playing for a while, i.e. a different track).
+      // The element can carry an ad's time and length before the page marks it as an ad: only
+      // trust samples of the same media (or of something clearly playing for a while).
       if (!contentDur || Math.abs(v.duration - contentDur) < 1 || v.currentTime > 3) {
         contentPos = v.currentTime;
         contentDur = v.duration;
       }
-      // The track's last moments: end it here, before YouTube Music swaps in ads or its own
-      // next video (which it often does without the element ever firing 'ended').
+      // End it here, before YouTube Music swaps in ads or its own next video.
       if (wantPlay && lastState === 'playing' && v.duration > 5 && v.currentTime >= v.duration - 0.4) {
         wantPlay = false;
         contentPos = contentDur = 0;

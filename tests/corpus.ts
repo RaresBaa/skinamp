@@ -6,7 +6,7 @@ import { unzipSync } from 'fflate';
 import { decodeText, parseWms, type WmsNode } from '../src/renderer/skins/wmp/wmsParser';
 import { preprocessForCheck } from '../src/renderer/skins/wmp/script';
 
-// Keep in sync with ViewRuntime.createElement (src/renderer/skins/wmp/runtime.ts).
+// Keep in sync with ViewRuntime.createElement.
 const SUPPORTED = new Set([
   'THEME', 'VIEW', 'SUBVIEW', 'BUTTONGROUP', 'BUTTON', 'BUTTONELEMENT', 'IMAGEBUTTON', 'SLIDER', 'SEEKSLIDER',
   'VOLUMESLIDER', 'BALANCESLIDER', 'PROGRESSBAR', 'CUSTOMSLIDER', 'TEXT', 'CURRENTPOSITIONTEXT', 'DURATIONTEXT',

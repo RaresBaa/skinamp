@@ -1,4 +1,4 @@
-// Browser side of tests/harness/skinpage.mjs: runs the real importers on a raw skin file.
+// Browser side of the skin-page harness: runs the real importers on a raw skin file.
 import { readSkinPackage } from '../../src/shared/skinPackage';
 import { importKjofol, isKjofol } from '../../src/renderer/skins/import/kjofol';
 import { importVlt, isVlt } from '../../src/renderer/skins/import/vlt';

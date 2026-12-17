@@ -100,7 +100,7 @@ export class Vis extends GuiObj {
       g.imageSmoothingEnabled = false;
       g.fillStyle = cssColor(this.a.colorbandpeak, '#ccc');
       // One drawImage per bar: a fillRect per pixel row (thousands a frame on a big
-      // visualizer) swamped the GPU process with software GL, stalling the skin's windows.
+      // visualizer) swamps the GPU process under software GL.
       for (let i = 0; i < n; i++) {
         const h = Math.round(Math.min(1, this.bars[i] * 1.1) * H);
         this.peaks[i] = Math.max(h, (this.peaks[i] ?? 0) - 0.6);
@@ -427,8 +427,8 @@ export function notifyAll(obj: object, event: string, args: unknown[] = []): voi
 
 // ───── stand-ins for Winamp's own Wasabi elements ─────
 // Some skins use <Wasabi:StandardFrame:…>, <Wasabi:Button> or <Wasabi:TitleBar> without defining
-// them: Winamp supplied those from its own files, which aren't the skin's to ship (or ours). These
-// draw a plain frame / button instead, with the ids skins send parameters to.
+// them; Winamp supplied those from its own files. These draw a plain frame / button instead, with
+// the ids skins send parameters to.
 
 /** Content placement of each frame kind (x, y, w, h; w and h relative to the frame). */
 const FRAME_CONTENT: Record<string, [number, number, number, number]> = {

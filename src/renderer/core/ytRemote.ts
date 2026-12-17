@@ -1,5 +1,4 @@
-// The player's side of YouTube Music playback: a RemoteEngine over window.api.ytm, which the
-// main process relays to the hidden music.youtube.com page.
+// The main process relays window.api.ytm to a hidden music.youtube.com page.
 import type { YtPlayerApi } from '../../shared/api';
 import { ytmUrl, ytmVideoId } from '../../shared/ytmusic';
 import type { RemoteEngine, RemoteStatus } from './player';

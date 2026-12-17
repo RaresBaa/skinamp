@@ -1,6 +1,5 @@
-// Windows cursors (.cur, and the first frame of an animated .ani) → RGBA + hot spot.
-// Classic Winamp skins ship cursors (normal.cur, posbar.cur…). Chromium's CSS cursors don't
-// reliably accept .cur or .ani, so the importer turns each one into a PNG and keeps its hot spot.
+// Windows cursors (.cur, first frame of .ani) → RGBA + hot spot. Chromium's CSS cursors don't
+// reliably accept .cur or .ani, so Winamp skins' cursors are converted to PNG.
 
 export interface CursorImage {
   width: number;

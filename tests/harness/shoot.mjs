@@ -20,7 +20,7 @@ const chromePath =
     linux: 'google-chrome',
   }[process.platform];
 
-const FRAME = { x: 10, y: 10 }; // #frame offset in harness.html
+const FRAME = { x: 10, y: 10 }; // the harness page's #frame offset
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'skinamp-harness-'));
 const chrome = spawn(chromePath, [

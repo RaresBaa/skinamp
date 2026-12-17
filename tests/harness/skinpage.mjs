@@ -1,5 +1,5 @@
 // Imports a VLC / K-Jöfol / Winamp classic skin with the real importer (in headless Chrome), writes
-// the package next to a stub SDK (sdk-stub.js) and screenshots it after scripted mouse input.
+// the package next to a stub SDK and screenshots it after scripted mouse input.
 // Html-engine skins otherwise need Electron's skin:// protocol; this runs them as plain files.
 //
 // node tests/harness/skinpage.mjs <skin file> <out.png> [actions] [query]
@@ -8,7 +8,7 @@
 //            drag:x1:y1:x2:y2  wheel:x:y:dy  (coordinates relative to the page's top-left)
 //   query:   start state for the stub, e.g. "state=playing&tracks=5&cover=1"
 // Prints the import warnings, page errors and the commands the skin sent.
-// Run `npm run harness` first (it builds dist/harness/importer.js).
+// Run `npm run harness` first.
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

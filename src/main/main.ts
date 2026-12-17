@@ -32,26 +32,24 @@ const cliMedia = process.argv
 
 // Must happen before 'ready', in a single call.
 protocol.registerSchemesAsPrivileged([mediaScheme(), registerSkinScheme()]);
-// HTMLMediaElement.audioTracks, for switching between a file's audio tracks without ffmpeg.
+// HTMLMediaElement.audioTracks: switch a file's audio tracks without ffmpeg.
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
-// The media keys are ours (src/main/shortcuts.ts): Chromium's own handling would also pause the
-// playing element, or drive the hidden YouTube page's own queue.
-// WebRtcHideLocalIpsWithMdns: the hidden YouTube page streams its video to the player over a
-// local WebRTC connection; plain host addresses connect it without an mDNS lookup.
+// We handle media keys ourselves: Chromium's handling would also pause the playing element, or
+// drive the hidden YouTube page's own queue.
+// WebRtcHideLocalIpsWithMdns: the hidden YouTube page streams video to the player over local
+// WebRTC; plain host addresses connect without an mDNS lookup.
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,WebRtcHideLocalIpsWithMdns');
-// Linux under Wayland: start again on X11 (XWayland). Skins are free-floating, docked windows the
-// player places and drags itself; Wayland lets no app move its windows or know where they are
-// (every window sits at 0,0, drags and docking do nothing). The display backend is chosen before
-// this script runs, so appendSwitch is too late: it has to be on the command line.
-// --ozone-platform=wayland (or any --ozone-platform) keeps what was asked for. (process.argv, not
-// app.commandLine: Chromium adds the backend it picked to its own command line.)
+// Wayland: relaunch on X11 (XWayland). Skins place and drag their own windows, which Wayland
+// doesn't allow. The backend is chosen before this script runs, so appendSwitch is too late.
+// An explicit --ozone-platform is respected (checked in process.argv: Chromium adds its own pick
+// to app.commandLine).
 if (
   process.platform === 'linux' &&
   process.env.DISPLAY &&
   (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') &&
   !process.argv.some((a) => a.startsWith('--ozone-platform'))
 ) {
-  // An AppImage's own mount goes away with this process: start the AppImage file itself.
+  // An AppImage's mount goes away with this process.
   const execPath = process.env.APPIMAGE || process.execPath;
   app.relaunch({ execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
   app.exit(0);
@@ -152,8 +150,7 @@ function createWindow(): void {
       autoplayPolicy: 'no-user-gesture-required',
       // Skin scripts need eval (WMP skins carry JScript), so keep the page itself locked down.
       webSecurity: true,
-      // This window hosts the player and every skin view's scripts: keep timers and audio
-      // running at full rate even when its own view is hidden, tiny or minimized.
+      // This window runs the player and every skin view's scripts, even when hidden or minimized.
       backgroundThrottling: false,
     },
   });
@@ -170,18 +167,15 @@ function createWindow(): void {
   win.on('moved', saveWindowPosition);
 
   if (screenshotPath || process.env.SKINAMP_LOG === '1') {
-    // Smoke-test / debug mode: surface renderer logs in the terminal.
     win.webContents.on('console-message', (e) => console.log(`[renderer:${e.level}] ${e.message}`));
   }
 
   // No navigation away from the app, whatever a skin script tries.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  // Extra skin views (playlist, EQ, video panels…) are blank same-origin windows the
-  // renderer opens and fills itself, so all views share one player and one script world.
-  // Native skins open theirs the same way from their sandboxed frame ("skinwin:<mount>:<name>",
-  // skinamp.window.open): blank windows on the skin's own origin, filled by the skin's script.
-  // They belong to the main window, so they minimize with it and stay off the taskbar.
+  // Extra skin views are blank same-origin windows the renderer fills itself, so all views share
+  // one player and one script world. Native skins open theirs the same way ("skinwin:<mount>:<name>");
+  // those are parented to the main window so they minimize with it and stay off the taskbar.
   // Nothing else may open a window.
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
     const skinWindow = /^skinwin:[\w-]{1,64}:[\w-]{1,32}$/.test(frameName);
@@ -222,9 +216,9 @@ function createWindow(): void {
     });
   });
 
-  // The main window owns the player and all view scripts: when it goes, everything goes.
-  // destroy(), not close(): a page that asks before unloading (YouTube Music does while a song
-  // plays) would otherwise cancel the close, and with it the quit, and keep playing unseen.
+  // The main window owns the player and all view scripts, so closing it quits.
+  // destroy(), not close(): a page that asks before unloading (YouTube Music while playing)
+  // would cancel the quit and keep playing unseen.
   win.on('closed', () => {
     win = null;
     for (const bw of BrowserWindow.getAllWindows()) if (!bw.isDestroyed()) bw.destroy();
@@ -254,10 +248,7 @@ function createWindow(): void {
 function saveWindowPosition(): void {
   if (win && !win.isDestroyed() && !isFullscreenSized(win)) saveSettings({ windowPosition: win.getPosition() as [number, number] });
 }
-/**
- * 'moved' only fires for moves Windows makes itself, not for the setPosition calls skins drag
- * the window with: those save once the window has been still for a moment.
- */
+/** 'moved' doesn't fire for skin drags (setPosition), so those save once the window is still. */
 let positionSave: NodeJS.Timeout | undefined;
 function saveWindowPositionSoon(): void {
   clearTimeout(positionSave);
@@ -271,10 +262,9 @@ function isFullscreenSized(bw: BrowserWindow): boolean {
 }
 
 /**
- * While a window is click-through it gets no mouse events (Electron's `forward` option
- * doesn't deliver them reliably), so it could never become clickable again. Instead we
- * poll the cursor and hand its position to the renderer, which hit-tests the skin and
- * turns click-through off when the pointer is over a painted pixel.
+ * A click-through window gets no mouse events (Electron's `forward` option is unreliable), so
+ * it could never become clickable again. The cursor is polled instead; the renderer hit-tests
+ * the skin and turns click-through off over a painted pixel.
  */
 const pointerProbes = new Map<BrowserWindow, NodeJS.Timeout>();
 function startPointerProbe(bw: BrowserWindow, owner: Electron.WebContents, target: string | undefined): void {
@@ -348,7 +338,7 @@ function runAction(action: ShortcutAction, from: BrowserWindow | null): void {
   }
 }
 
-/** A menu item's accelerator hint (the keys themselves are handled by src/main/shortcuts.ts). */
+/** A menu item's accelerator hint only; the keys are handled by the global shortcuts. */
 const keys = (action: ShortcutAction): Partial<Electron.MenuItemConstructorOptions> => {
   const accelerator = shortcutFor(action);
   return accelerator ? { accelerator, registerAccelerator: false } : {};
@@ -593,16 +583,14 @@ function registerIpc(): void {
 
   const allWindows = () => [win, ...viewWindows.values()].filter((w): w is BrowserWindow => !!w && !w.isDestroyed());
 
-  // Fullscreen video (see 'win:fullscreen'): the main window's bounds to go back to, and the
-  // skin's windows hidden meanwhile.
+  // Fullscreen video: the main window's bounds to go back to, and the skin windows hidden meanwhile.
   let restoreBounds: Electron.Rectangle | null = null;
   let hiddenForFullscreen: BrowserWindow[] = [];
 
   ipcMain.on('win:set-size', (e, w: unknown, h: unknown, target: unknown) => {
     const bw = targetWindow(e, target);
     if (!bw || typeof w !== 'number' || typeof h !== 'number') return;
-    // While fullscreen, the skin's own size (it re-lays out when one of its windows opens or
-    // closes) is where fullscreen goes back to; applied now it shrank the fullscreen window.
+    // While fullscreen, a skin re-layout must not shrink the fullscreen window: keep it for later.
     if (bw === win && restoreBounds) {
       restoreBounds = { ...restoreBounds, width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) };
       return;
@@ -619,7 +607,7 @@ function registerIpc(): void {
     const r = (v: unknown) => Math.round(v as number);
     bw.setBounds({ x: r(x), y: r(y), width: Math.max(1, r(w)), height: Math.max(1, r(h)) });
     if (bw.isVisible()) return;
-    // While fullscreen (a window opened from the menu or a key), it shows when fullscreen ends.
+    // Opened while fullscreen: show it when fullscreen ends.
     if (restoreBounds) {
       if (!hiddenForFullscreen.includes(bw)) hiddenForFullscreen.push(bw);
     } else bw.showInactive();
@@ -645,7 +633,7 @@ function registerIpc(): void {
     }
     const [width, height] = bw.getSize();
     const to = { x: Math.round(x), y: Math.round(y), width, height };
-    // X11: a move KWin won't pull back on screen (see x11Move.ts).
+    // X11: a move KWin won't pull back on screen.
     const x11 = process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'x11';
     if (!x11 || !x11Move(bw, to.x, to.y, screen.getDisplayMatching(to).scaleFactor)) bw.setBounds(to);
     if (bw === win) saveWindowPositionSoon();
@@ -654,19 +642,18 @@ function registerIpc(): void {
   ipcMain.on('win:click-through', (e, ignore: unknown, target: unknown) => {
     const bw = targetWindow(e, target);
     if (!bw) return;
-    // Linux: the window's shape does the click-through (see inputShape.ts); ignoring the
-    // mouse there would leave it unclickable for good under XWayland.
+    // Linux: the input shape does click-through; ignoring the mouse would leave the window
+    // unclickable for good under XWayland.
     if (shapeClickThrough) return trackShape(bw);
-    // No `forward`: on Windows it installs a mouse hook that never delivered moves to us
-    // and left the window unclickable after turning click-through off. The cursor poll
-    // below does the job instead.
+    // No `forward`: on Windows its mouse hook doesn't deliver moves and leaves the window
+    // unclickable afterwards. The cursor poll does the job instead.
     bw.setIgnoreMouseEvents(ignore === true);
     if (ignore === true) startPointerProbe(bw, e.sender, typeof target === 'string' ? target : undefined);
     else stopPointerProbe(bw);
   });
 
-  // A skin's window drag: once a fast drag leaves the window the page gets no more mousemoves,
-  // so poll the cursor for it until the drag ends (the renderer still gets the mouseup).
+  // Once a fast skin drag leaves the window the page gets no more mousemoves, so poll the cursor
+  // until the drag ends (the renderer still gets the mouseup).
   let dragPoll: NodeJS.Timeout | undefined;
   ipcMain.on('win:drag-track', (e, on: unknown) => {
     clearInterval(dragPoll);
@@ -686,17 +673,15 @@ function registerIpc(): void {
     }, 8);
   });
 
-  // Fullscreen video. Native fullscreen is unreliable for frameless transparent windows,
-  // so the main window is simply resized to cover a display, then put back. The display is the
-  // one under the pointer, where the video was double-clicked (a skin's video window can be on
-  // another monitor than the main window). A native skin's own windows belong to the main
-  // window, so Windows keeps them above it: they hide meanwhile.
+  // Native fullscreen is unreliable for frameless transparent windows, so the main window is
+  // resized to cover the display under the pointer (the video window may be on another monitor).
+  // A native skin's own windows are its children, which Windows keeps above it: they hide meanwhile.
   ipcMain.on('win:fullscreen', (e, on: unknown) => {
     const bw = sender(e);
     if (!bw || bw !== win) return;
     if (on === true && !restoreBounds) {
       restoreBounds = bw.getBounds();
-      // From a key (F11) the pointer can be anywhere: then the main window's display.
+      // From a key (F11) the pointer can be anywhere: use the main window's display.
       const pt = screen.getCursorScreenPoint();
       const inside = (r: Electron.Rectangle) => pt.x >= r.x && pt.y >= r.y && pt.x < r.x + r.width && pt.y < r.y + r.height;
       const overPlayer = [bw, ...viewWindows.values()].some((w) => !w.isDestroyed() && w.isVisible() && inside(w.getBounds()));
@@ -817,7 +802,7 @@ function registerIpc(): void {
           { label: 'Load subtitle file…', click: send('load-subtitles') },
         ],
       },
-      // Skins without a video area (K-Jöfol, many WMP skins) have no other way to the picture.
+      // Skins without a video area have no other way to the picture.
       { label: 'Fullscreen video', ...keys('fullscreen'), enabled: m.hasVideo, click: send('fullscreen') },
       // The skin's own video / MilkDrop windows, or the player's plain ones when it has none.
       { label: 'Video window', click: send('toggle-video') },
@@ -938,8 +923,7 @@ app.whenReady().then(() => {
   if (process.argv.includes('--navidrome')) openNavidromeWindow();
 });
 
-// Every window (player, skin views, library, YouTube Music) gets the app icon. A packaged
-// Windows build also has it in the .exe; this covers Linux and `electron .` in development.
+// A packaged Windows build has the icon in the .exe; this covers Linux and `electron .`.
 const appIcon = join(__dirname, '../icon.png');
 app.on('browser-window-created', (_e, bw) => {
   if (process.platform !== 'darwin') bw.setIcon(appIcon);

@@ -1,10 +1,5 @@
-// Imports a Winamp 2 classic skin (.wsz, a zip of BMPs and text files) into the native
-// .skinamp format, as an html-engine skin:
-//   - every sprite sheet becomes a lossless PNG in html/img/
-//   - viscolor.txt, pledit.txt and region.txt become html/config.js (window.WSZ)
-//   - html/classic.js is the shared classic-skin runtime (src/skin-runtimes/winampClassic.ts)
-//   - a static preview.png is composed from the main window's sprites
-// Nothing from the skin is executed: a classic skin is only pictures and colour lists.
+// Imports a Winamp 2 classic skin (.wsz) as an html-engine skin: sprite sheets become lossless
+// PNGs, the text files become window.WSZ, and the shared classic-skin runtime draws it.
 import { unzipSync } from 'fflate';
 import { SKIN_FORMAT_ID, SKIN_FORMAT_VERSION, type SkinManifest } from '../../../shared/skinFormat';
 import { textFile, writeSkinPackage } from '../../../shared/skinPackage';

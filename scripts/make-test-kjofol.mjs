@@ -1,8 +1,7 @@
 // Generates samples/KjofolTest.kjofol: a synthetic K-Jöfol skin for testing the importer.
-// A rounded panel (magenta corners = transparent), buttons with a full-size "pressed"
-// bitmap, a seek bar, a volume knob drawn as a strip of frames, a time font, a filename
-// window and an analyzer, in the .rc format K-Jöfol and Noatun read (BackgroundImagePressed1 +
-// BMP1 buttons, grey value maps for the seek bar and volume). Sits in a sub-folder, like real skins.
+// Covers a rounded panel (magenta = transparent), buttons with a full-size "pressed" bitmap,
+// grey value maps for seek and volume, a frame-strip volume knob, time and text fonts and an
+// analyzer. Sits in a sub-folder, like real skins.
 import { zipSync, strToU8 } from 'fflate';
 import { mkdirSync, writeFileSync } from 'node:fs';
 

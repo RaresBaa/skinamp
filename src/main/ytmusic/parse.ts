@@ -1,4 +1,4 @@
-// Turns YouTube Music InnerTube responses into the plain model in shared/ytmusic.ts.
+// Turns YouTube Music InnerTube responses into the plain shared model.
 // The responses are deep, undocumented and change shape over time, so the parser walks the
 // tree looking for the renderers it knows (shelves, rows, cards, headers) wherever they sit,
 // instead of following fixed paths.

@@ -72,9 +72,8 @@ const wmpOptions: WmpSkinOptions = {
 };
 
 /**
- * Loads any supported skin file: a .skinamp package (html or wmp engine), a raw .wmz or a
- * Winamp classic .wsz. Raw skins are also converted into the library (unless `importIt` is
- * false), so next time the player starts from its own format.
+ * Loads any supported skin file. Raw skins are also converted into the library (unless
+ * `importIt` is false), so next time the player starts from its own format.
  */
 async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
   const load = ++skinLoads;
@@ -107,7 +106,7 @@ async function useSkin(file: SkinFile, importIt = true): Promise<boolean> {
       report = w.report;
       next = w;
       kind = 'wmp';
-      // (Dev/screenshot runs never change the user's startup skin.)
+      // Screenshot runs never change the user's startup skin.
       if (importIt) void addToLibrary(file, !dev.screenshot);
     }
     // A later pick is on its way: it takes the window, not this one.
@@ -341,7 +340,7 @@ async function boot(): Promise<void> {
   }
 
   services = await window.api.services.get();
-  currentServices(); // starts the shared copy skins read (core/services.ts)
+  currentServices(); // starts the shared copy skins read
   window.api.services.onChanged((s) => {
     services = s;
     // A song of the service just turned off can't go on playing.
@@ -396,7 +395,6 @@ async function boot(): Promise<void> {
     if (file) await useSkin(file, false);
   });
   const menuAction = async (action: ContextAction): Promise<unknown> => {
-    // Playback shortcuts (src/shared/shortcuts.ts).
     switch (action) {
       case 'play-pause': return player.current ? player.toggle() : player.playlist.length ? player.load(0, true) : undefined;
       case 'stop': return player.stop();
@@ -468,7 +466,7 @@ async function boot(): Promise<void> {
     }
   };
   window.api.onMenuAction(menuAction);
-  // Debug runs: the menu's actions, as the skin sweep (tests/sweep) uses them.
+  // The skin sweep drives the menu's actions through this.
   if (dev.logInput) (window as unknown as { skinampMenu: typeof menuAction }).skinampMenu = menuAction;
 
   // Space = play/pause in the built-in skin (other skins bring their own hotkeys).
@@ -482,10 +480,8 @@ async function boot(): Promise<void> {
   const initial = await window.api.initialTracks();
   if (initial.length) player.add(initial, dev.autoplay);
 
-  // Show only once the skin has painted, so the startup animation isn't missed.
-  // (Native skins show themselves when their first frame is ready.)
-  // The timer is a fallback: on Wayland a window that was never shown may get no frames at all,
-  // so requestAnimationFrame never fires and the window would stay hidden.
+  // Show only once the skin has painted, so the startup animation isn't missed. The timer is a
+  // fallback: on Wayland a never-shown window may get no frames, so rAF never fires.
   if (skinKind !== 'html') {
     let shown = false;
     const show = () => {

@@ -1,9 +1,8 @@
 // Generates samples/VltTest.vlt: a synthetic VLC skins2 theme (tar.gz) for testing the importer.
-// It covers what real themes use (sub-bitmaps on one sheet, a magenta alphacolor shaping the
-// window, panels anchored to the edges of a resizable layout, buttons, checkboxes, Bézier
-// sliders with a frame-strip background, $-variable text, a playtree with a scroll slider, a
-// second window toggled from the first) and rarer things: an <Include>d file, a <PopupMenu>, a
-// <RadialSlider>, an animated bitmap and a second layout reached with setLayout().
+// Covers what real themes use (sub-bitmaps, a magenta alphacolor shape, edge-anchored panels in
+// a resizable layout, buttons, checkboxes, Bézier sliders, $-variable text, a playtree, a second
+// window) plus rarer features: <Include>, <PopupMenu>, <RadialSlider>, an animated bitmap and
+// setLayout().
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync, gzipSync } from 'node:zlib';
 

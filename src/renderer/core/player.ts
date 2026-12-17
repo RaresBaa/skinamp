@@ -155,7 +155,7 @@ export class PlayerCore {
     this.emit('video');
   }
   private _fullscreen = false;
-  /** Set by the fullscreen controller (see videoFullscreen.ts), not by skins directly. */
+  /** Set by the fullscreen controller, not by skins directly. */
   get fullscreen(): boolean {
     return this._fullscreen;
   }
@@ -286,9 +286,8 @@ export class PlayerCore {
       this.endHandoff();
       this.switching = false;
       this.fixingDuration = false;
-      // A Navidrome song Chromium can't decode although its suffix looked fine (ALAC in .m4a):
-      // ask the server for MP3 instead, and keep asking for this entry (saved playlists too).
-      // (Only when the server does serve the file: an error answer is not a format problem.)
+      // A Navidrome song Chromium can't decode despite its suffix (ALAC in .m4a): ask the server
+      // for MP3 from now on, but only if it serves the file (an error isn't a format problem).
       const t = this.current;
       if (t && !this.streaming && /^media:\/\/nd(-ep)?\/[^?]+$/.test(t.url) && m.getAttribute('src') === t.url) {
         const token = this.loadToken;
@@ -737,7 +736,7 @@ export class PlayerCore {
   setAudioTrack(i: number): void {
     if (i === this.audioTrack || i < 0 || i >= this.audioTracks.length) return;
     this.audioTrack = i;
-    // HTMLMediaElement.audioTracks (enabled in main.ts; not in TypeScript's DOM types).
+    // HTMLMediaElement.audioTracks (behind a Blink feature flag; not in TypeScript's DOM types).
     const native = (this.media as unknown as { audioTracks?: ArrayLike<{ enabled: boolean }> }).audioTracks;
     if (!this.streaming && native && native.length === this.audioTracks.length && this.canPlayAudioNatively(i)) {
       for (let k = 0; k < native.length; k++) native[k].enabled = k === i;
@@ -904,10 +903,7 @@ export class PlayerCore {
     return this.repeat ? 0 : -1;
   }
 
-  /**
-   * Gapless: once the current track has played a while, the next one is made ready: by the
-   * remote engine (YouTube Music), or for local files and Navidrome songs in the standby element.
-   */
+  /** Gapless: once the current track has played a while, the next one is made ready. */
   private maybePreload(): void {
     if (this.state !== 'playing') return;
     const pos = this.position;
@@ -928,10 +924,9 @@ export class PlayerCore {
   }
 
   // ───── gapless local playback ─────
-  // The next track (an audio file) loads in a hidden standby element wired into the same audio
-  // graph. When the current one ends the standby starts at once; meanwhile the main element loads
-  // the track silently and catches up with it, then a short crossfade hands the sound back. The
-  // main element stays the one everything else watches (position, video, events).
+  // The next track loads in a hidden standby element in the same audio graph and starts at once
+  // when the current one ends. The main element then loads it silently, catches up, and takes the
+  // sound back with a short crossfade, so it stays the one everything else watches.
 
   private standby?: HTMLAudioElement;
   private standbySrc?: MediaElementAudioSourceNode;
@@ -990,10 +985,9 @@ export class PlayerCore {
     this.standby.load();
   }
 
-  /** The current track ended: starts the next one from the standby. False if it isn't ready. */
   /**
-   * Starts the next track in the standby. `early`: a few ms before the current one ends, which
-   * plays out under it (a few ms of overlap, no gap); the main element follows at its 'ended'.
+   * Starts the next track in the standby; false if it isn't ready. `early`: a few ms before the
+   * current one ends, so they overlap instead of leaving a gap.
    */
   private gaplessNext(early: boolean): boolean {
     const a = this.standby;

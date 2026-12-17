@@ -1,7 +1,6 @@
-// Navidrome in the in-skin library panel (src/skin-sdk/libraryPanel.ts). The panel speaks YouTube
-// Music's shapes (YtPage, YtItem), so Navidrome's pages are converted: ids carry a prefix that
-// says what they are (nd: song, ndal: album, ndar: artist, ndpl: playlist), and the panel's
-// "enqueue" requests are turned back into Navidrome ones.
+// Navidrome in the in-skin library panel. The panel speaks YouTube Music's shapes (YtPage, YtItem),
+// so Navidrome's pages are converted: id prefixes say what they are (nd: song, ndal: album,
+// ndar: artist, ndpl: playlist), and the panel's "enqueue" requests are turned back into Navidrome ones.
 import type { NdEnqueueRequest, NdItem, NdLyrics, NdPage, NdQueueMode } from '../../shared/navidrome';
 import { isNdId } from '../../shared/navidrome';
 import type { YtEnqueueRequest } from '../../shared/api';

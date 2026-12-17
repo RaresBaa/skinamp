@@ -1,7 +1,5 @@
-// The player's own video and MilkDrop windows, for right-click → Video window / MilkDrop in
-// skins drawn by this renderer (the built-in skin and WMP skins) that have no such window of
-// their own. Native skins get the same from the skin SDK (skinamp.video / skinamp.milkdrop).
-// Each is a plain extra window: a title bar to drag, a close button and a canvas.
+// Video and MilkDrop windows for renderer-drawn skins without their own. Native skins get the
+// same from the skin SDK (skinamp.video / skinamp.milkdrop).
 import type { PlayerCore } from '../core/player';
 import type { Milkdrop } from '../skins/html/milkdrop';
 import { loadMilkdrop } from '../skins/html/milkdropLoader';
@@ -109,7 +107,6 @@ abstract class PlayerWindow {
   protected abstract attach(canvas: HTMLCanvasElement): void;
   /** One frame into the canvas (w × h device pixels). */
   protected abstract draw(g: CanvasRenderingContext2D, w: number, h: number): void;
-  /** Frees what the window held. */
   protected release(): void {}
 
   private forget(): void {

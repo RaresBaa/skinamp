@@ -1,14 +1,13 @@
 // Runtime for imported VLC skins2 themes (.vlt).
 //
-// The importer (src/renderer/skins/import/vlt.ts) cuts every bitmap into a PNG and writes
-// window.VLT (VltConfig): the theme's <Window> trees, bitmaps, fonts and popup menus. This
-// file, bundled, builds the windows and talks to the player only through the skinamp SDK,
-// like any hand-written native skin.
+// The importer hands over window.VLT (VltConfig): the theme's <Window> trees, bitmaps (cut into
+// PNGs), fonts and popup menus. This builds the windows and talks to the player only through the
+// skinamp SDK, like any hand-written native skin.
 //
 // VLC opens one OS window per <Window>. A native skin has one window, so the visible windows
 // are composed inside it where the theme docks them (or stacked below), and the host window
-// follows their combined size, moving when a window docks left of or above the main one. Controls are placed with VLC's anchor rules
-// (vlcCore.ts Placement), so resizable layouts reflow as they do in VLC.
+// follows their combined size. Controls are placed with VLC's anchor rules (Placement), so
+// resizable layouts reflow as they do in VLC.
 import type { PlayerSnapshot } from '../shared/skinProtocolTypes';
 import type {} from '../skin-sdk/sdk';
 import {
@@ -168,8 +167,7 @@ function textVars() {
   const playing = !!s?.track && !stopped();
   return {
     name: s?.track ? [s.track.artist, s.track.title].filter(Boolean).join(' - ') || s.track.fileName || '' : '',
-    // VLC's $F is the file's path; skins never see paths, so its name (the media URL showed
-    // as "track/<uuid>").
+    // VLC's $F is the file's path; skins never see paths, so its name.
     path: s?.track ? s.track.fileName || s.track.title : '',
     time: playing || s?.playState === 'paused' ? s!.position : null,
     duration: s?.track && s.duration > 0 ? s.duration : null,
@@ -971,7 +969,7 @@ class Layout {
       this.dom.appendChild(ctl.dom);
       if (ctl instanceof SliderCtl) this.dom.appendChild(ctl.cursor);
       // A list's own scroll slider: placed like the list's siblings (VLC's skin parser gives it the
-      // enclosing panel's offset, not the list's; default.vlt puts it right of its 469 px list at x 487).
+      // enclosing panel's offset, not the list's).
       if (ctl instanceof ListCtl) {
         const sl = n.c?.find((c) => c.tag === 'SLIDER');
         if (sl) this.build([{ ...sl, a: { ...sl.a, value: sl.a.value ?? 'playlist.slider' } }], out, box, ox, oy);
@@ -1088,7 +1086,7 @@ function compose(opts: { move?: boolean } = {}): void {
 }
 
 // Which layout each window shows and whether it is open, kept between runs as VLC does (themes
-// often start on a small layout: chaos's 14-pixel bars).
+// often start on a small layout).
 const WINDOWS_KEY = 'vlt.windows';
 let windowsRestored = false;
 let windowsSaved = '';
@@ -1298,7 +1296,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') closeMenu();
 });
 // The theme's right-click is the player menu (VLC shows its own popup there too). The SDK
-// opens it already: asking a second time made Windows close the menu as it opened.
+// opens it already: asking again makes Windows close the menu as it opens.
 
 // ───────────── start ─────────────
 
@@ -1329,7 +1327,7 @@ void Promise.all([loadImages(), gotState]).then(() => {
   if (cfg.about) console.info(`[vlc skin] ${cfg.about.replace(/\n/g, ' · ')}`);
 });
 
-// Debug runs (tests/sweep): the play / pause / stop buttons, with a point each that hits them.
+// Debug runs: the play / pause / stop buttons, with a point each that hits them.
 (window as unknown as { __skinampControlsExtra: () => { action: string; window: string; x: number; y: number }[] }).__skinampControlsExtra = () => {
   const out: { action: string; window: string; x: number; y: number }[] = [];
   const r = root.getBoundingClientRect();
@@ -1341,7 +1339,7 @@ void Promise.all([loadImages(), gotState]).then(() => {
     if (!actions.length) continue;
     const { left, top, width, height } = ctl.rect;
     // The middle when it's the topmost control there, else the first point on a coarse grid
-    // where it is (Airflow opens with its FILE menu over the play button: none then).
+    // where it is (none when e.g. a menu covers the button).
     let p: [number, number] | null = null;
     for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]]) {
       const x = left + width * fx;

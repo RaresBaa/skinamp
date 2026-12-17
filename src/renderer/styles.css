@@ -519,7 +519,7 @@ body {
 .wmp-el.wmp-passthrough {
   pointer-events: none;
 }
-/* A passThrough child of a passThrough element stays see-through (Ice's Frost button). */
+/* A passThrough child of a passThrough element stays see-through. */
 .wmp-el.wmp-passthrough > .wmp-el:not(.wmp-passthrough) {
   pointer-events: auto;
 }
