@@ -28,7 +28,8 @@ decided against. Open issues with specific skins are in
   and a pure Wayland session without XWayland (the app runs on Wayland itself and the compositor
   places its windows). Still open: the packages on a real desktop, a real HiDPI display, other
   desktops and distributions, dragging skins on pure Wayland.
-- The release workflow hasn't run yet (no tag pushed).
+- The release workflow built and published v0.1.0, but the packages it made haven't been run
+  anywhere yet. The Windows builds are unsigned, so SmartScreen warns on them.
 - macOS: nothing run there, and the release workflow builds no macOS package.
 - Mixed DPI (Winamp classic's separate windows).
 - Hardware encoding: VAAPI (Linux), VideoToolbox (macOS), a GPU where NVENC or AMF works.
