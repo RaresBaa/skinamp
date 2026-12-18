@@ -1,0 +1,12 @@
+{
+  "format": "skinamp-skin",
+  "formatVersion": 1,
+  "name": "Turntable",
+  "author": "Skinamp",
+  "description": "A direct-drive record player seen from above: the record spins, the tonearm tracks the song and drops where you put it. Equalizer, visualizer, video monitor, playlist and YouTube Music as separate units that dock to the deck.",
+  "version": "1.0",
+  "engine": "html",
+  "entry": "html/index.html",
+  "window": { "width": 584, "height": 432 },
+  "preview": "preview.png"
+}

@@ -16,7 +16,7 @@
 | `npm run test-media` | Generate ffmpeg samples: `test-multi.mkv` (two audio tracks, embedded subtitles), `test-old.avi`, `test-audio.wma`, plus `test-subs.srt` and the `test-video.en.srt` sidecar |
 | `npm run corpus -- <folder>` | Static compatibility scan of a folder of `.wmz` files. It reports elements, attributes, `res://` references and script syntax errors, and never runs skin code. |
 | `SKINAMP_LOG=1 electron .` | Print renderer logs in the terminal, including click-through decisions |
-| `npm run pack-skin -- <folder> <out.skinamp>` | Validate a skin folder and pack it (`npm run pack-samples` builds Aurora) |
+| `npm run pack-skin -- <folder> <out.skinamp>` | Validate a skin folder and pack it (`npm run pack-samples` builds Aurora and Turntable) |
 | `npm run harness` | Build a browser harness that runs the real renderer with a mocked `window.api` |
 | `npm run ytm-smoke` | Live check of the YouTube Music client against the real API, signed out (needs the network): search and filters, continuations, playlists, albums, radio, suggestions, home |
 | `node tests/harness/ytm-e2e.mjs` | End-to-end YouTube Music playback in the built app (needs the network and `npm run build`): plays a radio and checks state, duration, cover art, visualizer frames, pause, seek, volume, next, and moving on at the end of a track. Signed out, ads make it slow. `SKINAMP_YTM_SHOW=1` shows the hidden player page. |

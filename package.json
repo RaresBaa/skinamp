@@ -28,7 +28,7 @@
     "test-video": "electron scripts/make-test-video.cjs samples/test-video.webm",
     "test-media": "node scripts/make-test-media.mjs",
     "pack-skin": "node scripts/pack-skin.mjs",
-    "pack-samples": "node scripts/pack-skin.mjs skins/aurora samples/Aurora.skinamp",
+    "pack-samples": "node scripts/pack-skin.mjs skins/aurora samples/Aurora.skinamp && node scripts/pack-skin.mjs skins/turntable samples/Turntable.skinamp",
     "icon": "electron scripts/make-icon.cjs",
     "test": "node scripts/make-test-skin.mjs && esbuild tests/engine.test.ts --bundle --platform=node --format=esm --outfile=dist/tests/engine.test.mjs --log-level=warning && node dist/tests/engine.test.mjs samples/OrbitTest.wmz",
     "corpus": "esbuild tests/corpus.ts --bundle --platform=node --format=esm --outfile=dist/tests/corpus.mjs --log-level=warning && node dist/tests/corpus.mjs",

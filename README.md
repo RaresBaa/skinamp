@@ -10,7 +10,9 @@ search each in its own window, and their songs play in whatever skin is loaded.
 Skins use the player's own **`.skinamp` format** ([docs/skin-format.md](docs/skin-format.md)):
 
 - **Native skins**, written in HTML/CSS/JS against a small SDK and run sandboxed.
-  [`skins/aurora`](skins/aurora) is a working example.
+  [`skins/aurora`](skins/aurora) is a working example; [`skins/turntable`](skins/turntable) is a
+  bigger one, with its own docking windows for the equalizer, visualizer, video, playlist and
+  YouTube Music.
 - **Imported skins.** `.wmz`, `.wsz`, `.wal` (with a MAKI interpreter, so the skin's own scripts
   run), K-Jöfol and `.vlt` files are converted into `.skinamp` packages when loaded.
 

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Turntable</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="deck" id="deck">
+      <div class="plinth" id="plinth"></div>
+      <div class="brand"><b>SKINAMP</b> TT-33 <span>Direct Drive Turntable System</span></div>
+      <div class="hinge l"></div>
+      <div class="hinge r"></div>
+      <div class="winbtns">
+        <button id="min" title="Minimize"></button>
+        <button id="close" title="Close"></button>
+      </div>
+
+      <div class="platter" id="platter">
+        <div class="strobe-lamp" id="lamp"></div>
+        <div class="strobe s0" id="strobe0"></div>
+        <div class="strobe s1" id="strobe1"></div>
+        <div class="strobe s2" id="strobe2"></div>
+        <div class="mat"></div>
+        <div class="record" id="record" title="Drag to scratch: seeks back and forth">
+          <div class="grooves"></div>
+          <div class="spin" id="spin">
+            <div class="print"></div>
+            <div class="label" id="label">
+              <div class="label-art" id="labelArt"></div>
+              <div class="label-text" id="labelText">
+                <div class="lt-brand">SKINAMP<small>RECORDS</small></div>
+                <div class="lt-title" id="labelTitle">Drop music here</div>
+                <div class="lt-artist" id="labelArtist"></div>
+                <div class="lt-rpm" id="labelRpm">33⅓ RPM</div>
+              </div>
+            </div>
+          </div>
+          <div class="sheen"></div>
+        </div>
+        <div class="spindle"></div>
+      </div>
+
+      <div class="arm-base"><div class="arm-ring"></div></div>
+      <div class="arm-rest"></div>
+      <button class="cue" id="cue" title="Cue lever: lift / lower the needle"><i></i></button>
+      <div class="cue-label">CUE</div>
+      <div class="arm" id="arm">
+        <svg class="arm-svg" viewBox="-40 -80 80 360" width="80" height="360">
+          <defs>
+            <linearGradient id="cw" x1="0" x2="1">
+              <stop offset="0" stop-color="#3b3d40" />
+              <stop offset=".35" stop-color="#c9ccd0" />
+              <stop offset=".55" stop-color="#f2f3f5" />
+              <stop offset="1" stop-color="#55585c" />
+            </linearGradient>
+            <pattern id="knurl" width="3" height="3" patternUnits="userSpaceOnUse">
+              <rect width="3" height="3" fill="none" />
+              <path d="M0 1.5h3" stroke="rgba(0,0,0,.28)" stroke-width="1" />
+            </pattern>
+            <radialGradient id="gimbal" cx=".4" cy=".35" r=".7">
+              <stop offset="0" stop-color="#fafafa" />
+              <stop offset=".6" stop-color="#a9adb2" />
+              <stop offset="1" stop-color="#5a5d61" />
+            </radialGradient>
+          </defs>
+          <!-- counterweight -->
+          <rect x="-14" y="-70" width="28" height="36" rx="4" fill="url(#cw)" />
+          <rect x="-14" y="-70" width="28" height="36" rx="4" fill="url(#knurl)" />
+          <rect x="-14" y="-47" width="28" height="3" fill="#202124" opacity=".7" />
+          <!-- rear stub -->
+          <rect x="-3.5" y="-34" width="7" height="34" fill="url(#cw)" />
+          <!-- the tube: a dark body and a specular line -->
+          <path class="tube" d="M0 0 C0 70 16 110 14 165 S 2 205 0 220" fill="none" stroke="#6e7277" stroke-width="7.5" stroke-linecap="round" />
+          <path d="M0 0 C0 70 16 110 14 165 S 2 205 0 220" fill="none" stroke="#e9ebee" stroke-width="2.6" stroke-linecap="round" transform="translate(-1.6 0)" />
+          <!-- headshell -->
+          <g transform="rotate(-14 0 236)">
+            <rect x="-9" y="214" width="18" height="40" rx="3" fill="#1c1d1f" />
+            <rect x="-9" y="214" width="18" height="40" rx="3" fill="none" stroke="#8b8f94" stroke-width="1" />
+            <path d="M9 222 h15 a2.5 2.5 0 0 1 0 5 h-15z" fill="#b9bcc0" />
+            <rect x="-6.5" y="232" width="13" height="19" rx="1.5" fill="#c8402c" />
+            <rect x="-6.5" y="232" width="13" height="4" rx="1" fill="#e6e1d6" opacity=".85" />
+          </g>
+          <circle cx="0" cy="255" r="1.6" fill="#fff" opacity=".8" />
+          <!-- gimbal over the pivot -->
+          <circle r="13" fill="url(#gimbal)" stroke="#3d4044" stroke-width="1" />
+          <circle r="5" fill="#26282b" />
+        </svg>
+        <!-- hit areas in the arm's own frame -->
+        <div class="arm-grab head" id="armHead" title="Drag the needle onto the record"></div>
+        <div class="arm-grab tube" id="armTube"></div>
+      </div>
+
+      <div class="vol" id="vol" title="Volume (drag or scroll)">
+        <div class="vol-knob" id="volKnob"><i></i></div>
+        <div class="vol-scale"></div>
+      </div>
+      <div class="vol-label">VOLUME</div>
+
+      <div class="pitch" id="pitch" title="Pitch ±8 % (double-click: 0)">
+        <div class="pitch-scale"></div>
+        <div class="pitch-slot"></div>
+        <div class="pitch-cap" id="pitchCap"></div>
+      </div>
+      <div class="pitch-label">PITCH</div>
+      <div class="pitch-led" id="pitchLed" title="Pitch at 0">0</div>
+
+      <div class="strip">
+        <button class="key start" id="start" title="Start · Stop (play / pause)"><i class="led red"></i>START·STOP</button>
+        <button class="key speed" id="s33" title="33⅓ RPM (normal speed)"><i class="led amber"></i>33</button>
+        <button class="key speed" id="s45" title="45 RPM (1.35× speed)"><i class="led amber"></i>45</button>
+        <div class="transport">
+          <button class="key small" id="prev" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg></button>
+          <button class="key small" id="stop" title="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z" /></svg></button>
+          <button class="key small" id="next" title="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg></button>
+        </div>
+        <div class="vfd" id="vfd" title="Click: elapsed / remaining">
+          <div class="vfd-title"><span id="vfdTitle">NO DISC</span></div>
+          <div class="vfd-row">
+            <span id="vfdState">■</span>
+            <span id="vfdTime">--:--</span>
+            <span id="vfdRate">33</span>
+          </div>
+        </div>
+        <div class="toggles">
+          <button class="tog" data-win="eq" title="Equalizer"><i class="led green"></i>EQ</button>
+          <button class="tog" data-win="vis" title="Visualizer"><i class="led green"></i>VIS</button>
+          <button class="tog" data-win="pl" title="Playlist"><i class="led green"></i>LIST</button>
+          <button class="tog" data-win="vid" title="Video monitor"><i class="led green"></i>VIDEO</button>
+          <button class="tog" data-win="lib" title="YouTube Music (Ctrl+B)"><i class="led green"></i>MUSIC</button>
+          <button class="tog" id="open" title="Open files"><i class="led"></i>OPEN</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The units below live here while closed, and move into their own windows when opened. -->
+    <div id="parking" hidden>
+      <section class="unit" id="unit-eq">
+        <header class="unit-bar"><b>EQ-10</b> Graphic Equalizer<button class="unit-x" title="Close"></button></header>
+        <div class="eq-body">
+          <div class="eq-side">
+            <button class="key eq-on" id="eqOn" title="Equalizer on / off"><i class="led green"></i>ON</button>
+            <div class="vfd eq-preset">
+              <button id="eqPrev" title="Previous preset">◀</button>
+              <span id="eqPresetName">FLAT</span>
+              <button id="eqNext" title="Next preset">▶</button>
+            </div>
+            <canvas class="eq-curve" id="eqCurve" width="112" height="40"></canvas>
+            <div class="bal" id="bal" title="Balance (double-click: centre)">
+              <div class="vol-knob small" id="balKnob"><i></i></div>
+              <span>L&nbsp;&nbsp;BALANCE&nbsp;&nbsp;R</span>
+            </div>
+          </div>
+          <div class="eq-faders" id="eqFaders"></div>
+        </div>
+      </section>
+
+      <section class="unit" id="unit-vis">
+        <header class="unit-bar"><b>VS-1</b> Visualizer<button class="unit-x" title="Close"></button></header>
+        <div class="vis-screen" id="visScreen">
+          <div class="md" id="md" data-milkdrop title="Click: next preset · Shift+click: previous"></div>
+          <canvas class="vis-canvas" id="visCanvas"></canvas>
+          <div class="glass"></div>
+        </div>
+        <div class="vis-keys">
+          <button class="key mode" data-mode="milkdrop"><i class="led amber"></i>MILKDROP</button>
+          <button class="key mode" data-mode="spectrum"><i class="led amber"></i>SPECTRUM</button>
+          <button class="key mode" data-mode="vu"><i class="led amber"></i>VU</button>
+          <button class="key mode" data-mode="scope"><i class="led amber"></i>SCOPE</button>
+          <span class="gap"></span>
+          <button class="key small" id="mdPrev" title="Previous preset">◀</button>
+          <button class="key small" id="mdNext" title="Next preset">▶</button>
+          <button class="key" id="mdRandom" title="Change preset every 20 s"><i class="led green"></i>AUTO</button>
+        </div>
+      </section>
+
+      <section class="unit" id="unit-vid">
+        <header class="unit-bar"><b>MN-9</b> Video Monitor<button class="unit-x" title="Close"></button></header>
+        <div class="vid-bezel">
+          <div class="vid-screen" id="vidScreen" data-video title="Double-click: fullscreen">
+            <div class="vid-idle" id="vidIdle">NO SIGNAL</div>
+          </div>
+        </div>
+        <div class="vid-keys">
+          <button class="key" id="vidFit" title="Fit / fill / stretch">FIT</button>
+          <button class="key" id="vidSize" title="Monitor size">SIZE</button>
+          <button class="key" id="vidAudio" title="Audio track">AUDIO 1</button>
+          <button class="key" id="vidSubs" title="Subtitles">SUBS OFF</button>
+          <span class="gap"></span>
+          <button class="key" id="vidFs" title="Fullscreen">FULL</button>
+        </div>
+      </section>
+
+      <section class="unit" id="unit-pl">
+        <header class="unit-bar"><b>PL-99</b> Playlist<span class="pl-sum" id="plSum"></span><button class="unit-x" title="Close"></button></header>
+        <div class="pl-list vfd" id="plList" tabindex="0"></div>
+        <div class="pl-url" id="plUrlRow" hidden>
+          <input id="plUrl" placeholder="YouTube Music link, then Enter" spellcheck="false" />
+        </div>
+        <div class="pl-keys">
+          <button class="key" id="plAdd" title="Add files">+FILE</button>
+          <button class="key" id="plFolder" title="Add a folder">+DIR</button>
+          <button class="key" id="plAddUrl" title="Add a YouTube Music link">+URL</button>
+          <button class="key" id="plRemove" title="Remove selected (Delete)">REM</button>
+          <button class="key" id="plClear" title="Clear the playlist">CLR</button>
+          <button class="key" id="plLoad" title="Load a playlist file">LOAD</button>
+          <button class="key" id="plSave" title="Save the playlist">SAVE</button>
+          <span class="gap"></span>
+          <button class="key" id="plShuffle" title="Shuffle"><i class="led amber"></i>SHUF</button>
+          <button class="key" id="plRepeat" title="Repeat: off / all / one"><i class="led amber"></i>REP</button>
+        </div>
+      </section>
+
+      <section class="unit" id="unit-lib">
+        <header class="unit-bar"><b>YT</b> YouTube Music<button class="unit-x" title="Close"></button></header>
+        <div class="lib-holder vfd" id="libHolder"></div>
+      </section>
+    </div>
+    <script src="skin.js"></script>
+  </body>
+</html>
